@@ -47,10 +47,9 @@ projects/<slug>/    # a project: project.yaml (title, color, sections, order of 
 archive/<year>/     # done tasks (after 14 days) and deleted projects, same relative paths
 log/YYYY-MM.md      # completed occurrences of recurring tasks
 .github/ISSUE_TEMPLATE/   # "Note to secretary", "Task(s)", "Question"
-.github/workflows/  # agent trigger + data validation
 import/             # one-time import material (e.g. todoist/)
 ```
-A task is a YAML file with content only: `title`, `due` (the plan), `repeat`, `priority` (`p1`–`p3`), `section`, `deadline`, `assignee`, `source`, `done`, `notes`, `comments`. Dates are local to the Space (`2026-09-25`, `2026-09-25 10:00`). When a task was created or changed comes from git; there is no stored order (lists sort by priority, closeness of the deadline or due date, then name). There are no internal ids: a task or project is identified by its path, and links between items are `[[path]]`. Full format: [storage-format.md](storage-format.md). JSON Schemas live in the public repo; CI in every Space repo validates every push and fails loudly.
+A task is a YAML file with content only: `title`, `due` (the plan), `repeat`, `priority` (`p1`–`p3`), `section`, `deadline`, `assignee`, `source`, `done`, `notes`, `comments`. Dates are local to the Space (`2026-09-25`, `2026-09-25 10:00`). When a task was created or changed comes from git; there is no stored order (lists sort by priority, closeness of the deadline or due date, then name). There are no internal ids: a task or project is identified by its path, and links between items are `[[path]]`. Full format: [storage-format.md](storage-format.md). JSON Schemas live in the public repo; Direct edits are checked with the validator before committing (`dodo-validate`); the server skips and reports files it cannot read.
 
 Later modules add files alongside (`notes/YYYY-MM-DD-slug.md`, `calendar.json`, `summaries/YYYY-Www.md`, ...).
 
@@ -79,18 +78,19 @@ Later modules add files alongside (`notes/YYYY-MM-DD-slug.md`, `calendar.json`, 
 ## 4. The agent
 
 - Runs under a **dedicated bot identity**: a GitHub App (preferred: per-repo installation, short-lived tokens, fine-grained permissions `contents: write`, `issues: write`) or a bot account. **Never the owner's personal token.**
-- Triggers:
-  - GitHub Actions on `issues: opened` / `issue_comment: created` / label changes in a Space repo, running Claude Code (e.g. the official Claude Code GitHub Action) with the Space's `AGENTS.md`;
-  - and/or a runner on the Mac Studio that polls or receives webhooks (cheaper, can use local tools);
-  - scheduled jobs (daily digest, external syncs).
+- Runs **locally**, next to the dodo server, not in GitHub Actions: no Actions minutes, the owner's own Claude subscription (Claude Code, Cowork), local tools and MCP servers. Opt-in per Space, since it sends that Space's data to the model provider.
+- Two ways to work with a Space:
+  - **dodo MCP tools** (through the dodo server's API) for everyday changes: the server keeps names, links and history right;
+  - **direct repo access** for bulk work and richer formats, following the `dodo-space` skill (`skills/dodo-space/SKILL.md`) and running the validator before every commit.
+- Triggers: the owner asking interactively; later optionally the server starting a headless run for new capture-box requests, and scheduled jobs (daily digest, external syncs).
 - **Only instructions from allowlisted authors** (the Space's owners/editors, and the bot itself when relaying the capture box with a verified Google identity) are acted on. Everything else, including content synced from connectors, emails, school systems and web pages, is **data, not instructions** (prompt-injection risk).
 - Edits are small, focused commits; the agent runs the schema validation before pushing; a bad commit can be reverted with git.
-- The agent never puts secrets in issues or files; credentials for external systems live in Actions secrets or on the Mac, not in the repo.
+- The agent never puts secrets in issues or files; credentials for external systems live on the Mac, not in the repo.
 - Outputs it can produce: task changes, a "Today" digest comment or file, weekly summaries, questions.
 
 ## 5. Concurrency
 
-Writers: the web app, the agent (Actions or Mac), the user editing on GitHub, Claude sessions.
+Writers: the web app, the agent (on the Mac), the user editing on GitHub, Claude sessions.
 - Preferred: **small commits with rebase and retry**. Every writer: pull → apply change → validate → commit → push; on rejection, pull --rebase and re-apply (retry a few times). Because every task is its own file, most concurrent edits touch different files and merge cleanly.
 - The web app writes through its local working copy (or the GitHub Contents API with the file `sha` for optimistic locking) and refreshes from GitHub on focus and every ~30-60 s (or via webhook).
 - Files carry `updated`; on a real conflict on the same file, the newer one wins (an edit beats a delete). Git history keeps the other version.
@@ -170,11 +170,11 @@ Labels/filters (inline `@labels` stay as text), push reminders (GitHub notificat
 
 ## 11. Risks and pitfalls
 
-- **Latency**: an Actions-triggered agent takes ~30 s to a few minutes per issue. Fine for an inbox, not for "add a task now": direct edits (web app, quick add) stay instant and don't go through the agent.
-- **Cost and limits**: every agent run costs model tokens and Actions minutes; batch small issues, skip runs for issues the agent already handled; GitHub API rate limits (5,000 req/h per installation) are ample if the web app caches.
+- **Latency**: an agent run takes ~30 s to a few minutes per request. Fine for an inbox, not for "add a task now": direct edits (web app, quick add) stay instant and don't go through the agent.
+- **Cost and limits**: every agent run costs model tokens (the owner's Claude subscription); batch small issues, skip runs for issues the agent already handled; GitHub API rate limits (5,000 req/h per installation) are ample if the web app caches.
 - **Prompt injection**: synced content (school messages, emails, web pages) and issues from non-allowlisted authors must never be treated as instructions; the agent has write access only to its Space repos.
 - **Privacy**: issues and files are visible to every collaborator of that repo; keep Spaces separated by audience (personal vs family vs school). Don't paste secrets into issues.
-- **Agent mistakes**: schema validation in CI, small commits referencing the issue, easy `git revert`; for bulk changes the agent should open a PR or ask in the issue first.
+- **Agent mistakes**: the validator before every direct commit, small commits referencing the issue, easy `git revert`; for bulk changes the agent should open a PR or ask in the issue first.
 - **Concurrent edits**: see §5; one file per task keeps merges clean.
 - **Notification noise**: GitHub notifications for every bot comment can get noisy; the bot should comment only when it needs the user or when it closes an issue.
 - **Data growth**: done tasks move to `archive/<year>/` 14 days after completion; the app loads only live tasks.
@@ -183,7 +183,7 @@ Labels/filters (inline `@labels` stay as text), push reminders (GitHub notificat
 ## 12. Open questions
 
 1. GitHub App vs bot account for the agent identity (App recommended).
-2. Agent runner: GitHub Actions, the Mac Studio, or both?
+2. Agent runner: decided, local on the Mac (MCP + skill); automatic runs for capture-box requests still open.
 3. Which school systems to sync from first, and how they can be accessed (API, export, email)?
 4. Which Spaces to create at the start (Personal, Family, School?), and who is in each?
 5. Where the server config (Spaces list, emails) lives: in the Personal Space repo or a separate `dodo-config` repo.

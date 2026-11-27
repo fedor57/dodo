@@ -30,7 +30,6 @@ archive/2026/…             # done tasks and deleted projects, same relative pa
 log/2026-11.md             # completed occurrences of recurring tasks
 notes/ …                   # later: free Markdown content; the task engine ignores .md files
 import/                    # import material, ignored
-.github/
 ```
 
 - A folder under `projects/` with `project.yaml` is a **project**; its parent project is the enclosing project folder.
@@ -193,7 +192,7 @@ order: [week, month, year, personal, money]
 
 The Todoist importer writes v3 directly. `done: true` (completed, time unknown) is accepted; dodo reads its time from git.
 
-## Validation (CI in every Space)
+## Validation (`dodo-validate`, before committing direct edits)
 
 - Every task and `project.yaml` parses; known keys only (unknown ones are a warning); dates, priority, `repeat`, `assignee`, `section` are valid.
 - Every folder under `projects/` with tasks has `project.yaml`, or is a sub-task folder of a sibling `.yaml`.

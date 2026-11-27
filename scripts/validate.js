@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Validate a Space repo in storage v3 (docs/storage-format.md): task and project files against
-// the JSON Schemas, folder structure, sections, file names and [[links]]. Used by CI in every
-// Space repo and by agents before pushing.
+// the JSON Schemas, folder structure, sections, file names and [[links]]. Run it before
+// committing direct edits to a Space (also as `npx -p github:fedor57/dodo dodo-validate .`).
 // Usage: node scripts/validate.js [space-dir] [--fix]   (--fix rewrites files in canonical form:
 // key order, defaults removed)
 import fs from 'node:fs';
@@ -166,7 +166,7 @@ export function validateSpace(dir, { fix = false } = {}) {
   return out;
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) { // also when run through an npx symlink
   const args = process.argv.slice(2);
   const dir = path.resolve(args.find(a => !a.startsWith('--')) || '.');
   const all = validateSpace(dir, { fix: args.includes('--fix') });

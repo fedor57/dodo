@@ -35,7 +35,8 @@ For local use set `"auth": {"mode": "dev", "devEmail": "you@example.com"}` in `d
 | `public/lib/` | Shared by browser, server and scripts: dates + EN/RU parsing + recurrence, quick-add parser, data model |
 | `scripts/` | `init-space.js`, `import-todoist.js`, `migrate-v3.js` (v1 JSON or v2 Markdown → v3 YAML), `validate.js` (schemas, folders, sections, file names, links; `--fix`) |
 | `schemas/` | JSON Schemas for the frontmatter of tasks and project READMEs, and for `space.yaml` |
-| `examples/space-template/` | What a new Space repo starts with: `AGENTS.md`, issue templates, validate + agent workflows |
+| `examples/space-template/` | What a new Space repo starts with: `AGENTS.md`, issue templates |
+| `skills/dodo-space/` | Claude Code skill for editing a Space repo directly (format, renames, links, validation) |
 | `test/` | `npm test` (parsers, file format, engine, import, git sync between two clones) |
 
 ## Configuration
@@ -56,11 +57,20 @@ For local use set `"auth": {"mode": "dev", "devEmail": "you@example.com"}` in `d
 - `auth.mode`: `cloudflare` verifies the Cloudflare Access JWT (`auth.teamDomain` + `auth.aud`; run behind Cloudflare Tunnel + Access, keep `host` on 127.0.0.1); `dev` signs everyone in as `devEmail`.
 - Environment: `GITHUB_APP_ID` + `GITHUB_APP_PRIVATE_KEY_PATH` (preferred) or `GITHUB_TOKEN` for pushing and issues; `DODO_API_TOKENS="token1=email1,token2=email2"` for scripts (`Authorization: Bearer token1`). Without GitHub credentials the server uses whatever git credentials the host has, and the capture box is off.
 
+## Agents and direct edits
+
+Each Space has a short `AGENTS.md`. For everyday changes agents should go through dodo (the app, or MCP tools, planned). For bulk work they edit the files directly, following the `dodo-space` skill, and validate before committing:
+
+```sh
+npx -y -p github:fedor57/dodo dodo-validate .     # in a Space repo, without a dodo checkout
+ln -s "$PWD/skills/dodo-space" ~/.claude/skills/  # install the skill for Claude Code (from this repo)
+```
+
 ## Status of v1
 
 Done: sidebar with Spaces/favorites/nested projects and counts, Inbox / Today (overdue + reschedule, filter chips) / Upcoming (week strip, days) / Project (sections, subtasks sorted by priority and closeness of the deadline or date, drag to another section or onto a sidebar project to move) / Search (Cyrillic-aware) / Space overview per person / Secretary (capture → issue, open issues with state); quick add with live EN/RU parsing, inline highlights and chips; date picker (natural language, quick options, calendar, time, repeat); project picker; task detail (title, markdown description, subtasks, comments, project/date/deadline/priority/assignee/source, prev/next, duplicate, copy link, delete); complete with undo, recurring tasks move to the next date; projects and sections CRUD; light/dark/system theme; mobile drawer, FAB, bottom sheets, swipe right to complete / left to schedule; installable icon + manifest; keyboard `q`, `/`, `g i|t|u|s`, `Esc`; import from Todoist backup; storage v3 (plain YAML, content only, path ids, `[[links]]`, archive) with migration from v1 and v2; schemas + validator; git sync with merge.
 
-Not yet: webhooks (polls every 45 s instead), offline cache, task drag-and-drop on mobile, browsing `archive/` in the app, the agent itself (a workflow template is in `examples/space-template/.github/workflows/agent.yml`).
+Not yet: webhooks (polls every 45 s instead), offline cache, task drag-and-drop on mobile, browsing `archive/` in the app, the MCP server and the local secretary agent.
 
 ## License
 
