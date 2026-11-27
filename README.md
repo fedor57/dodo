@@ -61,3 +61,7 @@ For local use set `"auth": {"mode": "dev", "devEmail": "you@example.com"}` in `d
 Done: sidebar with Spaces/favorites/nested projects and counts, Inbox / Today (overdue + reschedule, filter chips) / Upcoming (week strip, days) / Project (sections, subtasks sorted by priority and closeness of the deadline or date, drag to another section or onto a sidebar project to move) / Search (Cyrillic-aware) / Space overview per person / Secretary (capture → issue, open issues with state); quick add with live EN/RU parsing, inline highlights and chips; date picker (natural language, quick options, calendar, time, repeat); project picker; task detail (title, markdown description, subtasks, comments, project/date/deadline/priority/assignee/source, prev/next, duplicate, copy link, delete); complete with undo, recurring tasks move to the next date; projects and sections CRUD; light/dark/system theme; mobile drawer, FAB, bottom sheets, swipe right to complete / left to schedule; installable icon + manifest; keyboard `q`, `/`, `g i|t|u|s`, `Esc`; import from Todoist backup; storage v3 (plain YAML, content only, path ids, `[[links]]`, archive) with migration from v1 and v2; schemas + validator; git sync with merge.
 
 Not yet: webhooks (polls every 45 s instead), offline cache, task drag-and-drop on mobile, browsing `archive/` in the app, the agent itself (a workflow template is in `examples/space-template/.github/workflows/agent.yml`).
+
+## License
+
+MIT, see [LICENSE](LICENSE).
