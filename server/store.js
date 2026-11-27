@@ -25,7 +25,7 @@ export class Space {
     this.data = null;
     this.version = 0;
     this.sync = { lastPull: 0, error: null, pending: false };
-    this.problems = []; // files that could not be loaded
+    this.problems = []; // files that could not be loaded: [{file, message}]
   }
 
   // Serialize all git and file operations per Space.
@@ -65,9 +65,14 @@ export class Space {
     if ((await readText('inbox/README.md').catch(() => '')).startsWith('---\n') || (await list('inbox')).some(e => e.isFile() && e.name.endsWith('.md') && e.name !== 'README.md')) {
       throw new Error('storage v2 (Markdown tasks): run scripts/migrate-v3.js');
     }
-    const space = parseSpace(await readText('space.yaml'));
-    const tz = space.timezone;
     const projects = [], tasks = [], problems = [];
+    let space;
+    try { space = parseSpace(await readText('space.yaml')); } catch (err) {
+      if (!this.data) throw err; // keep the last good settings once loaded
+      problems.push({ file: 'space.yaml', message: err.message });
+      space = this.data.space;
+    }
+    const tz = space.timezone;
 
     // Tasks in a folder (a project folder or a sub-task folder), recursing into sub-task folders.
     const loadTasks = async (rel, project, parent, entries) => {
@@ -76,20 +81,20 @@ export class Space {
         if (!e.isFile() || !e.name.endsWith('.yaml') || e.name === 'project.yaml') continue;
         const name = e.name.slice(0, -5);
         const p = `${rel}/${name}`;
-        if (!SAFE_NAME.test(name)) { problems.push(`${p}.yaml: unsupported characters in the file name (use letters, digits and "-")`); continue; }
+        if (!SAFE_NAME.test(name)) { problems.push({ file: `${p}.yaml`, message: 'unsupported characters in the file name (use letters, digits and "-")' }); continue; }
         try {
           const t = parseTask(await readText(p + '.yaml'), p, tz);
           t.project = project;
           t.parent = parent;
           tasks.push(t);
-        } catch (err) { problems.push(`${p}.yaml: ${err.message}`); continue; }
+        } catch (err) { problems.push({ file: `${p}.yaml`, message: err.message }); continue; }
         if (dirs.has(name)) await loadTasks(p, project, p, await list(p));
       }
     };
     const loadProject = async (rel, parent, yaml) => {
       const readme = await readText(rel + '/README.md').catch(() => '');
       let p;
-      try { p = parseProject(yaml, rel, readme, tz); } catch (err) { problems.push(`${rel}/project.yaml: ${err.message}`); p = parseProject('', rel, readme, tz); }
+      try { p = parseProject(yaml, rel, readme, tz); } catch (err) { problems.push({ file: `${rel}/project.yaml`, message: err.message }); p = parseProject('', rel, readme, tz); }
       p.parent = parent;
       if (rel === 'inbox') p.inbox = true;
       projects.push(p);
@@ -99,7 +104,7 @@ export class Space {
       for (const e of entries) {
         if (!e.isDirectory() || taskNames.has(e.name) || rel === 'inbox') continue;
         const sub = `${rel}/${e.name}`;
-        if (!SAFE_NAME.test(e.name)) { problems.push(`${sub}/: unsupported characters in the folder name (use letters, digits and "-")`); continue; }
+        if (!SAFE_NAME.test(e.name)) { problems.push({ file: `${sub}/`, message: 'unsupported characters in the folder name (use letters, digits and "-")' }); continue; }
         const y = await readText(sub + '/project.yaml').catch(() => null);
         if (y !== null) await loadProject(sub, rel, y);
       }
@@ -107,7 +112,7 @@ export class Space {
     await loadProject('inbox', null, await readText('inbox/project.yaml').catch(() => ''));
     for (const e of await list('projects')) {
       if (!e.isDirectory()) continue;
-      if (!SAFE_NAME.test(e.name)) { problems.push(`projects/${e.name}/: unsupported characters in the folder name (use letters, digits and "-")`); continue; }
+      if (!SAFE_NAME.test(e.name)) { problems.push({ file: `projects/${e.name}/`, message: 'unsupported characters in the folder name (use letters, digits and "-")' }); continue; }
       const y = await readText(`projects/${e.name}/project.yaml`).catch(() => null);
       if (y !== null) await loadProject(`projects/${e.name}`, null, y);
     }
@@ -125,7 +130,7 @@ export class Space {
     }
     this.data = { space, projects, tasks };
     this.problems = problems;
-    for (const x of problems) console.error(`[${this.id}] ${x}`);
+    for (const x of problems) console.error(`[${this.id}] ${x.file}: ${x.message}`);
     this.version++;
     return this;
   }

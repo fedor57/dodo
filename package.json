@@ -14,9 +14,12 @@
     "init-space": "node scripts/init-space.js",
     "import-todoist": "node scripts/import-todoist.js",
     "validate": "node scripts/validate.js",
-    "migrate-v3": "node scripts/migrate-v3.js"
+    "migrate-v3": "node scripts/migrate-v3.js",
+    "create-token": "node scripts/create-token.js",
+    "mcp": "node mcp/dodo-mcp.js"
   },
   "bin": {
-    "dodo-validate": "scripts/validate.js"
+    "dodo-validate": "scripts/validate.js",
+    "dodo-mcp": "mcp/dodo-mcp.js"
   }
 }

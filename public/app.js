@@ -1,6 +1,6 @@
 // dodo web app: bootstrap, routing, event delegation, keyboard shortcuts, refresh.
 import { S, hooks, loadState, taskByKey, splitKey, currentKey, homeSpace, inboxOf, projectOf, spaceOf, icon, writable, esc } from './js/core.js';
-import { renderSidebar, viewToday, viewUpcoming, viewProject, viewSearch, viewOverview, viewSecretary, loadIssues, sendCapture, rescheduleOverdue, enableDrag, toggleCollapsed } from './js/views.js';
+import { renderSidebar, viewToday, viewUpcoming, viewProject, viewSearch, viewOverview, viewSecretary, viewProblems, problemCount, loadIssues, sendCapture, rescheduleOverdue, enableDrag, toggleCollapsed } from './js/views.js';
 import { openQuickAdd } from './js/quickadd-ui.js';
 import { openDetail, refreshDetail, projectDialog, projectMenu, sectionDialog, sectionMenu } from './js/detail.js';
 import { completeTask, reopenTask, scheduleTask, taskMenu, moveTask } from './js/actions.js';
@@ -19,6 +19,7 @@ function parseHash() {
     case 'upcoming': return { name: 'upcoming', params };
     case 'search': return { name: 'search', params };
     case 'secretary': return { name: 'secretary', params };
+    case 'problems': return { name: 'problems', params };
     case 'project': return { name: 'project', params: { space: parts[1], id: parts.slice(2).join('/') } };
     case 'space': return { name: 'space', params: { space: parts[1] } };
     case 'task': return { name: 'task', params: { space: parts[1], id: parts.slice(2).join('/') } };
@@ -47,7 +48,7 @@ function viewTitle() {
   const v = S.view;
   if (v.name === 'project') return projectOf(v.params.space, v.params.id)?.name || '';
   if (v.name === 'space') return spaceOf(v.params.space)?.name || '';
-  return { today: 'Today', upcoming: 'Upcoming', inbox: 'Inbox', search: 'Search', secretary: 'Secretary' }[v.name] || '';
+  return { today: 'Today', upcoming: 'Upcoming', inbox: 'Inbox', search: 'Search', secretary: 'Secretary', problems: 'Data problems' }[v.name] || '';
 }
 
 // ---------- render ----------
@@ -66,6 +67,7 @@ function render() {
     case 'search': html = viewSearch(); break;
     case 'space': html = viewOverview(v.params.space); break;
     case 'secretary': html = viewSecretary(); break;
+    case 'problems': html = viewProblems(); break;
     default: html = viewToday();
   }
   const capture = $('capture-text')?.value; // keep a draft across re-renders
@@ -82,8 +84,10 @@ hooks.render = render;
 function renderSync() {
   const errs = S.spaces.filter(s => s.sync?.error);
   const el = $('sync-status');
-  el.className = errs.length ? 'error' : '';
-  el.innerHTML = errs.length ? `${icon.sync(12)} sync problem` : '';
+  const n = problemCount();
+  el.className = errs.length || n ? 'error' : '';
+  el.innerHTML = (errs.length ? `${icon.sync(12)} sync problem` : '')
+    + (n ? ` <a href="#/problems">${icon.warn(12)} ${n} file${n === 1 ? '' : 's'} skipped</a>` : '');
   el.title = errs.map(s => `${s.name}: ${s.sync.error}`).join('\n');
 }
 

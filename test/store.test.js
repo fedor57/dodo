@@ -101,3 +101,23 @@ test('sync: different files rebase; the same file -> the newer commit wins', asy
   }
   fs.rmSync(tmp, { recursive: true, force: true });
 });
+
+test('load: unreadable files are skipped and reported, the rest loads', async () => {
+  const { tmp, a } = setup();
+  fs.writeFileSync(path.join(a, 'inbox/two.yaml'), 'title: [broken\n');
+  fs.mkdirSync(path.join(a, 'projects/bad name'));
+  fs.writeFileSync(path.join(a, 'projects/bad name/project.yaml'), 'title: X\n');
+  const S = await new Space({ id: 'a', path: a }).load();
+  assert.deepEqual(S.problems.map(x => x.file), ['inbox/two.yaml', 'projects/bad name/']);
+  assert.deepEqual(S.data.tasks.map(t => t.path), ['inbox/one']);
+  // A new task never takes the broken file's name.
+  const p = await S.change('add', me, (tx, d) => engine.createTask(tx, d, { title: 'two' }));
+  assert.equal(p, 'inbox/two-2');
+  assert.equal(fs.readFileSync(path.join(a, 'inbox/two.yaml'), 'utf8'), 'title: [broken\n');
+  // A broken space.yaml after the first load keeps the last good settings.
+  fs.writeFileSync(path.join(a, 'space.yaml'), 'name: [x\n');
+  await S.load();
+  assert.equal(S.data.space.name, 'T');
+  assert.ok(S.problems.some(x => x.file === 'space.yaml'));
+  fs.rmSync(tmp, { recursive: true, force: true });
+});

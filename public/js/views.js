@@ -33,6 +33,7 @@ export function renderSidebar() {
     ${inbox ? nav('#/inbox', icon.inbox(), 'Inbox', count(home, inbox.id), active('inbox')) : ''}
     ${nav('#/today', icon.today(), 'Today', { n: dueToday.length || '', alert: overdue }, active('today'))}
     ${nav('#/upcoming', icon.upcoming(), 'Upcoming', '', active('upcoming'))}
+    ${problemCount() ? nav('#/problems', icon.warn(), 'Data problems', { n: problemCount(), alert: true }, active('problems')) : ''}
     ${nav('#/secretary', icon.message(), 'Secretary', S.issues.filter(i => i.state === 'needs-you').length ? { n: S.issues.filter(i => i.state === 'needs-you').length, alert: true } : '', active('secretary'))}`;
 
   if (favs.length) {
@@ -251,6 +252,23 @@ export function viewOverview(space) {
     html += part('Overdue', over) + part('Today', today, { showDate: false }) + part('Next 7 days', week) + part('Deadlines', dls);
     if (!over.length && !today.length && !week.length && !dls.length) html += '<div class="faint">Nothing due.</div>';
     html += '</div>';
+  }
+  return html;
+}
+
+export const problemCount = () => S.spaces.reduce((n, s) => n + (s.problems?.length || 0), 0);
+
+// Files the server could not load: they are skipped (not shown, not changed) until fixed in the repo.
+export function viewProblems() {
+  let html = `<div class="view-head"><h1>Data problems</h1></div>
+    <div class="view-sub"><span>These files could not be read, so dodo skips them and never changes them. Fix them on GitHub or in the repo (the dodo-space skill helps); they come back on the next sync.</span></div>`;
+  if (!problemCount()) return html + '<div class="empty"><div class="big">All files are fine</div></div>';
+  for (const s of S.spaces.filter(s => s.problems?.length)) {
+    html += group('g:problems:' + s.id, esc(s.name), s.problems.map(x => {
+      const file = esc(x.file);
+      const link = s.repo ? `<a href="https://github.com/${esc(s.repo)}/${x.file.endsWith('/') ? 'tree' : 'blob'}/HEAD/${x.file.split('/').map(encodeURIComponent).map(esc).join('/')}" target="_blank" rel="noopener"><code>${file}</code></a>` : `<code>${file}</code>`;
+      return `<div class="problem">${link}<div class="muted">${esc(x.message)}</div></div>`;
+    }).join(''), { collapsible: false, count: s.problems.length });
   }
   return html;
 }

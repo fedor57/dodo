@@ -174,6 +174,7 @@ export const icon = {
   moon: (s = 16) => svg('<path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/>', s),
   sofa: (s = 16) => svg('<path d="M5 11V8a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v3"/><path d="M3 13a2 2 0 0 1 4 0v1h10v-1a2 2 0 0 1 4 0v4H3z"/><path d="M5 17v2M19 17v2"/>', s),
   arrowRight: (s = 16) => svg('<path d="M5 12h14M13 6l6 6-6 6"/>', s),
+  warn: (s = 16) => svg('<path d="M12 4l9 16H3z"/><path d="M12 10v4M12 17v.5"/>', s),
   ban: (s = 16) => svg('<circle cx="12" cy="12" r="8"/><path d="M6.5 6.5l11 11"/>', s),
   clock: (s = 14) => svg('<circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/>', s),
   message: (s = 18) => svg('<path d="M4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9l-5 4z"/><path d="M8 9h8M8 12.5h5"/>', s),

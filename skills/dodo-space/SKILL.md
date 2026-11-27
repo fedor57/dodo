@@ -5,7 +5,7 @@ description: Read and edit a dodo Space repo directly (task files in inbox/ and 
 
 # Editing a dodo Space directly
 
-A dodo Space is a git repo of plain YAML files; the dodo web app (https://github.com/fedor57/dodo) is a view over it. For single everyday changes prefer the dodo app or its MCP tools: they keep the format, links and git history right. Edit files directly for bulk work: reorganising projects, imports, cleanups, many tasks at once.
+A dodo Space is a git repo of plain YAML files; the dodo web app (https://github.com/fedor57/dodo) is a view over it. For single everyday changes prefer the dodo app or its MCP tools (`dodo_*`, if connected): they keep the format, links and git history right. After pushing direct edits, `dodo_sync` makes dodo pull at once. Edit files directly for bulk work: reorganising projects, imports, cleanups, many tasks at once.
 
 Full specification: `docs/storage-format.md` in the dodo repo. The essentials:
 

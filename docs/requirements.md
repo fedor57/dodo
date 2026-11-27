@@ -5,7 +5,7 @@ dodo is a self-hosted **personal (and family) secretary** built around git and G
 - **Repo content is the truth.** Each Space is a private GitHub repo holding human-readable files (tasks, projects, later notes, calendar, summaries). Anyone (a person, Claude, a script) can read and edit them without the app.
 - **GitHub Issues are the inbox and scratchpad.** Unstructured input ("pay the council tax next week, and remind me to book the dentist for the kids"), longer notes, questions and clarifications go into issues. An agent processes them into the permanent files and discusses in comments when something is unclear. GitHub mobile gives a good UI and notifications for free.
 - **The web app is a view** (plus quick edits): a clean task-manager UI over the repos, mobile-first, behind Google login.
-- **Agents are external.** They work with repo content and issues through normal GitHub access. No custom MCP is needed (one can be added later on top of the same API).
+- **Agents are external.** They work through the dodo MCP server (`mcp/dodo-mcp.js`, on top of the same API as the app) or, for bulk work, with the repo files directly.
 
 The code repo (**dodo**) is **public** and contains no personal data. All data, configs and customization live in private Space repos.
 
@@ -105,7 +105,7 @@ Writers: the web app, the agent (on the Mac), the user editing on GitHub, Claude
 
 ## 7. Web app API
 
-Used by the UI, by scripts, and optionally wrapped as an MCP later:
+Used by the UI, by scripts and by the MCP server (`mcp/dodo-mcp.js`):
 - `GET /api/spaces` (visible Spaces and roles), `GET /api/state?space=…` (or all)
 - `GET|POST /api/tasks`, `GET|PATCH|DELETE /api/tasks/:id` (task ids are unique per Space; API uses `space/id`)
 - `POST /api/tasks/:id/complete` (recurring: move to next date), `POST /api/tasks/:id/reopen`
@@ -152,7 +152,6 @@ Labels/filters (inline `@labels` stay as text), push reminders (GitHub notificat
 - Notes, calendar, planning summaries as more files in Space repos, with views in the app.
 - External syncs: school homework platforms, school/family calendars, email.
 - PWA install (manifest, icons), offline cache.
-- An MCP server on top of the API for agents that prefer tools.
 - Reusing the pattern for static websites (issues as scratchpad, repo as result, static site as view).
 
 ## 9. Family and school use case

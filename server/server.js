@@ -37,13 +37,16 @@ const spaces = await openSpaces(config, { gitAuthor: config.gitAuthor, tokenFor:
 const spaceById = id => spaces.find(s => s.id === id);
 
 // ---------- auth ----------
-const apiTokens = new Map((process.env.DODO_API_TOKENS || '').split(',').filter(Boolean).map(p => p.split('=')));
+// API tokens for local tools (the MCP server, scripts): config.apiTokens = [{name, email, sha256}].
+// Only hashes are stored; scripts/create-token.js makes one.
+const sha256 = s => crypto.createHash('sha256').update(s).digest('hex');
+const apiTokens = new Map((config.apiTokens || []).map(t => [t.sha256, t.email]));
 
 // Cloudflare mode: the Access JWT must verify (team domain + application AUD from config);
 // requests without a valid token are rejected even if they carry an email header.
 async function authenticate(req) {
   const auth = req.headers.authorization || '';
-  if (auth.startsWith('Bearer ') && apiTokens.has(auth.slice(7))) return apiTokens.get(auth.slice(7));
+  if (auth.startsWith('Bearer ')) return apiTokens.get(sha256(auth.slice(7).trim())) || null;
   const mode = config.auth?.mode || 'cloudflare';
   if (mode === 'cloudflare') {
     const token = req.headers['cf-access-jwt-assertion'] || /(?:^|;\s*)CF_Authorization=([^;]+)/.exec(req.headers.cookie || '')?.[1];
@@ -198,6 +201,7 @@ route('GET', '/api/me', ({ user }) => ({
 
 route('GET', '/api/spaces', ({ user }) => user.visible.map(({ s, role }) => ({
   id: s.id, name: s.data.space.name, color: s.data.space.color, timezone: s.data.space.timezone, role, repo: s.repo,
+  members: s.data.space.members.map(m => ({ email: m.email, name: m.name, role: m.role })), problems: s.problems,
 })));
 
 route('GET', '/api/state', async ({ user, query }) => {
