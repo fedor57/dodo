@@ -1,0 +1,10 @@
+{
+  "port": 8787,
+  "host": "127.0.0.1",
+  "auth": { "mode": "cloudflare", "devEmail": "you@example.com" },
+  "gitAuthor": { "name": "dodo-bot", "email": "dodo-bot@users.noreply.github.com" },
+  "spaces": [
+    { "id": "personal", "path": "spaces/personal", "repo": "you/dodo-personal" },
+    { "id": "family", "path": "spaces/family", "repo": "you/dodo-family" }
+  ]
+}

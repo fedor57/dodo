@@ -1,0 +1,163 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { findDue, parseDue, nextDueDate } from '../public/lib/dates.js';
+import { parseQuickAdd } from '../public/lib/quickadd.js';
+import { byOrder, byUrgency, effectivePriority } from '../public/lib/model.js';
+import { slugify, parseYaml, dumpYaml, parseTask, serializeTask, rewriteLinks, stampToIso, normStamp } from '../server/format.js';
+import { v1ToFiles } from '../scripts/migrate-v2.js';
+import { v2ToV3 } from '../scripts/migrate-v3.js';
+import { parseCsv, importTodoist } from '../scripts/import-todoist.js';
+import { check } from '../scripts/validate.js';
+
+const FRI = new Date(2026, 10, 27); // Friday 27 Nov 2026
+
+test('dates: EN and RU phrases', () => {
+  const d = s => parseDue(s, FRI)?.date;
+  assert.equal(d('tomorrow'), '2026-11-28');
+  assert.equal(d('завтра в 10'), '2026-11-28T10:00');
+  assert.equal(d('next week'), '2026-11-30');
+  assert.equal(d('через 3 дня'), '2026-11-30');
+  assert.equal(d('3.12'), '2026-12-03');
+  assert.equal(d('27 nov'), '2026-11-27');
+  assert.equal(d('fri at 5pm'), '2026-11-27T17:00');
+  assert.equal(d('в понедельник'), '2026-11-30');
+});
+
+test('dates: recurrence', () => {
+  assert.equal(parseDue('every 25th', FRI).date, '2026-12-25');
+  assert.equal(nextDueDate({ date: '2026-10-25', string: 'every 25th', recurring: true }, FRI), '2026-12-25');
+  assert.equal(nextDueDate({ date: '2026-11-27T09:00', string: 'every day at 9', recurring: true }, FRI), '2026-11-28T09:00');
+  assert.equal(nextDueDate({ date: '2026-11-27', string: 'every workday', recurring: true }, FRI), '2026-11-30');
+  assert.equal(nextDueDate({ date: '2026-12-01', string: 'every Dec 1', recurring: true }, new Date(2026, 11, 1)), '2027-12-01');
+  assert.equal(nextDueDate({ date: '2026-11-20', string: 'every! 3 days', recurring: true }, FRI), '2026-11-30');
+});
+
+test('quick add: tokens do not swallow each other', () => {
+  const projects = [{ key: 'h', name: 'Home', sections: [{ key: 's', name: 'Calls' }] }, { key: 'b', name: 'Shop.Example' }];
+  const r = parseQuickAdd('Call mom tomorrow at 10 #Home /Calls p1 {5 dec}', { projects, today: FRI });
+  assert.equal(r.title, 'Call mom');
+  assert.equal(r.due.date, '2026-11-28T10:00');
+  assert.equal(r.project.key, 'h');
+  assert.equal(r.section.key, 's');
+  assert.equal(r.priority, 1);
+  assert.equal(r.deadline, '2026-12-05');
+  assert.deepEqual(r.tokens.map(t => t.type), ['date', 'project', 'section', 'priority', 'deadline']);
+  assert.equal(parseQuickAdd('Pay #Shop.Example', { projects }).project.key, 'b');
+  assert.equal(parseQuickAdd('Call tomorrow', { today: FRI, skip: ['date'] }).title, 'Call tomorrow');
+});
+
+test('slugs: transliteration, punctuation, length, reserved names', () => {
+  assert.equal(slugify('Купить молоко!'), 'kupit-moloko');
+  assert.equal(slugify('Pay council tax (Dec)'), 'pay-council-tax-dec');
+  assert.equal(slugify('Шьём костюм, ч.2'), 'shem-kostyum-ch2');
+  assert.equal(slugify('Café déjà vu 🎉'), 'cafe-deja-vu');
+  assert.equal(slugify('README'), 'readme-1');
+  assert.equal(slugify('Project'), 'project-1');
+  assert.equal(slugify('!!!'), 'task');
+  assert.equal(slugify('?', 'project'), 'project');
+  const long = slugify('word '.repeat(20));
+  assert.ok(long.length <= 60 && !long.endsWith('-') && long.endsWith('word'));
+});
+
+test('yaml subset: block and flow values, block text, quoting round trip', () => {
+  const text = 'title: "Re: call"\nsections: [Plan, "In, progress"]  # comment\nmembers:\n  - email: a@b.c\n    role: owner\nn: 3\nflag: true\nnotes: |\n  one\n\n  two # not a comment\ncomments:\n  - Alex, 2026-11-27 15:02: Called, waiting.\n  - Sam, 2026-11-28 09:10: |\n      Line 1\n      Line 2\nurl: https://x.y/a#b\n';
+  const y = parseYaml(text);
+  assert.deepEqual(y, {
+    title: 'Re: call', sections: ['Plan', 'In, progress'], members: [{ email: 'a@b.c', role: 'owner' }], n: 3, flag: true,
+    notes: 'one\n\ntwo # not a comment\n',
+    comments: [{ 'Alex, 2026-11-27 15:02': 'Called, waiting.' }, { 'Sam, 2026-11-28 09:10': 'Line 1\nLine 2\n' }],
+    url: 'https://x.y/a#b',
+  });
+  assert.deepEqual(parseYaml(dumpYaml(y)), y);
+  assert.equal(dumpYaml({ a: 'true', b: '12', c: 'x # y', d: 'plain text', e: 'p: q' }), 'a: "true"\nb: "12"\nc: "x # y"\nd: plain text\ne: "p: q"\n');
+  assert.throws(() => parseYaml('a: 1\n  b: 2\n'), /line 2/);
+});
+
+test('dates: local stamps in files, ISO in the API', () => {
+  assert.equal(stampToIso('2026-07-01 10:00', 'Europe/London'), '2026-07-01T09:00:00Z');
+  assert.equal(stampToIso('2026-11-27', 'Europe/Moscow'), '2026-11-26T21:00:00Z');
+  assert.equal(normStamp('2026-11-23T10:21:00Z', 'Europe/London'), '2026-11-23 10:21');
+  assert.equal(normStamp('2026-07-23T10:21:59', 'Europe/London'), '2026-07-23 10:21');
+  assert.equal(normStamp('25 Sep'), null);
+});
+
+test('task file: content only, round trip', () => {
+  const text = 'title: Refill\ndue: 2026-12-20 10:00\nrepeat: every 25th\npriority: p2\ndone: 2026-11-27 17:00\nnotes: |\n  Notes.\n\n  - [ ] call\ncomments:\n  - Alex, 2026-11-27 15:02: Called.\n';
+  const t = parseTask(text, 'inbox/refill');
+  assert.equal(t.due, '2026-12-20T10:00');
+  assert.equal(t.priority, 2);
+  assert.equal(t.description, 'Notes.\n\n- [ ] call');
+  assert.deepEqual(t.comments, [{ at: '2026-11-27 15:02', author: 'Alex', text: 'Called.' }]);
+  assert.equal(serializeTask(t), text);
+  t.comments.push({ at: '2026-11-28 09:00', author: 'Sam', text: 'ok\nsee you' });
+  t.priority = 4;
+  t.done = null;
+  assert.equal(serializeTask(t), 'title: Refill\ndue: 2026-12-20 10:00\nrepeat: every 25th\nnotes: |\n  Notes.\n\n  - [ ] call\ncomments:\n  - Alex, 2026-11-27 15:02: Called.\n  - Sam, 2026-11-28 09:00: |\n      ok\n      see you\n');
+  assert.equal(parseTask('', 'inbox/fix-the-sink').title, 'fix the sink');
+  assert.equal(parseTask('title: x\npriority: 1\n', 'inbox/x').priority, 1);
+  assert.throws(() => parseTask('title: x\ndue: someday\n', 'inbox/x'), /due/);
+});
+
+test('links: rewrite the moved item and everything under it', () => {
+  assert.equal(rewriteLinks('[[projects/a/x|X]] [[projects/a]] [[projects/ab]]', 'projects/a', 'projects/b'), '[[projects/b/x|X]] [[projects/b]] [[projects/ab]]');
+});
+
+test('ordering: effective priority from the deadline or due date, then file name', () => {
+  const today = '2026-11-27';
+  const t = (id, x = {}) => ({ id: 'inbox/' + id, priority: 4, ...x });
+  const ep = x => effectivePriority(x, today);
+  assert.equal(ep(t('a', { due: { date: '2026-11-28T10:00' } })), 1); // tomorrow
+  assert.equal(ep(t('a', { due: { date: '2026-11-20' } })), 1); // a week overdue: still urgent
+  assert.equal(ep(t('a', { due: { date: '2026-11-19' } })), 4); // ignored for more than a week
+  assert.equal(ep(t('a', { due: { date: '2026-11-30' } })), 2);
+  assert.equal(ep(t('a', { due: { date: '2026-12-04' } })), 3);
+  assert.equal(ep(t('a', { due: { date: '2026-12-30' } })), 4);
+  assert.equal(ep(t('a', { due: { date: '2026-11-27' }, deadline: '2026-12-31' })), 4); // the deadline wins
+  assert.equal(ep(t('a', { priority: 2, due: { date: '2026-12-04' } })), 2);
+  const list = [t('b'), t('c', { priority: 1 }), t('a'), t('d', { deadline: '2026-11-29' })];
+  assert.deepEqual(list.sort(byUrgency(today)).map(x => x.id.slice(6)), ['c', 'd', 'a', 'b']);
+  const ps = [{ name: 'Zed' }, { name: 'B', order: 2 }, { name: 'Alpha' }, { name: 'C', order: 1 }];
+  assert.deepEqual(ps.sort(byOrder).map(x => x.name), ['C', 'B', 'Alpha', 'Zed']);
+});
+
+test('csv + import mapping', () => {
+  const csv = '﻿TYPE,CONTENT,DESCRIPTION,ICON,IS_COLLAPSED,PRIORITY,INDENT,AUTHOR,RESPONSIBLE,DATE,DATE_LANG,TIMEZONE,DURATION,DURATION_UNIT,DEADLINE\n'
+    + 'meta,view_style=list,,,,,,,,,,,,,\n,,,,,,,,,,,,,,\nsection,S1,,,True,,,,,,,,,,\n'
+    + 'task,"Pay, ""now""",desc,,,1,1,A (1),,20 Nov,en,Europe/London,,,2026-12-01\n'
+    + 'task,Sub,,,,4,2,,,every 25th,en,,,,\nnote,"multi\nline",,,,,,Alex (123),,2026-11-02T13:49:30.825000Z,,,,,\n';
+  assert.equal(parseCsv(csv)[3].CONTENT, 'Pay, "now"');
+  const r = importTodoist({ csvFiles: [{ name: 'Home [P1].csv', text: csv }], tree: { projects: [{ id: 'P1', name: 'Home', color: 'teal', parent: null }] }, exportAt: '2026-11-23T10:21:00Z' });
+  const [pay, sub] = r.tasks;
+  assert.equal(pay.due.date, '2026-11-20');
+  assert.equal(pay.deadline, '2026-12-01');
+  assert.equal(pay.priority, 1);
+  assert.equal(pay.sectionId, r.sections[0].id);
+  assert.equal(r.sections[0].collapsed, true);
+  assert.equal(sub.parentId, pay.id);
+  assert.equal(sub.due.recurring, true);
+  assert.deepEqual(sub.comments[0], { text: 'multi\nline', author: 'Alex', postedAt: '2026-11-02T13:49:30Z' });
+  // ... written as v3 files: sub-task in a folder next to its parent, section by name, no dates
+  // from the import (a backup has none worth keeping)
+  const space = { name: 'T', timezone: 'Europe/London', members: [] };
+  const { files } = v2ToV3(v1ToFiles({ space, ...r }).files, { space, now: new Date('2026-11-24T00:00:00Z') });
+  const byPath = Object.fromEntries(files.map(f => [f.path, f.text]));
+  assert.deepEqual(Object.keys(byPath).sort(), ['projects/home/pay-now.yaml', 'projects/home/pay-now/sub.yaml', 'projects/home/project.yaml']);
+  assert.equal(byPath['projects/home/project.yaml'], 'title: Home\ncolor: teal\nsections: [S1]\ncollapsed_sections: [S1]\n');
+  assert.equal(byPath['projects/home/pay-now.yaml'], 'title: Pay, "now"\ndue: 2026-11-20\npriority: p1\nsection: S1\ndeadline: 2026-12-01\nsource: Todoist\nnotes: desc\n');
+  assert.equal(byPath['projects/home/pay-now/sub.yaml'], 'title: Sub\ndue: 2026-11-25\nrepeat: every 25th\nsource: Todoist\ncomments:\n  - Alex, 2026-11-02 13:49: |\n      multi\n      line\n');
+});
+
+test('schema check', () => {
+  const schema = { type: 'object', required: ['a'], properties: { a: { enum: [1, 2] } }, additionalProperties: false };
+  assert.deepEqual(check(schema, { a: 1 }), []);
+  assert.equal(check(schema, { a: 3, b: 1 }).length, 2);
+});
+
+test('safety: hostile names and YAML keys are refused', async () => {
+  const { SAFE_NAME } = await import('../server/store.js');
+  for (const ok of ['pay-rent', 'kupit-moloko', 'a.b_c', 'Фильмы']) assert.ok(SAFE_NAME.test(ok), ok);
+  for (const bad of ['"><img src=x>', 'a b', '.hidden', '-x', "it's", 'a<b']) assert.ok(!SAFE_NAME.test(bad), bad);
+  assert.throws(() => parseYaml('__proto__:\n  polluted: 1\n'), /not allowed/);
+  assert.throws(() => parseYaml('a: {__proto__: 1}\n'), /not allowed/);
+  assert.equal({}.polluted, undefined);
+});

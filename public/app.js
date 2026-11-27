@@ -1,0 +1,243 @@
+// dodo web app: bootstrap, routing, event delegation, keyboard shortcuts, refresh.
+import { S, hooks, loadState, taskByKey, splitKey, currentKey, homeSpace, inboxOf, projectOf, spaceOf, icon, writable, esc } from './js/core.js';
+import { renderSidebar, viewToday, viewUpcoming, viewProject, viewSearch, viewOverview, viewSecretary, loadIssues, sendCapture, rescheduleOverdue, enableDrag, toggleCollapsed } from './js/views.js';
+import { openQuickAdd } from './js/quickadd-ui.js';
+import { openDetail, refreshDetail, projectDialog, projectMenu, sectionDialog, sectionMenu } from './js/detail.js';
+import { completeTask, reopenTask, scheduleTask, taskMenu, moveTask } from './js/actions.js';
+import { closeTop, hasLayers, toast } from './js/pickers.js';
+import { ymd, addDays, fromYmd } from './lib/dates.js';
+
+const $ = id => document.getElementById(id);
+
+// ---------- routing ----------
+function parseHash() {
+  const [path, qs] = location.hash.replace(/^#\/?/, '').split('?');
+  const parts = path.split('/').map(decodeURIComponent);
+  const params = Object.fromEntries(new URLSearchParams(qs || ''));
+  switch (parts[0]) {
+    case 'inbox': return { name: 'inbox', params };
+    case 'upcoming': return { name: 'upcoming', params };
+    case 'search': return { name: 'search', params };
+    case 'secretary': return { name: 'secretary', params };
+    case 'project': return { name: 'project', params: { space: parts[1], id: parts.slice(2).join('/') } };
+    case 'space': return { name: 'space', params: { space: parts[1] } };
+    case 'task': return { name: 'task', params: { space: parts[1], id: parts.slice(2).join('/') } };
+    default: return { name: 'today', params };
+  }
+}
+
+function route() {
+  const v = parseHash();
+  if (v.name === 'task') {
+    const t = taskByKey(currentKey(`${v.params.space}/${v.params.id}`));
+    if (!S.view.name || S.view.name === 'task') S.view = { name: 'today', params: {} };
+    render();
+    if (t) openDetail(t); else toast('Task not found', { error: true });
+    return;
+  }
+  S.returnHash = location.hash;
+  S.view = v;
+  document.body.classList.remove('drawer');
+  if (v.name === 'secretary') loadIssues();
+  render();
+  $('main').scrollTop = 0;
+}
+
+function viewTitle() {
+  const v = S.view;
+  if (v.name === 'project') return projectOf(v.params.space, v.params.id)?.name || '';
+  if (v.name === 'space') return spaceOf(v.params.space)?.name || '';
+  return { today: 'Today', upcoming: 'Upcoming', inbox: 'Inbox', search: 'Search', secretary: 'Secretary' }[v.name] || '';
+}
+
+// ---------- render ----------
+function render() {
+  if (!S.user) return;
+  renderSidebar();
+  const v = S.view;
+  S.listKeys = [];
+  const focus = document.activeElement?.id;
+  const caret = document.activeElement?.selectionStart;
+  let html;
+  switch (v.name) {
+    case 'inbox': { const sp = homeSpace(); html = sp ? viewProject(sp, inboxOf(sp)?.id) : ''; break; }
+    case 'project': html = viewProject(v.params.space, v.params.id); break;
+    case 'upcoming': html = viewUpcoming(); break;
+    case 'search': html = viewSearch(); break;
+    case 'space': html = viewOverview(v.params.space); break;
+    case 'secretary': html = viewSecretary(); break;
+    default: html = viewToday();
+  }
+  const capture = $('capture-text')?.value; // keep a draft across re-renders
+  $('view').innerHTML = html;
+  if (capture && $('capture-text')) $('capture-text').value = capture;
+  $('topbar-title').textContent = viewTitle();
+  document.title = `${viewTitle() || 'dodo'} · dodo`;
+  if (focus && $(focus)) { $(focus).focus(); try { $(focus).setSelectionRange(caret, caret); } catch {} }
+  renderSync();
+  refreshDetail();
+}
+hooks.render = render;
+
+function renderSync() {
+  const errs = S.spaces.filter(s => s.sync?.error);
+  const el = $('sync-status');
+  el.className = errs.length ? 'error' : '';
+  el.innerHTML = errs.length ? `${icon.sync(12)} sync problem` : '';
+  el.title = errs.map(s => `${s.name}: ${s.sync.error}`).join('\n');
+}
+
+// ---------- events ----------
+document.addEventListener('click', e => {
+  const a = e.target.closest('[data-action]');
+  if (!a) return;
+  const act = a.dataset.action;
+  const row = a.closest('.task');
+  const t = row && taskByKey(row.dataset.key);
+  if (row && a.closest('.detail')) return; // handled by the detail modal
+  switch (act) {
+    case 'complete': e.stopPropagation(); if (t) (t.done ? reopenTask(t) : completeTask(t, row)); break;
+    case 'open': if (!e.target.closest('a') && t) openDetail(t); break;
+    case 'edit': if (t) openDetail(t); break;
+    case 'schedule': if (t) scheduleTask(a, t); break;
+    case 'task-menu': if (t) taskMenu(a, t, { openDetail }); break;
+    case 'quick-add': {
+      e.preventDefault();
+      const v = S.view;
+      const ctx = v.name === 'project' ? { space: v.params.space, projectId: v.params.id } : v.name === 'inbox' ? { space: homeSpace() } : v.name === 'today' ? { date: ymd(new Date()) } : {};
+      openQuickAdd({ ...ctx, ...(a.dataset.space ? { space: a.dataset.space, projectId: a.dataset.project, sectionId: a.dataset.section } : {}), ...(a.dataset.date ? { date: a.dataset.date } : {}) });
+      break;
+    }
+    case 'toggle': e.preventDefault(); e.stopPropagation(); toggleCollapsed(a.dataset.key); break;
+    case 'filter': S.filter = a.dataset.filter; render(); break;
+    case 'reschedule': rescheduleOverdue(a); break;
+    case 'up-week': {
+      const cur = fromYmd(S.view.params.from || ymd(new Date()));
+      const d = +a.dataset.d;
+      const next = d === 0 ? ymd(new Date()) : ymd(addDays(cur, d));
+      location.hash = `#/upcoming?from=${next < ymd(new Date()) ? ymd(new Date()) : next}`;
+      break;
+    }
+    case 'up-day': document.getElementById('day-' + a.dataset.d)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); break;
+    case 'add-project': e.preventDefault(); projectDialog({ space: a.dataset.space }); break;
+    case 'project-menu': projectMenu(a, a.dataset.space, a.dataset.id); break;
+    case 'section-menu': sectionMenu(a, a.dataset.space, a.dataset.id); break;
+    case 'add-section': sectionDialog({ space: a.dataset.space, projectId: a.dataset.project }); break;
+    case 'capture': sendCapture(); break;
+    case 'load-issues': loadIssues(); break;
+    case 'theme': cycleTheme(); break;
+    case 'open-drawer': document.body.classList.add('drawer'); break;
+    case 'close-drawer': document.body.classList.remove('drawer'); break;
+  }
+});
+
+document.addEventListener('input', e => {
+  if (e.target.id === 'search-input') {
+    const q = e.target.value;
+    history.replaceState(null, '', '#/search' + (q ? '?q=' + encodeURIComponent(q) : ''));
+    S.view.params.q = q;
+    render();
+  }
+});
+document.addEventListener('keydown', e => {
+  if (e.target.id === 'capture-text' && e.key === 'Enter' && (e.metaKey || e.ctrlKey)) sendCapture();
+});
+
+// Mobile swipe on task rows: right = complete, left = schedule.
+let touch = null;
+document.addEventListener('touchstart', e => {
+  const row = e.target.closest('#view .task');
+  if (row) touch = { row, x: e.touches[0].clientX, y: e.touches[0].clientY };
+}, { passive: true });
+document.addEventListener('touchmove', e => {
+  if (!touch) return;
+  const dx = e.touches[0].clientX - touch.x, dy = e.touches[0].clientY - touch.y;
+  if (Math.abs(dy) > Math.abs(dx)) { touch.row.style.transform = ''; touch = null; return; }
+  touch.dx = dx;
+  touch.row.style.transform = `translateX(${Math.max(-80, Math.min(80, dx))}px)`;
+}, { passive: true });
+document.addEventListener('touchend', () => {
+  if (!touch) return;
+  const { row, dx = 0 } = touch;
+  touch = null;
+  row.style.transform = '';
+  const t = taskByKey(row.dataset.key);
+  if (!t || !writable(t.space)) return;
+  if (dx > 70) completeTask(t, row);
+  else if (dx < -70) scheduleTask(row.querySelector('.t-body'), t);
+});
+
+// ---------- keyboard ----------
+let gPending = false;
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') {
+    if (hasLayers()) { e.preventDefault(); closeTop(); }
+    else document.body.classList.remove('drawer');
+    return;
+  }
+  const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable;
+  if (typing || e.metaKey || e.ctrlKey || e.altKey || hasLayers()) return;
+  if (gPending) {
+    gPending = false;
+    const to = { i: '#/inbox', t: '#/today', u: '#/upcoming', s: '#/secretary' }[e.key];
+    if (to) { e.preventDefault(); location.hash = to; }
+    return;
+  }
+  if (e.key === 'g') { gPending = true; setTimeout(() => { gPending = false; }, 1200); return; }
+  if (e.key === 'q') { e.preventDefault(); document.querySelector('[data-action=quick-add]').click(); }
+  if (e.key === '/' || e.key === 'f') { e.preventDefault(); location.hash = '#/search'; setTimeout(() => $('search-input')?.focus(), 0); }
+});
+
+// ---------- theme ----------
+function applyTheme() {
+  const t = localStorage.getItem('dodo-theme') || 'system';
+  document.documentElement.dataset.theme = t === 'system' ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : t;
+}
+function cycleTheme() {
+  const order = ['system', 'light', 'dark'];
+  const cur = localStorage.getItem('dodo-theme') || 'system';
+  const next = order[(order.indexOf(cur) + 1) % 3];
+  localStorage.setItem('dodo-theme', next);
+  applyTheme();
+  render();
+  toast(`Theme: ${next}`, { timeout: 1500 });
+}
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { applyTheme(); render(); });
+
+// ---------- refresh ----------
+async function refresh() {
+  if (document.hidden) return;
+  try { await loadState(); render(); } catch (e) { console.warn('refresh failed', e); }
+}
+addEventListener('focus', () => { if (Date.now() - (S.loadedAt || 0) > 10000) refresh(); });
+setInterval(refresh, 45000);
+addEventListener('hashchange', route);
+// Re-render at midnight so "Today" moves on.
+let day = ymd(new Date());
+setInterval(() => { if (ymd(new Date()) !== day) { day = ymd(new Date()); render(); } }, 60000);
+
+// ---------- boot ----------
+$('menu-btn').innerHTML = icon.menu();
+$('fab').innerHTML = icon.plus(28);
+$('main').addEventListener('scroll', () => $('topbar').classList.toggle('scrolled', $('main').scrollTop > 40));
+enableDrag($('view'));
+
+try {
+  await loadState();
+  route();
+  if (S.github) loadIssues();
+} catch (e) {
+  $('view').innerHTML = `<div class="empty"><div class="big">${e.status === 401 ? 'Not signed in' : e.status === 403 ? 'No access' : 'Could not load'}</div>${esc(e.message)}</div>`;
+}
+
+// Drop a task on a sidebar project to move it there.
+$('sidebar').addEventListener('dragover', e => { if (e.target.closest('[data-drop-project]')) e.preventDefault(); });
+$('sidebar').addEventListener('drop', async e => {
+  const target = e.target.closest('[data-drop-project]');
+  const key = e.dataTransfer.getData('text/plain');
+  const t = taskByKey(key);
+  if (!target || !t) return;
+  e.preventDefault();
+  const [space, projectId] = splitKey(target.dataset.dropProject);
+  moveTask(t, { space, projectId, sectionId: null });
+});

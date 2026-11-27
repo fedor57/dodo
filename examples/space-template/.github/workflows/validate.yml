@@ -1,0 +1,15 @@
+# Validates every push. Set the repository variable DODO_REPO to the public dodo repo ("owner/dodo");
+# until it is set the job is skipped.
+name: validate
+on: [push, pull_request]
+jobs:
+  validate:
+    if: vars.DODO_REPO != ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with: { repository: "${{ vars.DODO_REPO }}", path: .dodo }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: node .dodo/scripts/validate.js .

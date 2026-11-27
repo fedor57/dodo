@@ -1,0 +1,19 @@
+{
+  "name": "dodo",
+  "version": "0.1.0",
+  "description": "A small self-hosted personal (and family) secretary: git repos as truth, GitHub issues as inbox, a clean web view.",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node server/server.js",
+    "dev": "node --watch server/server.js",
+    "test": "node --test test/*.test.js",
+    "init-space": "node scripts/init-space.js",
+    "import-todoist": "node scripts/import-todoist.js",
+    "validate": "node scripts/validate.js",
+    "migrate-v3": "node scripts/migrate-v3.js"
+  }
+}

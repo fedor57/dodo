@@ -1,0 +1,29 @@
+# Runs the secretary agent on new issues and comments from allowlisted people.
+# Needs the secret ANTHROPIC_API_KEY and the variable ALLOWED_AUTHORS (comma-separated GitHub logins,
+# including the dodo bot login that relays the web capture box).
+# Check the claude-code-action README for its current inputs before enabling.
+name: agent
+on:
+  issues: { types: [opened, labeled] }
+  issue_comment: { types: [created] }
+permissions:
+  contents: write
+  issues: write
+jobs:
+  agent:
+    # Comments the agent posts with the workflow token don't re-trigger workflows.
+    if: vars.ALLOWED_AUTHORS != '' && contains(format(',{0},', vars.ALLOWED_AUTHORS), format(',{0},', github.event.comment.user.login || github.event.issue.user.login))
+    runs-on: ubuntu-latest
+    concurrency: { group: agent-${{ github.event.issue.number }} }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with: { repository: "${{ vars.DODO_REPO }}", path: .dodo }
+      - uses: anthropics/claude-code-action@v1
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          prompt: |
+            You are the secretary agent for this dodo Space. Follow AGENTS.md exactly.
+            Process issue #${{ github.event.issue.number }}: read it and its comments, update the data files,
+            validate with `node .dodo/scripts/validate.js . --fix`, commit referencing the issue, push,
+            then set labels / comment / close as AGENTS.md describes.

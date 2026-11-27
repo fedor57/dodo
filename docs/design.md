@@ -1,0 +1,90 @@
+# dodo: design
+
+dodo's own visual language: calm cool neutrals, one teal brand accent, clear priority and date colors, dense but readable lists. The interaction model follows classic task managers (sidebar, quick add, task rows, detail modal) so it feels familiar.
+
+**Source of truth:** the token block at the top of `public/app.css` (`:root` for light, `[data-theme="dark"]` for dark). Components use only `var(--…)`; no raw colors outside the tokens. The host can override tokens in `custom.css` next to `data/config.json` (not in Space repos: those hold data and Space settings only).
+
+## 1. Brand
+
+- Name: **dodo**, always lowercase.
+- Accent: **dodo teal** `#1f7a6c` (light). Used for primary buttons, the Add task control, selected days, links to actions, focus of brand moments. Not used for errors.
+- Icon: a white dodo-bird silhouette (round body, big hooked beak, small tail tuft, two legs) on a teal rounded square (radius 15/64). Files: `public/icon.svg` (any size), `public/icons/` (32 px favicon, 180 px Apple touch, 192/512 px PWA, 512 px maskable with the bird scaled to 78% inside the safe zone). Regenerate the PNGs from the SVGs when the icon changes.
+- Voice: short, plain English. "Add task", "Today", "Overdue", "Reschedule", "Tell the secretary".
+
+## 2. Color tokens
+
+| Token | Light | Dark | Use |
+|---|---|---|---|
+| `--bg` | `#ffffff` | `#191b1e` | main view |
+| `--sidebar` | `#f6f7f9` | `#202327` | sidebar |
+| `--bg3` | `#f2f4f6` | `#24272b` | detail side panel |
+| `--raised` / `--raised2` / `--raised3` | `#ffffff` / `#f9fafb` / `#e9ecef` | `#23262a` / `#2a2d32` / `#34383d` | modals, popovers, secondary buttons |
+| `--hover` | `#eceff2` | `#2a2e33` | row / item hover |
+| `--selected` / `--selected-text` | `#e2f0ed` / `#155e53` | `#1d3531` / `#84d3c5` | active nav item, filter chip |
+| `--text` / `--text2` / `--text3` | `#1c2024` / `#5a6169` / `#939aa2` | `#f1f3f5` / `#c0c6cc` / `#848b93` | primary, secondary, placeholder |
+| `--border` / `--border-hover` / `--border-focus` | `#e1e5e9` / `#c6ccd2` / `#a7afb7` | `#353a40` / `#596069` / `#6d757e` | inputs, chips |
+| `--divider` | `#eaedf0` | `#2f3338` | between rows |
+| `--focus` | `#2e6bd0` | `#6aa4f0` | keyboard focus ring |
+| `--accent` | `#1f7a6c` | `#2f9e8b` | brand |
+| `--accent-hover` / `--accent-active` | `#196659` / `#135047` | `#38b09b` / `#268574` | |
+| `--accent-soft` | `#dcefeb` | `#1d3531` | tints, search highlights |
+| `--accent-text` | `#1a6e61` | `#6fcbbb` | accent-colored text on `--bg` (AA) |
+| `--btn` / `--btn-hover` / `--btn-active` / `--btn-disabled` | accent shades / `#a9cfc8` | `#23806f` / `#2a917f` / `#1d6e60` / `#24413c` | primary button |
+| `--danger` / `--danger-hover` | `#c0392f` / `#a52f26` | `#d6524a` / `#e0645c` | destructive actions |
+| `--scrim` | `rgba(15,20,25,.42)` | `rgba(0,0,0,.55)` | modal backdrop, drawer |
+| `--toast-*` | bg `#1f2428`, action `#7fd3c4`, error `#8e2a22` | bg `#34383d`, action `#84d3c5`, error `#7a2620` | toasts |
+
+### Priorities
+Semantics: **p1** urgent (red), **p2** high (orange), **p3** medium (blue), **p4** none (grey). The checkbox ring takes the priority color; p1–p3 rings also get the soft fill.
+
+| | Light | Dark | Soft light / dark |
+|---|---|---|---|
+| p1 | `#c8382f` | `#f0645a` | `#fbe2df` / `#4a2522` |
+| p2 | `#d97a0b` | `#f2a23e` | `#fcebd3` / `#4a3820` |
+| p3 | `#2f6fd6` | `#6ea2f4` | `#e0e9fb` / `#22354f` |
+| p4 | `#9aa1a8` | `#8f969d` | `#eef0f2` / `#2a2e33` |
+
+### Date states (date and deadline chips)
+| State | Light | Dark |
+|---|---|---|
+| overdue | `#c8382f` | `#f0645a` |
+| today | `#1d8a4e` | `#4cc47e` |
+| tomorrow | `#b4640c` | `#f0a84c` |
+| rest of this week | `#2f6fd6` | `#6ea2f4` |
+| next week | `#7448c2` | `#ad8af0` |
+| later | `--text2` | `--text2` |
+| none | `--text3` | `#6d747c` |
+
+The deadline chip uses only overdue (red) or neutral.
+
+### Project palette
+Projects store a color **name** (`teal`, `salmon`, …); `public/lib/model.js` maps names to dodo's shades. Twenty names: berry_red, red, orange, yellow, olive_green, lime_green, green, mint_green, teal, sky_blue, light_blue, blue, grape, violet, lavender, magenta, salmon, charcoal, grey, taupe.
+
+## 3. Type, spacing, shape
+
+- System font stack (`--font`), monospace `--mono`. Body 13px; task title 14px/21px; meta line 12px/16px; quick-add field 16px semibold; detail title 20px bold; **view title 28px/36px semibold**, letter-spacing −0.01em.
+- Spacing steps: 4, 8, 12, 16, 24, 32.
+- Radius: badge 4, button/input 6, chip 6–8, list item 6, dialog/popover/card 10–12, pill 1000.
+- Elevation: `--shadow1` (popovers), `--shadow3` (modals, FAB).
+
+## 4. Layout
+
+- **Desktop:** sidebar `--sidebar-w` = **264px**, own scroll. Main column max 800px, centered, side padding 56px; sticky 56px top bar (view title fades in on scroll, sync status on the right).
+- **Mobile (< 768px):** sidebar becomes a left drawer over a scrim; top bar with menu button and title; 16px side padding; floating 56px round **+** button bottom-right; modals and pickers become bottom sheets; task detail is full screen. Respect safe-area insets.
+
+## 5. Components
+
+- **Sidebar:** avatar + name + theme toggle; "Add task" (accent); nav items 34px (Search, Inbox, Today with a day-number calendar icon and red count when overdue, Upcoming, Secretary); Favorites; one group per Space (header links to the Space overview, hover `+` and collapse); project tree with colored `#`, 25px indent per level, hover chevron, counts.
+- **Task row:** 10px vertical padding, divider below. Checkbox: 24px hit area, **20px circle, 1.5px ring** in the priority color; hover shows soft fill + check. Title (inline markdown links), one-line description, meta line (date chip with repeat icon, deadline chip with target icon, sub-task count, comment count, assignee; project on the right in cross-project views). Hover actions: edit, date, more. Drag handle on the left in project views. Complete: check fills, row fades, toast with Undo.
+- **Group header:** 14px bold, collapse chevron in the left gutter, optional count and an accent text action ("Reschedule").
+- **Quick add:** 560px modal (bottom sheet on mobile). One 16px field; recognized tokens (date, `#project`, `/section`, `p1–p4`, `{deadline}`) get a grey rounded highlight; chips below for Date, Deadline, Priority (each with × to clear); footer with project picker, Cancel, Add task. Enter adds and keeps the modal open; Esc asks before discarding.
+- **Date picker:** 280px popover: natural-language input with live preview; quick options (Today, Tomorrow, This weekend, Next week, No date) with colored icons and weekday on the right; two-month Monday-first calendar (today in accent, selected filled accent, dot under days with tasks); footer Time input and Repeat menu.
+- **Project picker:** search field, Spaces as small headers, indented project tree with sections, check on the current one, arrow keys + Enter.
+- **Task detail:** 860px modal: header with breadcrumb, prev/next, more, close; main column (checkbox + editable title, markdown description that turns into a textarea on click, sub-tasks, comments with an auto-growing comment box); 290px side panel (`--bg3`) with Space, Project, Date, Deadline, Priority, Assignee, Source, History.
+- **Dialogs:** 16/20px padding, 16px title, fields with 12px semibold labels, right-aligned buttons (secondary + primary or danger).
+- **Toast:** bottom-left (above the FAB on mobile), dark surface, accent action button, auto-dismiss after 5s.
+- **Badges** (issue state): pill, soft fill: new = p3, in progress = p2, needs you = p1.
+
+## 6. Themes
+
+`system` (default) / `light` / `dark`, cycled from the sidebar header; stored in `localStorage` (`dodo-theme`) and applied before first paint. Browser `theme-color` follows the system scheme.

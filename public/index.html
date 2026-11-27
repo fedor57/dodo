@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>dodo</title>
+<meta name="theme-color" content="#1f7a6c" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#191b1e" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="icon" href="icons/favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="custom.css">
+<script>
+  // Apply the theme before first paint.
+  const t = localStorage.getItem('dodo-theme') || 'system';
+  document.documentElement.dataset.theme = t === 'system' ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : t;
+</script>
+</head>
+<body>
+<div id="app">
+  <aside id="sidebar" aria-label="Navigation"></aside>
+  <div id="scrim" data-action="close-drawer"></div>
+  <main id="main">
+    <header id="topbar">
+      <button class="icon-btn" id="menu-btn" data-action="open-drawer" aria-label="Menu"></button>
+      <span id="topbar-title"></span>
+      <span class="grow"></span>
+      <span id="sync-status"></span>
+    </header>
+    <div id="view"></div>
+  </main>
+  <button id="fab" data-action="quick-add" aria-label="Add task"></button>
+</div>
+<div id="overlays"></div>
+<div id="toasts" aria-live="polite"></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>

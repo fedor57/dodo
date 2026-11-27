@@ -1,0 +1,103 @@
+// A v3 Space through the engine, and sync between two working copies through a bare remote.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { Space } from '../server/store.js';
+import * as engine from '../server/engine.js';
+import { initSpace, commitAll } from '../scripts/init-space.js';
+import { validateSpace } from '../scripts/validate.js';
+
+const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd, encoding: 'utf8' });
+const me = { email: 'o@x.y', name: 'O' };
+
+function setup() {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dodo-test-'));
+  const remote = path.join(tmp, 'remote.git');
+  git(tmp, 'init', '-q', '--bare', '-b', 'main', remote);
+  const a = path.join(tmp, 'a');
+  initSpace(a, { name: 'T', owner: 'o@x.y', remote });
+  fs.mkdirSync(path.join(a, 'projects/home'), { recursive: true });
+  fs.writeFileSync(path.join(a, 'projects/home/project.yaml'), 'title: Home\nsections: [Calls]\n');
+  fs.mkdirSync(path.join(a, 'inbox'));
+  for (const n of ['one', 'two']) fs.writeFileSync(path.join(a, `inbox/${n}.yaml`), `title: ${n}\n`);
+  commitAll(a, 'init');
+  git(a, 'push', '-q', '-u', 'origin', 'main');
+  const b = path.join(tmp, 'b');
+  git(tmp, 'clone', '-q', remote, b);
+  return { tmp, a, b };
+}
+
+test('engine: create, rename with link rewrite, sub-tasks follow, one commit each', async () => {
+  const { tmp, a } = setup();
+  const S = await new Space({ id: 'a', path: a }).load();
+  const p = await S.change('add', me, (tx, d) => engine.createTask(tx, d, { title: 'Позвонить маме', project: 'projects/home', section: 'Calls' }));
+  assert.equal(p, 'projects/home/pozvonit-mame');
+  const sub = await S.change('sub', me, (tx, d) => engine.createTask(tx, d, { title: 'Find number', parent: p }));
+  assert.equal(sub, 'projects/home/pozvonit-mame/find-number');
+  await S.change('link', me, (tx, d) => engine.updateTask(tx, d, 'inbox/one', { description: `See [[${sub}]]` }));
+  const q = await S.change('rename', me, (tx, d) => engine.updateTask(tx, d, p, { title: 'Call mum' }));
+  assert.equal(q, 'projects/home/call-mum');
+  assert.ok(engine.taskAt(S.data, 'projects/home/call-mum/find-number'));
+  assert.match(fs.readFileSync(path.join(a, 'inbox/one.yaml'), 'utf8'), /\[\[projects\/home\/call-mum\/find-number\]\]/);
+  assert.equal(fs.readFileSync(path.join(a, 'projects/home/call-mum.yaml'), 'utf8'), 'title: Call mum\nsection: Calls\n');
+  // created / updated come from git, following the rename.
+  const t = engine.taskAt(S.data, q);
+  assert.ok(t.created && t.created <= t.updated && !t.createdFile);
+  assert.equal(git(a, 'log', '-1', '--format=%s'), 'rename\n');
+  assert.equal(git(a, 'status', '--porcelain'), '');
+  // Moving to the Inbox drops the section; the same name in the target folder gets a suffix.
+  await S.change('dup', me, (tx, d) => engine.createTask(tx, d, { title: 'Call mum' }));
+  const moved = await S.change('move', me, (tx, d) => engine.updateTask(tx, d, q, { project: 'inbox' }));
+  assert.equal(moved, 'inbox/call-mum-2');
+  assert.equal(engine.taskAt(S.data, moved).section, null);
+  // Completing completes sub-tasks; a recurring task moves on and is logged instead.
+  await S.change('done', me, (tx, d) => engine.completeTask(tx, d, moved));
+  assert.ok(engine.taskAt(S.data, moved + '/find-number').done);
+  const r = await S.change('rec', me, (tx, d) => engine.createTask(tx, d, { title: 'Rent', due: '2026-01-25', repeat: 'every 25th' }));
+  const res = await S.change('rec done', me, (tx, d) => engine.completeTask(tx, d, r));
+  assert.equal(res.previousDate, '2026-01-25');
+  assert.ok(engine.taskAt(S.data, r).due > '2026-01-25');
+  assert.ok(!engine.taskAt(S.data, r).done);
+  assert.equal(fs.readdirSync(path.join(a, 'log')).length, 1);
+  // Projects: order lists in space.yaml, rename updates them.
+  const g = await S.change('p', me, (tx, d) => engine.createProject(tx, d, { title: 'Garden' }));
+  await S.change('order', me, (tx, d) => engine.reorderProjects(tx, d, [g, 'projects/home']));
+  assert.deepEqual(S.data.space.order, ['garden', 'home']);
+  await S.change('ren', me, (tx, d) => engine.updateProject(tx, d, g, { title: 'Garden plans' }));
+  assert.deepEqual(S.data.space.order, ['garden-plans', 'home']);
+  assert.equal(fs.readFileSync(path.join(a, 'projects/garden-plans/project.yaml'), 'utf8'), 'title: Garden plans\n');
+  // A failing change leaves no trace.
+  await assert.rejects(S.change('bad', me, async (tx, d) => { await engine.createTask(tx, d, { title: 'x' }); throw new Error('boom'); }));
+  assert.equal(git(a, 'status', '--porcelain'), '');
+  assert.deepEqual(validateSpace(a).filter(e => !e.warning), []);
+  fs.rmSync(tmp, { recursive: true, force: true });
+});
+
+test('sync: different files rebase; the same file -> the newer commit wins', async () => {
+  const { tmp, a, b } = setup();
+  const A = await new Space({ id: 'a', path: a }).load();
+  const B = await new Space({ id: 'b', path: b }).load();
+  await A.change('edit one', me, (tx, d) => engine.updateTask(tx, d, 'inbox/one', { description: 'from A' }));
+  await B.change('edit two', me, (tx, d) => engine.updateTask(tx, d, 'inbox/two', { description: 'from B' }));
+  clearTimeout(A.pushTimer); clearTimeout(B.pushTimer);
+  await A.syncNow(); await B.syncNow(); await A.syncNow();
+  assert.equal(B.sync.error, null);
+  for (const S of [A, B]) assert.deepEqual(['inbox/one', 'inbox/two'].map(p => engine.taskAt(S.data, p).description), ['from A', 'from B']);
+
+  // Same file on both sides: B's edit is newer and wins on both copies.
+  const edit = (S, text) => S.change(text, me, (tx, d) => engine.updateTask(tx, d, 'inbox/one', { description: text }));
+  await edit(A, 'A older');
+  await new Promise(r => setTimeout(r, 1100)); // commit times have one-second resolution
+  await edit(B, 'B newer');
+  clearTimeout(A.pushTimer); clearTimeout(B.pushTimer);
+  await A.syncNow(); await B.syncNow(); await A.syncNow();
+  for (const S of [A, B]) {
+    assert.equal(S.sync.error, null);
+    assert.equal(engine.taskAt(S.data, 'inbox/one').description, 'B newer');
+    assert.equal(git(S.dir, 'status', '--porcelain'), '');
+  }
+  fs.rmSync(tmp, { recursive: true, force: true });
+});

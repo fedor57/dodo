@@ -1,0 +1,524 @@
+// dodo web server: static UI + JSON API over the Space repos.
+// Usage: node server/server.js [config.json]   (default: $DODO_CONFIG or data/config.json)
+import http from 'node:http';
+import crypto from 'node:crypto';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { openSpaces } from './store.js';
+import { tokenFor, githubConfigured, createIssue, listIssues, forgetIssues } from './github.js';
+import { verifyAccessJwt } from './auth.js';
+import { stampToIso, localStamp } from './format.js';
+import * as engine from './engine.js';
+import { fail, findTask, findProject, taskAt, projectAt } from './engine.js';
+import { fromYmd, ymd, addDays } from '../public/lib/dates.js';
+import { parseQuickAdd } from '../public/lib/quickadd.js';
+import { COLORS } from '../public/lib/model.js';
+
+const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+const PUBLIC = path.join(ROOT, 'public');
+const configPath = path.resolve(process.argv[2] || process.env.DODO_CONFIG || path.join(ROOT, 'data/config.json'));
+const config = JSON.parse(await fs.readFile(configPath, 'utf8'));
+// Space paths are relative to the config file.
+for (const s of config.spaces || []) s.path = path.resolve(path.dirname(configPath), s.path);
+// GitHub App settings may come from the config instead of the environment.
+if (config.github?.appId && !process.env.GITHUB_APP_ID) {
+  process.env.GITHUB_APP_ID = String(config.github.appId);
+  process.env.GITHUB_APP_PRIVATE_KEY_PATH = config.github.privateKeyPath.replace(/^~(?=\/)/, process.env.HOME);
+}
+
+// Dev mode signs everyone in as devEmail: only ever on this machine.
+if (config.auth?.mode === 'dev' && !['127.0.0.1', 'localhost', '::1'].includes(process.env.HOST || config.host || '127.0.0.1')) {
+  console.error('auth.mode "dev" is only allowed with host 127.0.0.1 / localhost.');
+  process.exit(1);
+}
+
+const spaces = await openSpaces(config, { gitAuthor: config.gitAuthor, tokenFor: githubConfigured() ? tokenFor : null });
+const spaceById = id => spaces.find(s => s.id === id);
+
+// ---------- auth ----------
+const apiTokens = new Map((process.env.DODO_API_TOKENS || '').split(',').filter(Boolean).map(p => p.split('=')));
+
+// Cloudflare mode: the Access JWT must verify (team domain + application AUD from config);
+// requests without a valid token are rejected even if they carry an email header.
+async function authenticate(req) {
+  const auth = req.headers.authorization || '';
+  if (auth.startsWith('Bearer ') && apiTokens.has(auth.slice(7))) return apiTokens.get(auth.slice(7));
+  const mode = config.auth?.mode || 'cloudflare';
+  if (mode === 'cloudflare') {
+    const token = req.headers['cf-access-jwt-assertion'] || /(?:^|;\s*)CF_Authorization=([^;]+)/.exec(req.headers.cookie || '')?.[1];
+    try { return await verifyAccessJwt(token, config.auth); } catch (e) { console.error('Access verification failed:', e.message); return null; }
+  }
+  if (mode === 'dev') return config.auth.devEmail || null;
+  return null;
+}
+
+function userFor(email) {
+  if (!email) return null;
+  const visible = spaces.map(s => ({ s, role: s.roleOf(email) })).filter(x => x.role);
+  if (!visible.length) return null;
+  const member = visible[0].s.data.space.members.find(m => m.email.toLowerCase() === email.toLowerCase());
+  return { email, name: member?.name || email, visible };
+}
+
+// ---------- helpers ----------
+function access(user, spaceId, write = false) {
+  const v = user.visible.find(x => x.s.id === spaceId) || fail(404, `No such space: ${spaceId}`);
+  if (write && v.role === 'viewer') fail(403, 'Read-only access to this space');
+  return v.s;
+}
+
+const actor = user => ({ email: user.email, name: user.name });
+const short = s => (s || '').replace(/\s+/g, ' ').slice(0, 60);
+
+// ---------- API shape ----------
+// Ids are repo paths. A section id is "<project path>#<section name>".
+const secId = (project, name) => `${project}#${name}`;
+function parseSecId(id) {
+  const i = String(id).indexOf('#');
+  return i < 0 ? fail(400, 'bad sectionId') : { project: id.slice(0, i), name: id.slice(i + 1) };
+}
+
+// The file keeps an assignee as a member's name (or email); the API uses the email.
+const memberEmail = (s, who) => {
+  if (!who) return null;
+  const m = s.data.space.members.find(m => m.email?.toLowerCase() === who.toLowerCase() || m.name?.toLowerCase() === who.toLowerCase());
+  return m ? m.email : who;
+};
+const memberLabel = (s, email) => {
+  const m = email && s.data.space.members.find(m => m.email?.toLowerCase() === String(email).toLowerCase());
+  return m ? (s.data.space.members.filter(x => x.name === m.name).length > 1 ? m.email : m.name) : email || null;
+};
+// `source` is a URL or a word ("Todoist", "dodo:personal/inbox/x").
+const apiSource = src => (!src ? null : /^https?:\/\//.test(src) ? { type: 'link', url: src } : { type: src });
+const apiTask = (s, t) => ({
+  space: s.id, id: t.path, title: t.title, description: t.description,
+  projectId: t.project, sectionId: t.section ? secId(t.project, t.section) : null, parentId: t.parent,
+  priority: t.priority,
+  due: t.due ? { date: t.due, string: t.repeat || '', recurring: !!t.repeat } : null,
+  deadline: t.deadline || null, assignee: memberEmail(s, t.assignee), source: apiSource(t.source),
+  comments: t.comments.map(c => ({ author: c.author, postedAt: c.at, text: c.text })),
+  done: t.done ? stampToIso(engine.doneStamp(s.data, t), s.data.space.timezone) : null, created: t.created || null, updated: t.updated || null,
+});
+// Rank of a project among its siblings: position in the parent's `order` list (null = unlisted).
+const rankOf = (s, p) => {
+  const list = p.parent ? projectAt(s.data, p.parent)?.order || [] : s.data.space.order;
+  const i = list.indexOf(p.path.slice(p.path.lastIndexOf('/') + 1));
+  return i < 0 ? null : i + 1;
+};
+const apiProject = (s, p) => ({
+  space: s.id, id: p.path, name: p.title, color: p.color, parentId: p.parent, order: p.inbox ? 0 : rankOf(s, p),
+  favorite: p.favorite, collapsed: p.collapsed, ...(p.inbox ? { inbox: true } : {}), description: p.description,
+});
+const apiSections = (s, p) => p.sections.map((name, i) => ({
+  space: s.id, id: secId(p.path, name), name, projectId: p.path, order: i + 1, collapsed: p.collapsed_sections.includes(name),
+}));
+const taskOut = (s, path, from) => {
+  const t = taskAt(s.data, path);
+  return t ? { ...apiTask(s, t), ...(from && from !== path ? { renamed: { from: `${s.id}/${from}`, to: `${s.id}/${path}` } } : {}) } : { space: s.id, id: path };
+};
+
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const limit = (s, n, what) => (s.length > n ? fail(400, `${what} is too long (max ${n} characters)`) : s);
+const DUE_RE = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2})?$/;
+
+// Client fields -> engine patch (whitelisted and checked).
+function taskFields(body, data, s) {
+  const t = {};
+  const has = k => Object.prototype.hasOwnProperty.call(body, k);
+  if (has('title')) t.title = limit(String(body.title).replace(/\s+/g, ' ').trim() || fail(400, 'title is empty'), 500, 'title');
+  if (has('description')) t.description = limit(String(body.description ?? ''), 100000, 'description');
+  if (has('projectId')) t.project = findProject(data, body.projectId).path;
+  if (has('sectionId')) {
+    if (body.sectionId == null) t.section = null;
+    else {
+      const x = parseSecId(body.sectionId);
+      if (!has('projectId')) t.project = x.project;
+      if (x.project !== t.project) fail(400, 'section belongs to another project');
+      t.section = x.name;
+    }
+  }
+  if (has('parentId')) t.parent = body.parentId == null ? null : findTask(data, body.parentId).path;
+  if (has('priority')) t.priority = [1, 2, 3, 4].includes(+body.priority) ? +body.priority : fail(400, 'priority must be 1-4');
+  if (has('due')) {
+    const d = body.due;
+    if (d == null) Object.assign(t, { due: null, repeat: null });
+    else if (DUE_RE.test(d.date || '')) Object.assign(t, { due: d.date, repeat: d.recurring && d.string ? limit(String(d.string), 200, 'repeat') : null });
+    else fail(400, 'bad due');
+  }
+  if (has('deadline')) t.deadline = body.deadline == null || DATE_RE.test(body.deadline) ? body.deadline ?? null : fail(400, 'bad deadline');
+  if (has('assignee')) t.assignee = body.assignee ? memberLabel(s, s.data.space.members.some(m => m.email?.toLowerCase() === String(body.assignee).toLowerCase()) ? body.assignee : fail(400, 'assignee is not a member')) : null;
+  if (has('source')) {
+    const x = body.source;
+    t.source = !x ? null : limit(typeof x === 'string' ? x : String(x.url || x.type || ''), 2000, 'source') || null;
+  }
+  return t;
+}
+
+function stateOf(s, role) {
+  const cutoff = localStamp(s.data.space.timezone, new Date(Date.now() - 14 * 864e5));
+  const d = s.data;
+  return {
+    id: s.id, role, repo: s.repo, version: s.version,
+    name: d.space.name, color: d.space.color, timezone: d.space.timezone,
+    members: d.space.members.map(m => ({ email: m.email, name: m.name, role: m.role })),
+    projects: d.projects.map(p => apiProject(s, p)),
+    sections: d.projects.flatMap(p => apiSections(s, p)),
+    tasks: d.tasks.filter(t => !t.done || engine.doneStamp(d, t) > cutoff).map(t => apiTask(s, t)),
+    sync: { error: s.sync.error, pending: s.sync.pending, lastPull: s.sync.lastPull },
+    problems: s.problems,
+  };
+}
+
+async function createTask(user, s, body) {
+  const path = await s.change(`Add task: ${short(body.title)}`, actor(user), (tx, data) => {
+    const f = taskFields(body, data, s);
+    if (!f.title) fail(400, 'title is required');
+    return engine.createTask(tx, data, f);
+  });
+  return taskOut(s, path);
+}
+
+// Projects available to quick-add parsing for a user: [{key, name, space, id, sections}]
+function quickAddProjects(user) {
+  return user.visible.filter(v => v.role !== 'viewer').flatMap(({ s }) => s.data.projects.map(p => ({
+    key: `${s.id}/${p.path}`, name: p.title, space: s.id, id: p.path,
+    sections: p.sections.map(name => ({ key: secId(p.path, name), name, id: secId(p.path, name) })),
+  })));
+}
+
+// ---------- routes ----------
+const routes = [];
+const route = (method, pattern, handler) => routes.push({ method, re: new RegExp('^' + pattern.replace(/:(\w+)/g, '(?<$1>[^/]+)') + '$'), handler });
+
+route('GET', '/api/me', ({ user }) => ({
+  email: user.email, name: user.name, github: githubConfigured(), auth: config.auth?.mode || 'cloudflare',
+  spaces: user.visible.map(({ s, role }) => ({ id: s.id, name: s.data.space.name, role })),
+}));
+
+route('GET', '/api/spaces', ({ user }) => user.visible.map(({ s, role }) => ({
+  id: s.id, name: s.data.space.name, color: s.data.space.color, timezone: s.data.space.timezone, role, repo: s.repo,
+})));
+
+route('GET', '/api/state', async ({ user, query }) => {
+  const list = user.visible.filter(v => !query.space || v.s.id === query.space);
+  await Promise.race([Promise.all(list.map(v => v.s.maybeRefresh())), new Promise(r => setTimeout(r, 3000))]);
+  return { user: { email: user.email, name: user.name }, auth: config.auth?.mode || 'cloudflare', github: githubConfigured(), today: ymd(new Date()), spaces: list.map(v => stateOf(v.s, v.role)) };
+});
+
+route('POST', '/api/sync', async ({ user, query }) => {
+  await Promise.all(user.visible.filter(v => !query.space || v.s.id === query.space).map(v => v.s.syncNow()));
+  return { ok: true };
+});
+
+// Tasks
+route('GET', '/api/tasks', ({ user, query }) => user.visible
+  .filter(v => !query.space || v.s.id === query.space)
+  .flatMap(({ s }) => s.data.tasks.filter(t => !t.done && (!query.projectId || t.project === query.projectId)).map(t => apiTask(s, t))));
+
+route('POST', '/api/tasks', ({ user, body }) => {
+  const s = access(user, body.space || user.visible.find(v => v.role !== 'viewer')?.s.id, true);
+  const { space, ...rest } = body;
+  return createTask(user, s, rest);
+});
+
+route('GET', '/api/tasks/:space/:id', ({ user, params }) => {
+  const s = access(user, params.space);
+  return apiTask(s, findTask(s.data, params.id));
+});
+
+route('PATCH', '/api/tasks/:space/:id', async ({ user, params, body }) => {
+  const s = access(user, params.space, true);
+  const t = findTask(s.data, params.id);
+  const msg = 'title' in body && body.title !== t.title ? `Rename: ${short(t.title)} → ${short(body.title)}` : `Edit task: ${short(t.title)}`;
+  const path = await s.change(msg, actor(user), (tx, data) => engine.updateTask(tx, data, params.id, taskFields(body, data, s)));
+  return taskOut(s, path, params.id);
+});
+
+route('DELETE', '/api/tasks/:space/:id', async ({ user, params }) => {
+  const s = access(user, params.space, true);
+  const deleted = await s.change(`Delete task: ${short(findTask(s.data, params.id).title)}`, actor(user), (tx, data) => engine.deleteTask(tx, data, params.id));
+  return { deleted };
+});
+
+route('POST', '/api/tasks/:space/:id/complete', async ({ user, params }) => {
+  const s = access(user, params.space, true);
+  const r = await s.change(`Complete task: ${short(findTask(s.data, params.id).title)}`, actor(user), (tx, data) => engine.completeTask(tx, data, params.id));
+  return { ...taskOut(s, r.path), ...(r.previousDate ? { previousDate: r.previousDate } : {}) };
+});
+
+route('POST', '/api/tasks/:space/:id/reopen', async ({ user, params, body }) => {
+  const s = access(user, params.space, true);
+  const path = await s.change(`Reopen task: ${short(findTask(s.data, params.id).title)}`, actor(user), (tx, data) => engine.reopenTask(tx, data, params.id, DUE_RE.test(body.previousDate || '') ? body.previousDate : null));
+  return taskOut(s, path);
+});
+
+route('POST', '/api/tasks/:space/:id/comments', async ({ user, params, body }) => {
+  const s = access(user, params.space, true);
+  const text = limit(String(body.text || '').trim() || fail(400, 'text is required'), 20000, 'comment');
+  const path = await s.change(`Comment on: ${short(findTask(s.data, params.id).title)}`, actor(user), (tx, data) => engine.addComment(tx, data, params.id, user.name, text));
+  return taskOut(s, path);
+});
+
+// Move a task (with its sub-tasks) to another Space: create in one repo, delete in the other.
+route('POST', '/api/tasks/:space/:id/move', async ({ user, params, body }) => {
+  const from = access(user, params.space, true);
+  const to = access(user, body.space, true);
+  if (from === to) fail(400, 'use PATCH to move within a space');
+  const root = findTask(from.data, params.id);
+  const project = projectAt(to.data, body.projectId)?.path || 'inbox';
+  const path = await to.change(`Move task from ${from.id}: ${short(root.title)}`, actor(user), async tx => {
+    const dest = `${project}/${await tx.freeSlug(project, root.path.slice(root.path.lastIndexOf('/') + 1))}`;
+    const files = engine.exportTask(from.data, root.path, dest, t => ({ source: t.source || `dodo:${from.id}/${t.path}` }));
+    for (const f of files) await tx.write(f.path + '.yaml', f.text);
+    return dest;
+  });
+  await from.change(`Move task to ${to.id}: ${short(root.title)}`, actor(user), (tx, data) => engine.deleteTask(tx, data, root.path));
+  return { ...apiTask(to, taskAt(to.data, path)), renamed: { from: `${from.id}/${root.path}`, to: `${to.id}/${path}` } };
+});
+
+// Reorder: ids in their new order (projects or sections of one space). Tasks have no stored
+// order: they sort by priority, closeness of the deadline / due date, and name.
+route('POST', '/api/reorder', async ({ user, body }) => {
+  const s = access(user, body.space, true);
+  const ids = Array.isArray(body.ids) ? body.ids.map(String) : fail(400, 'ids must be a list');
+  if (body.kind === 'projects') {
+    await s.change('Reorder projects', actor(user), (tx, data) => engine.reorderProjects(tx, data, ids));
+  } else if (body.kind === 'sections') {
+    const xs = ids.map(parseSecId);
+    await s.change('Reorder sections', actor(user), (tx, data) => engine.reorderSections(tx, data, xs[0]?.project, xs.map(x => x.name)));
+  } else fail(400, 'bad kind');
+  return { ok: true };
+});
+
+// Projects
+function projectFields(body, data) {
+  const p = {};
+  if ('name' in body) p.title = limit(String(body.name).replace(/\s+/g, ' ').trim() || fail(400, 'name is empty'), 200, 'name');
+  if ('color' in body) p.color = COLORS[body.color] ? body.color : fail(400, 'unknown color');
+  if ('parentId' in body) p.parent = body.parentId == null ? null : findProject(data, body.parentId).path;
+  for (const k of ['favorite', 'collapsed']) if (k in body) p[k] = !!body[k];
+  if ('description' in body) p.description = limit(String(body.description || ''), 100000, 'description');
+  return p;
+}
+
+route('GET', '/api/projects', ({ user, query }) => user.visible.filter(v => !query.space || v.s.id === query.space)
+  .flatMap(({ s }) => s.data.projects.map(p => apiProject(s, p))));
+
+route('POST', '/api/projects', async ({ user, body }) => {
+  const s = access(user, body.space, true);
+  const path = await s.change(`Add project: ${short(body.name)}`, actor(user), (tx, data) => {
+    const f = projectFields(body, data);
+    if (!f.title) fail(400, 'name is required');
+    return engine.createProject(tx, data, f);
+  });
+  return apiProject(s, projectAt(s.data, path));
+});
+
+route('PATCH', '/api/projects/:space/:id', async ({ user, params, body }) => {
+  const s = access(user, params.space, true);
+  const old = findProject(s.data, params.id);
+  const msg = 'name' in body && body.name !== old.title ? `Rename project: ${short(old.title)} → ${short(body.name)}` : `Edit project: ${short(old.title)}`;
+  const path = await s.change(msg, actor(user), (tx, data) => engine.updateProject(tx, data, params.id, projectFields(body, data)));
+  return { ...apiProject(s, projectAt(s.data, path)), ...(path !== params.id ? { renamed: { from: `${s.id}/${params.id}`, to: `${s.id}/${path}` } } : {}) };
+});
+
+route('DELETE', '/api/projects/:space/:id', async ({ user, params }) => {
+  const s = access(user, params.space, true);
+  const archived = await s.change(`Delete project: ${short(findProject(s.data, params.id).title)}`, actor(user), (tx, data) => engine.deleteProject(tx, data, params.id));
+  return { deleted: [params.id], archived };
+});
+
+// Sections
+route('GET', '/api/sections', ({ user, query }) => user.visible.filter(v => !query.space || v.s.id === query.space)
+  .flatMap(({ s }) => s.data.projects.filter(p => !query.projectId || p.path === query.projectId).flatMap(p => apiSections(s, p))));
+
+route('POST', '/api/sections', async ({ user, body }) => {
+  const s = access(user, body.space, true);
+  const name = limit(String(body.name || '').replace(/\s+/g, ' ').trim() || fail(400, 'name is required'), 200, 'name');
+  const p = findProject(s.data, body.projectId);
+  await s.change(`Add section: ${short(name)}`, actor(user), (tx, data) => engine.addSection(tx, data, p.path, name));
+  return apiSections(s, projectAt(s.data, p.path)).find(x => x.name === name);
+});
+
+route('PATCH', '/api/sections/:space/:id', async ({ user, params, body }) => {
+  const s = access(user, params.space, true);
+  const x = parseSecId(params.id);
+  const name = 'name' in body ? limit(String(body.name).replace(/\s+/g, ' ').trim() || fail(400, 'name is empty'), 200, 'name') : undefined;
+  await s.change(name && name !== x.name ? `Rename section: ${short(x.name)} → ${short(name)}` : `Edit section: ${short(x.name)}`, actor(user),
+    (tx, data) => engine.updateSection(tx, data, x.project, x.name, { name, collapsed: 'collapsed' in body ? !!body.collapsed : undefined }));
+  return apiSections(s, findProject(s.data, x.project)).find(y => y.name === (name || x.name));
+});
+
+route('DELETE', '/api/sections/:space/:id', async ({ user, params }) => {
+  const s = access(user, params.space, true);
+  const x = parseSecId(params.id);
+  await s.change(`Delete section: ${short(x.name)}`, actor(user), (tx, data) => engine.deleteSection(tx, data, x.project, x.name));
+  return { deleted: [params.id] };
+});
+
+// Overview across spaces: open tasks with a date or deadline up to `to` (and everything overdue).
+route('GET', '/api/due', ({ user, query }) => {
+  const from = query.from || ymd(new Date());
+  const to = query.to || ymd(addDays(fromYmd(from), 7));
+  return user.visible.flatMap(({ s }) => s.data.tasks
+    .filter(t => !t.done && (!query.assignee || t.assignee === query.assignee))
+    .filter(t => (t.due && t.due.slice(0, 10) <= to) || (t.deadline && t.deadline <= to))
+    .map(t => apiTask(s, t)))
+    .sort((a, b) => (a.due?.date || a.deadline || '').localeCompare(b.due?.date || b.deadline || ''));
+});
+
+route('POST', '/api/quick-add', ({ user, body }) => {
+  const projects = quickAddProjects(user);
+  const r = parseQuickAdd(String(body.text || ''), { projects });
+  const space = r.project?.space || body.space || projects[0]?.space || fail(400, 'no writable space');
+  const s = access(user, space, true);
+  return createTask(user, s, {
+    title: r.title, priority: r.priority || 4, due: r.due, deadline: r.deadline,
+    projectId: r.project?.id || (body.space === space && body.projectId) || 'inbox',
+    sectionId: r.section?.id || null,
+  });
+});
+
+// Capture box: unstructured input -> a GitHub issue in the Space, created by the bot.
+route('POST', '/api/capture', async ({ user, body }) => {
+  const s = access(user, body.space, true);
+  if (!s.repo) fail(400, 'This space has no GitHub repo configured');
+  const text = limit(String(body.text || '').trim() || fail(400, 'text is required'), 50000, 'text');
+  const title = String(body.title || '').trim().slice(0, 200) || text.split('\n')[0].slice(0, 80);
+  const issue = await createIssue(s.repo, {
+    title,
+    body: `${text}\n\n---\nFrom: ${user.name} <${user.email}> via dodo (identity verified by the dodo server)`,
+  });
+  forgetIssues(s.repo);
+  return issue;
+});
+
+route('GET', '/api/issues', async ({ user, query }) => {
+  const list = user.visible.filter(v => v.s.repo && (!query.space || v.s.id === query.space));
+  if (!githubConfigured()) return [];
+  const res = await Promise.allSettled(list.map(v => listIssues(v.s.repo).then(is => is.map(i => ({ space: v.s.id, ...i })))));
+  return res.flatMap(r => (r.status === 'fulfilled' ? r.value : []));
+});
+
+// ---------- http ----------
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.json': 'application/json', '.png': 'image/png', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json' };
+
+// "private": proxies (Cloudflare) must not cache or rewrite it; browsers revalidate every time,
+// so an update reaches everyone on the next load.
+const NO_CACHE = 'private, no-cache';
+
+// index.html with ?v=<mtime> on app.js / app.css and an import map that does the same for every
+// module, so a browser (or proxy) holding old copies loads the new code after an update.
+async function versionedIndex() {
+  const v = async rel => Math.floor((await fs.stat(path.join(PUBLIC, rel))).mtimeMs).toString(36);
+  const modules = ['app.js', ...(await fs.readdir(path.join(PUBLIC, 'js'))).map(f => 'js/' + f), ...(await fs.readdir(path.join(PUBLIC, 'lib'))).map(f => 'lib/' + f)].filter(f => f.endsWith('.js'));
+  const imports = {};
+  for (const m of modules) imports['/' + m] = `/${m}?v=${await v(m)}`;
+  const html = await fs.readFile(path.join(PUBLIC, 'index.html'), 'utf8');
+  return html
+    .replace('href="app.css"', `href="/app.css?v=${await v('app.css')}"`)
+    .replace('<script type="module" src="app.js"></script>', `<script type="importmap">${JSON.stringify({ imports })}</script>\n<script type="module" src="${imports['/app.js']}"></script>`);
+}
+
+// Content Security Policy: only our own scripts (the two inline ones by hash), no external
+// requests of any kind, so hostile task text cannot load or leak anything.
+function csp(html) {
+  const hashes = [...html.matchAll(/<script(?: type="importmap")?>([\s\S]*?)<\/script>/g)]
+    .map(m => `'sha256-${crypto.createHash('sha256').update(m[1]).digest('base64')}'`);
+  return [
+    "default-src 'self'", `script-src 'self' ${hashes.join(' ')}`, "style-src 'self' 'unsafe-inline'", "img-src 'self' data:",
+    "connect-src 'self'", "font-src 'self'", "object-src 'none'", "base-uri 'none'", "form-action 'self'", "frame-ancestors 'none'",
+  ].join('; ');
+}
+
+async function serveStatic(req, res, pathname) {
+  if (pathname === '/custom.css') { // the host's own style overrides, next to the config (not in Space repos)
+    const css = await fs.readFile(path.join(path.dirname(configPath), 'custom.css'), 'utf8').catch(() => '');
+    res.writeHead(200, { 'content-type': TYPES['.css'], 'cache-control': NO_CACHE });
+    return res.end(css);
+  }
+  let file = path.normalize(path.join(PUBLIC, decodeURIComponent(pathname)));
+  if (file !== PUBLIC && !file.startsWith(PUBLIC + path.sep)) { res.writeHead(403); return res.end(); }
+  let stat;
+  try {
+    stat = await fs.stat(file);
+    if (stat.isDirectory()) { file = path.join(file, 'index.html'); stat = await fs.stat(file); }
+  } catch {
+    file = path.join(PUBLIC, 'index.html'); // SPA fallback
+    stat = await fs.stat(file);
+  }
+  if (file === path.join(PUBLIC, 'index.html')) { // versioned asset URLs: never run stale cached code
+    const html = await versionedIndex();
+    res.writeHead(200, { 'content-type': TYPES['.html'], 'cache-control': NO_CACHE, 'content-security-policy': csp(html) });
+    return res.end(html);
+  }
+  const modified = new Date(Math.floor(stat.mtimeMs / 1000) * 1000);
+  const headers = { 'content-type': TYPES[path.extname(file)] || 'application/octet-stream', 'cache-control': NO_CACHE, 'last-modified': modified.toUTCString() };
+  const since = Date.parse(req.headers['if-modified-since'] || '');
+  if (since >= modified.getTime()) { res.writeHead(304, headers); return res.end(); }
+  res.writeHead(200, headers);
+  res.end(await fs.readFile(file));
+}
+
+async function readBody(req) {
+  const chunks = [];
+  let size = 0;
+  for await (const c of req) { size += c.length; if (size > 2 << 20) fail(413, 'Body too large'); chunks.push(c); }
+  if (!chunks.length) return {};
+  try { return JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { fail(400, 'Invalid JSON'); }
+}
+
+const server = http.createServer(async (req, res) => {
+  const url = new URL(req.url, 'http://x');
+  res.setHeader('x-content-type-options', 'nosniff');
+  res.setHeader('referrer-policy', 'no-referrer');
+  res.setHeader('x-frame-options', 'DENY');
+  const send = (status, obj) => { res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }); res.end(JSON.stringify(obj)); };
+  try {
+    if (!url.pathname.startsWith('/api/')) return await serveStatic(req, res, url.pathname);
+    const email = await authenticate(req);
+    const user = userFor(email);
+    if (!user) return send(email ? 403 : 401, { error: email ? `${email} has no access to any space` : 'Not signed in' });
+    for (const r of routes) {
+      if (r.method !== req.method) continue;
+      const m = r.re.exec(url.pathname);
+      if (!m) continue;
+      if (req.method !== 'GET') { // CSRF: browsers can only send JSON cross-site after a CORS preflight we never allow
+        if (!/^application\/json\b/i.test(req.headers['content-type'] || '')) fail(415, 'Use application/json');
+        const origin = req.headers.origin;
+        if (origin && origin !== 'null' && new URL(origin).host !== req.headers.host) fail(403, 'Cross-site request');
+        if (origin === 'null') fail(403, 'Cross-site request');
+      }
+      const body = req.method === 'GET' ? {} : await readBody(req);
+      const params = Object.fromEntries(Object.entries(m.groups || {}).map(([k, v]) => [k, decodeURIComponent(v)]));
+      return send(200, await r.handler({ user, params, body, query: Object.fromEntries(url.searchParams) }));
+    }
+    send(404, { error: 'Not found' });
+  } catch (e) {
+    if (!e.status || e.status >= 500) console.error(e);
+    if (!res.headersSent) send(e.status || 500, { error: e.status && e.status < 500 ? e.message : 'Server error (see the server log)' });
+  }
+});
+
+if ((config.auth?.mode || 'cloudflare') === 'cloudflare' && !(config.auth?.teamDomain && config.auth?.aud)) {
+  console.warn('auth.mode is "cloudflare" but auth.teamDomain / auth.aud are not set: every request will be rejected.');
+}
+const port = Number(process.env.PORT || config.port || 8787);
+const host = process.env.HOST || config.host || '127.0.0.1'; // behind Cloudflare Tunnel: keep it on localhost
+server.listen(port, host, () => {
+  console.log(`dodo on http://${host}:${port}  (${spaces.length} space${spaces.length === 1 ? '' : 's'}: ${spaces.map(s => s.id).join(', ')}; auth: ${config.auth?.mode || 'cloudflare'})`);
+});
+
+// Background sync every 45 s; once a day, done tasks older than 14 days go to archive/.
+let archivedOn = null;
+setInterval(() => {
+  spaces.forEach(s => s.maybeRefresh(40000));
+  const today = ymd(new Date());
+  if (archivedOn === today) return;
+  archivedOn = today;
+  for (const s of spaces) {
+    s.change('Archive done tasks', null, (tx, data) => engine.archiveDone(tx, data))
+      .catch(e => console.error(`[${s.id}] archive failed: ${e.message}`));
+  }
+}, 45000).unref();
