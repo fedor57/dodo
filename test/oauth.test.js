@@ -53,6 +53,12 @@ test('oauth: register, consent, PKCE, MCP over HTTP, refresh rotation', async ()
     const id = /name="id" value="([^"]+)"/.exec(page)[1];
     const cross = await post('/oauth/authorize', `id=${id}&decision=allow`, { 'content-type': 'application/x-www-form-urlencoded', origin: 'http://evil.example' });
     assert.equal(cross.status, 400);
+    // A form post from a no-referrer page: Origin is "null", Sec-Fetch-Site decides.
+    const nul = await post('/oauth/authorize', `id=${id}&decision=allow`, { 'content-type': 'application/x-www-form-urlencoded', origin: 'null', 'sec-fetch-site': 'cross-site' });
+    assert.equal(nul.status, 400);
+    const pageN = await (await fetch(`${base}/oauth/authorize?${q}`)).text();
+    const okN = await post('/oauth/authorize', `id=${/name="id" value="([^"]+)"/.exec(pageN)[1]}&decision=allow`, { 'content-type': 'application/x-www-form-urlencoded', origin: 'null', 'sec-fetch-site': 'same-origin' });
+    assert.equal(okN.status, 302);
     const page2 = await (await fetch(`${base}/oauth/authorize?${q}`)).text();
     const id2 = /name="id" value="([^"]+)"/.exec(page2)[1];
     const back = await post('/oauth/authorize', `id=${id2}&decision=allow`, { 'content-type': 'application/x-www-form-urlencoded', origin: base });

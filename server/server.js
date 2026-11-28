@@ -684,7 +684,13 @@ function baseUrl(req) {
   if (pub && new URL(pub).host === req.headers.host) return pub;
   return `${req.headers['x-forwarded-proto'] === 'https' ? 'https' : 'http'}://${req.headers.host}`;
 }
-const sameOrigin = req => !req.headers.origin || (req.headers.origin !== 'null' && new URL(req.headers.origin).host === req.headers.host);
+// Form posts from a page with no-referrer carry "Origin: null": then trust Sec-Fetch-Site, which the browser sets.
+const sameOrigin = req => {
+  const o = req.headers.origin, site = req.headers['sec-fetch-site'];
+  if (!o) return !site || site === 'same-origin' || site === 'none';
+  if (o === 'null') return site === 'same-origin';
+  try { return new URL(o).host === req.headers.host; } catch { return false; }
+};
 
 // /mcp (Streamable HTTP, JSON responses only), OAuth endpoints and their metadata.
 async function serveMcpAndOAuth(req, res, url) {
@@ -708,7 +714,7 @@ async function serveMcpAndOAuth(req, res, url) {
   }
   if (p === '/oauth/authorize') {
     const page = (status, html, extraCsp = '') => {
-      res.writeHead(status, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store',
+      res.writeHead(status, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'referrer-policy': 'same-origin',
         'content-security-policy': `default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; form-action 'self' ${extraCsp}; frame-ancestors 'none'; base-uri 'none'` });
       res.end(html);
     };
