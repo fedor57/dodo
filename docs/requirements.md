@@ -66,7 +66,8 @@ Later modules add files alongside (`notes/YYYY-MM-DD-slug.md`, `calendar.json`, 
 - One issue = one piece of input and its discussion. The issue is the conversation; **the log itself isn't kept as data**: what matters ends up in the permanent files. Closed issues remain as history for free.
 - The agent's commits reference the issue (`Refs #12` / `Closes #12`), so every change is traceable to its request.
 - Inputs can be long and messy (notes, forwarded emails, school letters, planning thoughts). Attachments (photos of a school letter) are allowed; the agent extracts what it needs.
-- Answering in an issue comment (from GitHub mobile, or from the web app's capture panel) re-triggers the agent.
+- Answering in an issue comment (from GitHub mobile, or from the web app's Secretary view) hands the request back to the agent: the server reports `next: secretary` once a trusted person has answered after the agent's question.
+- The bot posts everything that comes through dodo, with a marker the server writes itself: a person (capture box, replies in the app) or the secretary (an agent, named by its client, acting for a person). GitHub users are matched to members by `githubLogin`. The agent acts only on messages from owners and editors.
 - The web app also shows open issues per Space with their label, so the user sees what's waiting for them.
 
 ### Where input comes from
@@ -112,7 +113,11 @@ Used by the UI, by scripts and by the MCP server (`mcp/dodo-mcp.js`):
 - `GET|POST /api/projects`, `PATCH|DELETE /api/projects/:id`, same for sections
 - `GET /api/due?from=&to=&assignee=` (overview across Spaces)
 - `POST /api/capture` → creates an issue in a Space via the bot
-- `GET /api/issues?space=` → open issues with labels
+- `GET /api/issues?space=` → open issues with labels and `next` (secretary / you)
+- `GET /api/issues/:space/:n` (thread with attributed authors, tasks and commits for it), `POST …/comments`, `POST …/state`, `POST …/close` (summary + commit links)
+- `POST /api/batch` → several task changes as one commit, all or nothing (`dry_run` to check only)
+- task and project changes take `request: <n>`: the commit gets `Refs #n`, new tasks get the issue as `source`
+- `/mcp` (MCP over HTTP, OAuth 2.1 with dynamic registration and PKCE; `/oauth/*`, `/.well-known/oauth-*`)
 - `POST /api/quick-add` → parse a raw string (`"Call mom tomorrow 10:00 #Home p1"`) and create the task
 
 ## 8. Web UI feature scope (MVP)
@@ -182,7 +187,7 @@ Labels/filters (inline `@labels` stay as text), push reminders (GitHub notificat
 ## 12. Open questions
 
 1. GitHub App vs bot account for the agent identity (App recommended).
-2. Agent runner: decided, local on the Mac (MCP + skill); automatic runs for capture-box requests still open.
+2. Agent runner: decided, any MCP client connected to dodo (Claude Code, Cowork), started by the owner for now; automatic runs for capture-box requests still open, and they will connect the same way.
 3. Which school systems to sync from first, and how they can be accessed (API, export, email)?
 4. Which Spaces to create at the start (Personal, Family, School?), and who is in each?
 5. Where the server config (Spaces list, emails) lives: in the Personal Space repo or a separate `dodo-config` repo.

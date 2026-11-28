@@ -180,13 +180,21 @@ export class Space {
           if (gone.length) await this.git(['rm', '-r', '-q', '--cached', '--ignore-unmatch', '--', ...gone]);
           const staged = await this.git(['diff', '--cached', '--name-only']);
           if (staged) {
-            const trailer = actor?.email && actor.email !== this.gitAuthor.email ? `\n\nCo-authored-by: ${actor.name || actor.email} <${actor.email}>` : '';
-            await this.git(['commit', '-q', '-m', message + trailer]);
+            // Trailers: the request (issue) the change belongs to, the agent that made it, the person.
+            const trailers = [
+              actor?.request && `Refs #${actor.request}`,
+              actor?.client && `Via: ${actor.client}`,
+              actor?.email && actor.email !== this.gitAuthor.email && `Co-authored-by: ${actor.name || actor.email} <${actor.email}>`,
+            ].filter(Boolean);
+            await this.git(['commit', '-q', '-m', message + (trailers.length ? '\n\n' + trailers.join('\n') : '')]);
             this.schedulePush();
           }
         }
       } catch (e) {
-        if (tx.touched.size) await this.restore([...tx.touched]); // undo partial writes
+        if (tx.touched.size) { // undo partial writes (and forget any model reloaded from them)
+          await this.restore([...tx.touched]);
+          await this.load().catch(() => {});
+        }
         throw e;
       }
       if (tx.touched.size) await this.load();
@@ -200,6 +208,19 @@ export class Space {
       await this.git(['checkout', '-q', 'HEAD', '--', p]).catch(() => {});
       await this.git(['clean', '-fdq', '--', p]).catch(() => {});
     }
+    // Folders the change created (a new task's sub-task folder) are left empty: remove them,
+    // or they keep the slug taken. rmdir refuses non-empty folders, which ends the walk.
+    for (const p of paths) {
+      for (let d = path.posix.dirname(p); d.includes('/'); d = path.posix.dirname(d)) {
+        try { await fs.rmdir(this.abs(d)); } catch { break; }
+      }
+    }
+  }
+
+  // Commits that belong to a request (issue #n): "Refs #n" / "Closes #n" in the message. Oldest first.
+  async commitsFor(n) {
+    const out = await this.git(['log', '--reverse', '-E', `--grep=^(Refs|Closes|Fixes) #${Number(n)}([^0-9]|$)`, '--format=%H%x09%s']).catch(() => '');
+    return out ? out.split('\n').map(l => { const [sha, subject] = l.split('\t'); return { sha, subject }; }) : [];
   }
 
   schedulePush() {

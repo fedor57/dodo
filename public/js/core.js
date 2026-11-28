@@ -10,6 +10,7 @@ export const S = {
   collapsed: JSON.parse(localStorage.getItem('dodo-collapsed') || '{}'), // sidebar + group collapse state
   listKeys: [], // task keys in the order shown in the current view (for prev/next in detail)
   issues: [],
+  thread: null, // the open request in the Secretary view: {key, data, error}
   renames: {}, // old task/project key -> new key (ids are paths, so renames and moves change them)
 };
 
@@ -31,8 +32,12 @@ export async function api(method, url, body) {
   return json;
 }
 
-export async function loadState() {
-  const st = await api('GET', '/api/state');
+// ifChanged: ask with the last tag; returns false (and changes nothing) when nothing changed.
+export async function loadState({ ifChanged = false } = {}) {
+  const st = await api('GET', '/api/state' + (ifChanged && S.stateTag ? `?since=${encodeURIComponent(S.stateTag)}` : ''));
+  S.loadedAt = Date.now();
+  if (st.unchanged) return false;
+  S.stateTag = st.tag;
   S.user = st.user;
   S.github = st.github;
   S.auth = st.auth;
@@ -40,7 +45,7 @@ export async function loadState() {
   S.projects = st.spaces.flatMap(s => s.projects.map(p => ({ ...p, space: s.id })));
   S.sections = st.spaces.flatMap(s => s.sections.map(x => ({ ...x, space: s.id })));
   S.tasks = st.spaces.flatMap(s => s.tasks.map(t => ({ ...t, space: s.id })));
-  S.loadedAt = Date.now();
+  return true;
 }
 
 // Run an optimistic change: apply locally, call the server, reconcile or roll back.

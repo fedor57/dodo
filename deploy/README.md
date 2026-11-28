@@ -14,3 +14,9 @@
    (and the checkout path) with yours, then
    `launchctl load -w ~/Library/LaunchAgents/dodo.server.plist ~/Library/LaunchAgents/dodo.tunnel.plist`.
    Logs: `~/Library/Logs/dodo-*.log`.
+6. Remote MCP for agents (optional): set `"publicUrl": "https://<host>"` in the config, and in Access add a second
+   self-hosted application for the same domain with the paths `mcp`, `oauth/token`, `oauth/register` and
+   `.well-known/*` (one application can hold several paths), policy action **Bypass**, Everyone. These paths take
+   only dodo's own OAuth tokens. `/oauth/authorize` (the consent page) stays behind the main application, so
+   approving a client needs the normal sign-in. Check: `curl https://<host>/.well-known/oauth-protected-resource`
+   answers JSON, and `curl -X POST https://<host>/mcp` answers 401.

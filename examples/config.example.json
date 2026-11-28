@@ -1,6 +1,7 @@
 {
   "port": 8787,
   "host": "127.0.0.1",
+  "publicUrl": "https://dodo.example.com",
   "auth": { "mode": "cloudflare", "devEmail": "you@example.com" },
   "gitAuthor": { "name": "dodo-bot", "email": "dodo-bot@users.noreply.github.com" },
   "spaces": [

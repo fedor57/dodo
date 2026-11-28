@@ -215,13 +215,25 @@ ul.tasks.drop-target { outline: 2px dashed var(--accent); outline-offset: 2px; b
 .capture textarea { width: 100%; border: 0; outline: 0; background: none; resize: vertical; min-height: 96px; font-size: 14px; }
 .capture .bar { display: flex; align-items: center; gap: 8px; border-top: 1px solid var(--divider); padding-top: 8px; }
 select.plain { border: 1px solid var(--border); border-radius: 6px; background: var(--bg); height: 32px; padding: 0 8px; }
-.issue { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--divider); text-decoration: none; }
-.issue:hover .i-title { text-decoration: underline; }
+.issue { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--divider); text-decoration: none; cursor: pointer; }
+.issue:hover .i-title, .issue.open .i-title { text-decoration: underline; }
+.issue a.faint { text-decoration: none; }
+.thread { padding: 12px 0 16px 12px; border-bottom: 1px solid var(--divider); }
+.msg { margin-bottom: 12px; padding-left: 10px; border-left: 2px solid var(--divider); }
+.msg.secretary { border-left-color: var(--accent); }
+.msg-head { font-size: 13px; margin-bottom: 2px; }
+.msg-body { font-size: 14px; overflow-wrap: anywhere; }
+.msg-body p { margin: 0 0 6px; }
+.msg-body ul { margin: 0 0 6px; padding-left: 18px; }
+.msg-tasks { font-size: 13px; margin: 0 0 12px 12px; }
+.capture.reply { margin: 8px 0 0; }
+.capture.reply textarea { min-height: 64px; }
 .issue .i-title { flex: 1; font-size: 14px; }
 .badge { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 1000px; background: var(--raised3); color: var(--text2); white-space: nowrap; }
 .badge.new { background: var(--p3-soft); color: var(--p3); }
 .badge.in-progress { background: var(--p2-soft); color: var(--p2); }
 .badge.needs-you { background: var(--p1-soft); color: var(--p1); }
+.badge.answered { background: var(--p2-soft); color: var(--p2); }
 
 /* search */
 .search-box { display: flex; align-items: center; gap: 8px; border: 1px solid var(--border); border-radius: 8px; padding: 0 10px; height: 40px; margin-bottom: 16px; }
@@ -260,7 +272,8 @@ mark { background: var(--accent-soft); color: inherit; border-radius: 2px; }
 .qa-foot .proj-btn:hover { background: var(--hover); }
 
 /* date picker */
-.dp { width: 280px; padding: 0; overflow-x: hidden; }
+.dp { padding: 0; overflow-x: hidden; }
+.popover.dp { width: 280px; } /* the content (also .dp) fills what is left beside a visible scrollbar */
 .dp input.dp-text { width: 100%; border: 0; border-bottom: 1px solid var(--divider); padding: 10px 12px; outline: 0; background: none; font-size: 13px; }
 .dp-preview { padding: 6px 12px; font-size: 12px; color: var(--text2); border-bottom: 1px solid var(--divider); }
 .dp .menu-item svg { width: 18px; }
@@ -364,4 +377,30 @@ mark { background: var(--accent-soft); color: inherit; border-radius: 2px; }
   .popover.sheet { left: 0 !important; right: 0; bottom: 0; top: auto !important; width: auto !important; border-radius: 12px 12px 0 0; max-height: 75vh; padding-bottom: env(safe-area-inset-bottom); }
   .dp.sheet { width: auto; }
   #toasts { left: 8px; right: 8px; bottom: calc(84px + env(safe-area-inset-bottom)); }
+}
+
+/* ---------- density (2026-11-28): tighter rows, slightly larger text; remove this block to roll back ---------- */
+#sidebar { font-size: 14px; }
+.nav-item { height: 30px; padding-top: 3px; padding-bottom: 3px; }
+.sb-group { margin-top: 14px; }
+.sb-head { height: 28px; }
+.task { padding: 7px 0; }
+.t-title { font-size: 15px; line-height: 20px; }
+.issue { padding: 8px 0; }
+@media (max-width: 767px) {
+  body { font-size: 14px; }
+  #sidebar { font-size: 15px; }
+  .nav-item { height: 32px; }
+  .nav-item .count { font-size: 13px; }
+  .task { padding: 8px 0; }
+  .t-title { font-size: 16px; line-height: 22px; }
+  .t-desc, .t-meta { font-size: 13px; line-height: 17px; }
+  .group-head { font-size: 15px; }
+  .issue .i-title, .msg-body { font-size: 15px; }
+}
+
+/* iOS Safari zooms the page into any text field under 16px: on phones, text fields are at least 16px. */
+@media (max-width: 767px) {
+  input:not([type=checkbox]):not([type=radio]), textarea, select { font-size: 16px; }
+  .capture textarea, .search-box input, .dp input.dp-text, .detail-desc textarea, .comment-input textarea, .qa-desc { font-size: 16px; }
 }

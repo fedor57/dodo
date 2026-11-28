@@ -1,6 +1,6 @@
 // dodo web app: bootstrap, routing, event delegation, keyboard shortcuts, refresh.
 import { S, hooks, loadState, taskByKey, splitKey, currentKey, homeSpace, inboxOf, projectOf, spaceOf, icon, writable, esc } from './js/core.js';
-import { renderSidebar, viewToday, viewUpcoming, viewProject, viewSearch, viewOverview, viewSecretary, viewProblems, problemCount, loadIssues, sendCapture, rescheduleOverdue, enableDrag, toggleCollapsed } from './js/views.js';
+import { renderSidebar, viewToday, viewUpcoming, viewProject, viewSearch, viewOverview, viewSecretary, viewProblems, problemCount, loadIssues, sendCapture, openIssue, replyIssue, rescheduleOverdue, enableDrag, toggleCollapsed } from './js/views.js';
 import { openQuickAdd } from './js/quickadd-ui.js';
 import { openDetail, refreshDetail, projectDialog, projectMenu, sectionDialog, sectionMenu } from './js/detail.js';
 import { completeTask, reopenTask, scheduleTask, taskMenu, moveTask } from './js/actions.js';
@@ -70,9 +70,9 @@ function render() {
     case 'problems': html = viewProblems(); break;
     default: html = viewToday();
   }
-  const capture = $('capture-text')?.value; // keep a draft across re-renders
+  const drafts = ['capture-text', 'reply-text'].map(id => [id, $(id)?.value]); // keep drafts across re-renders
   $('view').innerHTML = html;
-  if (capture && $('capture-text')) $('capture-text').value = capture;
+  for (const [id, v] of drafts) if (v && $(id)) $(id).value = v;
   $('topbar-title').textContent = viewTitle();
   document.title = `${viewTitle() || 'dodo'} · dodo`;
   if (focus && $(focus)) { $(focus).focus(); try { $(focus).setSelectionRange(caret, caret); } catch {} }
@@ -129,6 +129,8 @@ document.addEventListener('click', e => {
     case 'add-section': sectionDialog({ space: a.dataset.space, projectId: a.dataset.project }); break;
     case 'capture': sendCapture(); break;
     case 'load-issues': loadIssues(); break;
+    case 'open-issue': if (!e.target.closest('a')) openIssue(a.dataset.key); break;
+    case 'reply-issue': replyIssue(a.dataset.key); break;
     case 'theme': cycleTheme(); break;
     case 'open-drawer': document.body.classList.add('drawer'); break;
     case 'close-drawer': document.body.classList.remove('drawer'); break;
@@ -145,6 +147,7 @@ document.addEventListener('input', e => {
 });
 document.addEventListener('keydown', e => {
   if (e.target.id === 'capture-text' && e.key === 'Enter' && (e.metaKey || e.ctrlKey)) sendCapture();
+  if (e.target.id === 'reply-text' && e.key === 'Enter' && (e.metaKey || e.ctrlKey) && S.thread) replyIssue(S.thread.key);
 });
 
 // Mobile swipe on task rows: right = complete, left = schedule.
@@ -209,12 +212,23 @@ function cycleTheme() {
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { applyTheme(); render(); });
 
 // ---------- refresh ----------
+// Tasks: a cheap "anything new?" poll (the server answers "unchanged" from a tag of Space versions).
+// Requests: every 20 s on the Secretary page, every 60 s elsewhere (for the "needs you" count).
 async function refresh() {
   if (document.hidden) return;
-  try { await loadState(); render(); } catch (e) { console.warn('refresh failed', e); }
+  try { if (await loadState({ ifChanged: true })) render(); } catch (e) { console.warn('refresh failed', e); }
 }
-addEventListener('focus', () => { if (Date.now() - (S.loadedAt || 0) > 10000) refresh(); });
-setInterval(refresh, 45000);
+let issuesAt = 0;
+function refreshIssues(force = false) {
+  if (document.hidden || !S.github) return;
+  const every = S.view.name === 'secretary' ? 20000 : 60000;
+  if (force || Date.now() - issuesAt >= every) { issuesAt = Date.now(); loadIssues({ quiet: true }); }
+}
+const wake = () => { if (Date.now() - (S.loadedAt || 0) > 5000) refresh(); refreshIssues(S.view.name === 'secretary'); };
+addEventListener('focus', wake);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) wake(); });
+setInterval(refresh, 15000);
+setInterval(refreshIssues, 5000);
 addEventListener('hashchange', route);
 // Re-render at midnight so "Today" moves on.
 let day = ymd(new Date());

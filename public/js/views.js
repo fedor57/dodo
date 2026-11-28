@@ -1,6 +1,6 @@
 // Sidebar and main views.
 import {
-  S, esc, enc, splitKey, icon, hash, mdInline, firstLine, tkey, childrenOf, openTasks, treeOf, projectOf, sectionOf, spaceOf, writable,
+  S, esc, enc, splitKey, icon, hash, md, mdInline, firstLine, tkey, childrenOf, openTasks, treeOf, projectOf, sectionOf, spaceOf, writable,
   multiSpace, homeSpace, inboxOf, filterTasks, todayStr, dateTone, fmtDate, dayDiff, memberName, saveCollapsed, api, rerender, mutate,
 } from './core.js';
 import { byOrder, byUrgency } from '../lib/model.js';
@@ -34,7 +34,7 @@ export function renderSidebar() {
     ${nav('#/today', icon.today(), 'Today', { n: dueToday.length || '', alert: overdue }, active('today'))}
     ${nav('#/upcoming', icon.upcoming(), 'Upcoming', '', active('upcoming'))}
     ${problemCount() ? nav('#/problems', icon.warn(), 'Data problems', { n: problemCount(), alert: true }, active('problems')) : ''}
-    ${nav('#/secretary', icon.message(), 'Secretary', S.issues.filter(i => i.state === 'needs-you').length ? { n: S.issues.filter(i => i.state === 'needs-you').length, alert: true } : '', active('secretary'))}`;
+    ${nav('#/secretary', icon.message(), 'Secretary', S.issues.filter(i => i.next === 'you').length ? { n: S.issues.filter(i => i.next === 'you').length, alert: true } : '', active('secretary'))}`;
 
   if (favs.length) {
     html += `<div class="sb-group"><div class="sb-head"><span class="label">Favorites</span></div>
@@ -282,16 +282,68 @@ export function viewSecretary() {
   else html += `<div class="capture"><textarea id="capture-text" placeholder="e.g. Pay the council tax next week, and remind me to book the dentist for the kids"></textarea>
     <div class="bar">${targets.length > 1 ? `<select class="plain" id="capture-space">${targets.map(s => `<option value="${s.id}">${esc(s.name)}</option>`).join('')}</select>` : `<input type="hidden" id="capture-space" value="${targets[0].id}"><span class="muted">${esc(targets[0].name)}</span>`}
       <span class="grow"></span><button class="btn primary" data-action="capture">Send</button></div></div>`;
-  const label = { new: 'New', 'in-progress': 'In progress', 'needs-you': 'Needs you', open: 'Open' };
+  const key = i => `${i.space}/${i.number}`;
   html += group('g:issues', 'Open requests', S.issues.length
-    ? S.issues.map(i => `<a class="issue" href="${esc(i.url)}" target="_blank" rel="noopener"><span class="badge ${i.state}">${label[i.state]}</span><span class="i-title">${esc(i.title)}</span>${multiSpace() ? `<span class="faint">${esc(spaceOf(i.space)?.name)}</span>` : ''}<span class="faint">#${i.number}</span></a>`).join('')
+    ? S.issues.map(i => `<div class="issue${S.thread?.key === key(i) ? ' open' : ''}" data-action="open-issue" data-key="${esc(key(i))}">${badge(i)}<span class="i-title">${esc(i.title)}</span>${multiSpace() ? `<span class="faint">${esc(spaceOf(i.space)?.name)}</span>` : ''}<a class="faint" href="${esc(i.url)}" target="_blank" rel="noopener" title="Open on GitHub">#${i.number}</a></div>${S.thread?.key === key(i) ? viewThread(i) : ''}`).join('')
     : '<div class="empty">Nothing waiting.</div>', { collapsible: false, action: `<button class="action" data-action="load-issues">Refresh</button>` });
   return html;
 }
 
-export async function loadIssues() {
+const STATE_LABEL = { new: 'New', 'in-progress': 'In progress', 'needs-you': 'Needs you', open: 'Open', closed: 'Done' };
+const badge = i => (i.answered ? '<span class="badge answered">Answered</span>' : `<span class="badge ${esc(i.state)}">${STATE_LABEL[i.state] || esc(i.state)}</span>`);
+
+// The conversation of one request, and a reply box (posted by the bot, signed with your name).
+function viewThread(i) {
+  const t = S.thread;
+  if (t.error) return `<div class="thread"><div class="faint">${esc(t.error)}</div></div>`;
+  if (!t.data) return '<div class="thread"><div class="faint">Loading…</div></div>';
+  const fmt = at => new Date(at).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  const who = m => m.as === 'secretary' ? 'Secretary' : esc(m.from.name || m.from.login || m.from.email || 'Someone') + (m.as === 'person' && !m.trusted ? ' <span class="faint">(not an editor)</span>' : '');
+  const msgs = t.data.messages.map(m => `<div class="msg ${m.as}"><div class="msg-head"><b>${who(m)}</b> <span class="faint">${fmt(m.at)}</span></div><div class="msg-body">${md(m.text)}</div></div>`).join('');
+  const tasks = t.data.tasks.length ? `<div class="faint msg-tasks">Tasks: ${t.data.tasks.map(x => `<a href="#/task/${enc(i.space)}/${x.id.split('/').map(enc).join('/')}">${esc(x.title)}</a>`).join(', ')}</div>` : '';
+  const canReply = writable(i.space);
+  return `<div class="thread">${msgs}${tasks}${canReply ? `<div class="capture reply"><textarea id="reply-text" placeholder="${i.next === 'you' ? 'Answer the secretary…' : 'Add to this request…'}"></textarea>
+    <div class="bar"><span class="faint">Posted by dodo as you</span><span class="grow"></span><button class="btn primary" data-action="reply-issue" data-key="${esc(t.key)}">Reply</button></div></div>` : ''}</div>`;
+}
+
+export async function openIssue(key) {
+  if (S.thread?.key === key) { S.thread = null; return rerender(); }
+  S.thread = { key, data: null };
+  rerender();
+  await loadThread(key);
+}
+
+async function loadThread(key) {
+  const [space, number] = [key.slice(0, key.lastIndexOf('/')), key.slice(key.lastIndexOf('/') + 1)];
+  try {
+    const data = await api('GET', `/api/issues/${encodeURIComponent(space)}/${number}`);
+    if (S.thread?.key === key) { S.thread.data = data; rerender(); }
+  } catch (e) { if (S.thread?.key === key) { S.thread.error = e.message; rerender(); } }
+}
+
+export async function replyIssue(key) {
+  const el = document.getElementById('reply-text');
+  const text = el?.value.trim();
+  if (!text) return;
+  const [space, number] = [key.slice(0, key.lastIndexOf('/')), key.slice(key.lastIndexOf('/') + 1)];
+  try {
+    await api('POST', `/api/issues/${encodeURIComponent(space)}/${number}/comments`, { text });
+    el.value = '';
+    toast('Reply sent: the secretary will pick it up');
+    await Promise.all([loadThread(key), loadIssues()]);
+  } catch (e) { toast(e.message, { error: true }); }
+}
+
+// quiet: a background poll (no error toasts). The open thread reloads when its request changed.
+export async function loadIssues({ quiet = false } = {}) {
   if (!S.github) return;
-  try { S.issues = await api('GET', '/api/issues'); rerender(); } catch (e) { toast(e.message, { error: true }); }
+  try {
+    const before = S.thread && S.issues.find(i => `${i.space}/${i.number}` === S.thread.key);
+    S.issues = await api('GET', '/api/issues');
+    const after = S.thread && S.issues.find(i => `${i.space}/${i.number}` === S.thread.key);
+    rerender();
+    if (before && after && (before.updatedAt !== after.updatedAt || before.comments !== after.comments)) loadThread(S.thread.key);
+  } catch (e) { if (!quiet) toast(e.message, { error: true }); }
 }
 
 export async function sendCapture() {
@@ -301,8 +353,9 @@ export async function sendCapture() {
   try {
     const issue = await api('POST', '/api/capture', { space, text });
     document.getElementById('capture-text').value = '';
+    S.issues = [{ comments: 0, ...issue }, ...S.issues.filter(i => !(i.space === issue.space && i.number === issue.number))];
+    rerender();
     toast(`Sent as #${issue.number}`, { action: 'Open', onAction: () => window.open(issue.url, '_blank') });
-    loadIssues();
   } catch (e) { toast(e.message, { error: true }); }
 }
 
