@@ -2,6 +2,7 @@
   "name": "dodo",
   "short_name": "dodo",
   "description": "Your personal secretary: tasks kept in your own git repos.",
+  "id": "/",
   "start_url": "/#/today",
   "display": "standalone",
   "background_color": "#ffffff",
