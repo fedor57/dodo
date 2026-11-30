@@ -1,5 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <rect width="64" height="64" rx="15" fill="#1f7a6c"/>
+  <g transform="translate(32 32.5) scale(1.15) translate(-32.65 -35.1)">
   <g fill="#fff">
     <path d="M12.5 33.5c-3.2-1.2-4.6-4-3.6-6.6 2 1.9 4.4 2.8 7 2.9z"/>
     <ellipse cx="28" cy="38.5" rx="15.5" ry="12.5"/>
@@ -9,4 +10,5 @@
   </g>
   <circle cx="41.6" cy="19.4" r="1.6" fill="#1f7a6c"/>
   <path d="M24 50.5v5.5m-2.6 0h5m6.6-5.8v5.8m-2.4 0h5" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/>
+  </g>
 </svg>

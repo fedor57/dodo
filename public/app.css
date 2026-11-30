@@ -100,8 +100,8 @@ svg { flex: none; }
 .collapsed > .chev svg, .chev.collapsed svg { transform: rotate(-90deg); }
 
 /* ---------- main ---------- */
-#main { flex: 1; min-width: 0; height: 100%; overflow-y: auto; position: relative; }
-#topbar { position: sticky; top: 0; z-index: 5; height: 56px; display: flex; align-items: center; gap: 8px; padding: 0 16px; background: var(--bg); }
+#main { --topbar-h: 36px; flex: 1; min-width: 0; height: 100%; overflow-y: auto; position: relative; }
+#topbar { position: sticky; top: 0; z-index: 5; height: var(--topbar-h); display: flex; align-items: center; gap: 8px; padding: 0 16px; background: var(--bg); }
 #topbar-title { font-weight: 600; font-size: 15px; opacity: 0; transition: opacity .15s; }
 #topbar.scrolled #topbar-title { opacity: 1; }
 #menu-btn { display: none; }
@@ -179,7 +179,7 @@ ul.tasks.drop-target { outline: 2px dashed var(--accent); outline-offset: 2px; b
 .add-section:hover, .add-section:focus-visible { opacity: 1; }
 
 /* upcoming */
-.week-strip { display: grid; grid-template-columns: auto repeat(7, 1fr) auto; align-items: center; gap: 2px; border-bottom: 1px solid var(--divider); padding: 4px 0 8px; margin-bottom: 16px; position: sticky; top: 56px; background: var(--bg); z-index: 4; }
+.week-strip { display: grid; grid-template-columns: auto repeat(7, 1fr) auto; align-items: center; gap: 2px; border-bottom: 1px solid var(--divider); padding: 4px 0 8px; margin-bottom: 16px; position: sticky; top: var(--topbar-h); background: var(--bg); z-index: 4; }
 .week-strip .day { display: flex; flex-direction: column; align-items: center; padding: 4px 0; border-radius: 6px; color: var(--text2); }
 .week-strip .day:hover { background: var(--hover); }
 .week-strip .day .n { font-weight: 600; color: var(--text); font-size: 13px; }
@@ -364,6 +364,7 @@ mark { background: var(--accent-soft); color: inherit; border-radius: 2px; }
   #view { padding: 0 16px calc(96px + env(safe-area-inset-bottom)); }
   .view-head h1 { font-size: 22px; line-height: 30px; }
   .t-actions, .group-head .chev { display: none; }
+  #main { --topbar-h: 56px; } /* room for the menu button */
   .t-meta .proj { margin-left: 0; }
   #fab { display: grid; place-items: center; position: fixed; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); width: 56px; height: 56px; border-radius: 50%; background: var(--accent); color: var(--on-accent); box-shadow: var(--shadow3); z-index: 30; }
   .overlay { padding-top: 0; align-items: flex-end; }
