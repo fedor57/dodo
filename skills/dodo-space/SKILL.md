@@ -25,7 +25,7 @@ repeat: every 25th         # recurrence phrase; due is the current occurrence
 priority: p2               # p1 / p2 / p3; omit for none
 section: Plan              # one of the project's sections
 deadline: 2026-12-31       # the hard date
-assignee: Sam              # a member's name
+assignee: Sam              # a member's name, or [Sam, Robin] for a shared task (one done for all)
 source: https://example.com/issue/12   # a URL or a word
 notes: |
   Markdown text. Link other items as [[projects/money/pay-council-tax]].

@@ -82,7 +82,7 @@ comments:
 | `priority` | `p1` (red), `p2` (orange), `p3` (blue); `1`/`2`/`3` are read as the same | none |
 | `section` | One of the project's `sections` | none |
 | `deadline` | Hard date | none |
-| `assignee` | A member's name (or email) from `space.yaml` | none |
+| `assignee` | Who takes part: a member's name (or email) from `space.yaml`, or a list of them for a shared task (`[Sam, Robin]`). One `done` for all: anyone can complete it; for "each does their own" use sub-tasks | none (in a shared Space: anyone, the family) |
 | `source` | Where it came from: a URL, or a word (`Todoist`, `email`) | none |
 | `done` | Date + time of completion. Present = completed | absent |
 | `created` | Only for items older than their file (see below) | from git |

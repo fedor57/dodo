@@ -103,7 +103,7 @@ function parseSecId(id) {
   return i < 0 ? fail(400, 'bad sectionId') : { project: id.slice(0, i), name: id.slice(i + 1) };
 }
 
-// The file keeps an assignee as a member's name (or email); the API uses the email.
+// The file keeps assignees as members' names (or emails); the API uses a list of emails.
 const memberEmail = (s, who) => {
   if (!who) return null;
   const m = s.data.space.members.find(m => m.email?.toLowerCase() === who.toLowerCase() || m.name?.toLowerCase() === who.toLowerCase());
@@ -120,7 +120,7 @@ const apiTask = (s, t) => ({
   projectId: t.project, sectionId: t.section ? secId(t.project, t.section) : null, parentId: t.parent,
   priority: t.priority,
   due: t.due ? { date: t.due, string: t.repeat || '', recurring: !!t.repeat } : null,
-  deadline: t.deadline || null, assignee: memberEmail(s, t.assignee), source: apiSource(t.source),
+  deadline: t.deadline || null, assignee: (t.assignee || []).map(w => memberEmail(s, w)), source: apiSource(t.source),
   comments: t.comments.map(c => ({ author: c.author, postedAt: c.at, text: c.text })),
   done: t.done ? stampToIso(engine.doneStamp(s.data, t), s.data.space.timezone) : null, created: t.created || null, updated: t.updated || null,
 });
@@ -171,7 +171,11 @@ function taskFields(body, data, s) {
     else fail(400, 'bad due');
   }
   if (has('deadline')) t.deadline = body.deadline == null || DATE_RE.test(body.deadline) ? body.deadline ?? null : fail(400, 'bad deadline');
-  if (has('assignee')) t.assignee = body.assignee ? memberLabel(s, s.data.space.members.some(m => m.email?.toLowerCase() === String(body.assignee).toLowerCase()) ? body.assignee : fail(400, 'assignee is not a member')) : null;
+  if (has('assignee')) { // an email, a list of them, or null / [] for nobody
+    const list = Array.isArray(body.assignee) ? body.assignee : body.assignee ? [body.assignee] : [];
+    const isMember = e => s.data.space.members.some(m => m.email?.toLowerCase() === String(e).toLowerCase());
+    t.assignee = [...new Set(list.map(e => (isMember(e) ? memberLabel(s, e) : fail(400, `assignee ${e} is not a member`))))];
+  }
   if (has('source')) {
     const x = body.source;
     t.source = !x ? null : limit(typeof x === 'string' ? x : String(x.url || x.type || ''), 2000, 'source') || null;
@@ -457,7 +461,7 @@ route('GET', '/api/due', ({ user, query }) => {
   const from = query.from || ymd(new Date());
   const to = query.to || ymd(addDays(fromYmd(from), 7));
   return user.visible.flatMap(({ s }) => s.data.tasks
-    .filter(t => !t.done && (!query.assignee || t.assignee === query.assignee))
+    .filter(t => !t.done && (!query.assignee || (t.assignee || []).some(w => memberEmail(s, w)?.toLowerCase() === query.assignee.toLowerCase())))
     .filter(t => (t.due && t.due.slice(0, 10) <= to) || (t.deadline && t.deadline <= to))
     .map(t => apiTask(s, t)))
     .sort((a, b) => (a.due?.date || a.deadline || '').localeCompare(b.due?.date || b.deadline || ''));

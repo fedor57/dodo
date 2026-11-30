@@ -331,6 +331,11 @@ mark { background: var(--accent-soft); color: inherit; border-radius: 2px; }
 .prop .p-value { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 28px; padding: 2px 6px; margin-left: -6px; border-radius: 6px; text-align: left; overflow: hidden; }
 .prop button.p-value:hover { background: var(--hover); }
 .prop select.p-value { border: 0; background: none; }
+.people { display: flex; flex-wrap: wrap; gap: 4px; }
+.person-toggle { height: 26px; padding: 0 10px; border-radius: 1000px; border: 1px solid var(--border); color: var(--text2); font-size: 13px; }
+.person-toggle:hover:not(:disabled) { background: var(--hover); }
+.person-toggle.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-text); font-weight: 600; }
+.person-toggle:disabled { cursor: default; }
 .prop .p-value a { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* dialogs */
@@ -359,12 +364,12 @@ mark { background: var(--accent-soft); color: inherit; border-radius: 2px; }
   body.drawer #sidebar { transform: none; }
   #scrim { display: none; position: fixed; inset: 0; z-index: 39; background: var(--scrim); }
   body.drawer #scrim { display: block; }
+  #main { --topbar-h: 56px; } /* room for the menu button */
   #menu-btn { display: inline-grid; }
   #topbar-title { opacity: 1; }
   #view { padding: 0 16px calc(96px + env(safe-area-inset-bottom)); }
   .view-head h1 { font-size: 22px; line-height: 30px; }
   .t-actions, .group-head .chev { display: none; }
-  #main { --topbar-h: 56px; } /* room for the menu button */
   .t-meta .proj { margin-left: 0; }
   #fab { display: grid; place-items: center; position: fixed; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); width: 56px; height: 56px; border-radius: 50%; background: var(--accent); color: var(--on-accent); box-shadow: var(--shadow3); z-index: 30; }
   .overlay { padding-top: 0; align-items: flex-end; }

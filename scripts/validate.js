@@ -84,7 +84,7 @@ export function validateSpace(dir, { fix = false } = {}) {
     let t;
     try { t = parseTask(text, rel, tz); } catch (e) { error(`${file}: ${e.message}`); return; }
     if (t.section && !project.sections.includes(t.section)) error(`${file}: section "${t.section}" is not in ${project.path}/project.yaml sections`);
-    if (t.assignee && members.size && !members.has(t.assignee.toLowerCase())) error(`${file}: assignee ${t.assignee} is not a member`);
+    if (members.size) for (const a of t.assignee) if (!members.has(a.toLowerCase())) error(`${file}: assignee ${a} is not a member`);
     if (t.repeat && !parseRecurrence(t.repeat)) warn(`${file}: repeat "${t.repeat}" is not understood`);
     if (t.repeat && !t.due) error(`${file}: repeat without due`);
     if (raw.title == null) warn(`${file}: no title (the file name is used)`);

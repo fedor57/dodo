@@ -98,6 +98,19 @@ test('task file: content only, round trip', () => {
   assert.throws(() => parseTask('title: x\ndue: someday\n', 'inbox/x'), /due/);
 });
 
+test('task file: assignee is one name or a list', () => {
+  assert.deepEqual(parseTask('title: x\n', 'inbox/x').assignee, []);
+  assert.deepEqual(parseTask('title: x\nassignee: Sam\n', 'inbox/x').assignee, ['Sam']);
+  const t = parseTask('title: x\nassignee: [Sam, Robin, Sam]\n', 'inbox/x');
+  assert.deepEqual(t.assignee, ['Sam', 'Robin']);
+  assert.equal(serializeTask(t), 'title: x\nassignee: [Sam, Robin]\n');
+  t.assignee = ['Sam'];
+  assert.equal(serializeTask(t), 'title: x\nassignee: Sam\n');
+  t.assignee = [];
+  assert.equal(serializeTask(t), 'title: x\n');
+  assert.equal(serializeTask({ title: 'x' }), 'title: x\n'); // a new task without the field
+});
+
 test('links: rewrite the moved item and everything under it', () => {
   assert.equal(rewriteLinks('[[projects/a/x|X]] [[projects/a]] [[projects/ab]]', 'projects/a', 'projects/b'), '[[projects/b/x|X]] [[projects/b]] [[projects/ab]]');
 });

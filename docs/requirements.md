@@ -141,7 +141,7 @@ Used by the UI, by scripts and by the MCP server (`mcp/dodo-mcp.js`):
    - Default project = the current project view; default date = today when added from Today.
 7. **Date picker dropdown**: text input that accepts natural language with a live preview; quick options Today / Tomorrow / This weekend / Next week / No date, each with the weekday on the right; scrollable month calendar (Mon-first week), today marked, selected day filled; Time and Repeat buttons.
 8. **Project picker dropdown**: search field + project tree (indented, colored `#`), Inbox first, current one checked.
-9. **Task detail** (modal on desktop, full screen on mobile): editable title and description (markdown), subtasks list with "Add sub-task", read-only comments imported from Todoist; right column with Project, Date, Deadline, Priority, **Assignee** (in shared Spaces), Source (link to the issue or external system the task came from). Prev/next arrows and a `…` menu (delete, duplicate, copy link).
+9. **Task detail** (modal on desktop, full screen on mobile): editable title and description (markdown), subtasks list with "Add sub-task", read-only comments imported from Todoist; right column with Project, Date, Deadline, Priority, **Assignee** (in shared Spaces; one or several members), Source (link to the issue or external system the task came from). Prev/next arrows and a `…` menu (delete, duplicate, copy link).
 10. **Task actions**: complete (with a short undo toast), edit inline, delete, move to project, change date via a hover/swipe menu, drag-and-drop reorder within a list (can be phase 2 on mobile).
 11. **Projects**: create, rename, change color (project palette), set parent, reorder, favorite, delete (with confirmation), sections inside a project.
 12. **Search**: simple text search over titles and descriptions.
@@ -161,7 +161,7 @@ Labels/filters (inline `@labels` stay as text), push reminders (GitHub notificat
 
 ## 9. Family and school use case
 
-- **Family Space**: shared chores and errands with an `assignee`; anyone in the family can add via the web app or ask the secretary in plain words; the owner gets a combined view with their personal Space.
+- **Family Space**: shared chores, errands and events with an `assignee` (one member or several taking part, one shared done); anyone in the family can add via the web app or ask the secretary in plain words; the owner gets a combined view with their personal Space.
 - **School Space** for a teenager: homework items as tasks in projects per subject, with `due` (when to do it) and `deadline` (hand-in date), `source` linking to the school system entry. Sources: syncs from the school platforms, and messages to the secretary ("got maths homework due Thursday, pages 40-42"). The teen sees a clear "what's due today / this week" view; parents see the same. The teen doesn't need to use GitHub; the repo stays a transparent record of what's in the base.
 - Per-person overview and a morning digest ("what's due today") across Spaces.
 

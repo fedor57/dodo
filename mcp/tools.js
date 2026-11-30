@@ -74,7 +74,7 @@ const TASK_FIELDS = {
   project: STR_OR_NULL('Project id (e.g. "projects/money/bills") or name; "inbox" or null for the Inbox.'),
   section: STR_OR_NULL('Section name within the project; null for none.'),
   parent: STR_OR_NULL('Id of the parent task, to make this a sub-task; null to un-nest.'),
-  assignee: STR_OR_NULL('Member name or email; null for none.'),
+  assignee: { type: ['string', 'array', 'null'], items: { type: 'string' }, description: 'Who takes part: a member name or email, or a list of them for a shared task (one done for all); null or [] for none.' },
   notes: STR_OR_NULL('Markdown. Link other items as [[projects/home/fix-the-sink]].'),
   source: STR_OR_NULL('Where it came from: a URL or a word (email, Todoist). With request, it defaults to the issue.'),
 };
@@ -124,13 +124,13 @@ export function createMcp({ api }) {
     }
     if (a.parent !== undefined) f.parentId = a.parent || null;
     if (a.assignee !== undefined) {
-      if (!a.assignee) f.assignee = null;
-      else {
-        const sp = (await spaces()).find(s => s.id === space);
-        const who = String(a.assignee).toLowerCase();
+      const list = Array.isArray(a.assignee) ? a.assignee : a.assignee ? [a.assignee] : [];
+      const sp = list.length ? (await spaces()).find(s => s.id === space) : null;
+      f.assignee = list.map(x => {
+        const who = String(x).toLowerCase();
         const m = sp?.members.find(m => m.email.toLowerCase() === who || m.name?.toLowerCase() === who);
-        f.assignee = m ? m.email : fail(`${a.assignee} is not a member of ${space} (members: ${sp?.members.map(m => m.name || m.email).join(', ')})`);
-      }
+        return m ? m.email : fail(`${x} is not a member of ${space} (members: ${sp?.members.map(m => m.name || m.email).join(', ')})`);
+      });
     }
     if (a.source !== undefined) f.source = a.source || null;
     return withRequest(a, f);
@@ -181,7 +181,7 @@ export function createMcp({ api }) {
           space: S('string', 'Only this Space.'),
           project: S('string', 'Only this project (id or name), including its sub-projects.'),
           search: S('string', 'Words that must all appear in the title or notes (case-insensitive).'),
-          assignee: S('string', 'Member name or email.'),
+          assignee: S('string', 'Member name or email: tasks they take part in.'),
           due_by: S('string', 'Only tasks with a due date or deadline on or before YYYY-MM-DD (overdue included).'),
           limit: S('number', 'Default 100.'),
         },
@@ -201,7 +201,7 @@ export function createMcp({ api }) {
         if (a.assignee) { // by email or member name
           const who = a.assignee.toLowerCase();
           const emails = new Set((await spaces()).flatMap(s => s.members).filter(m => m.email.toLowerCase() === who || m.name?.toLowerCase() === who).map(m => m.email.toLowerCase()));
-          list = list.filter(t => t.assignee && (emails.has(t.assignee.toLowerCase()) || t.assignee.toLowerCase() === who));
+          list = list.filter(t => (t.assignee || []).some(e => emails.has(e.toLowerCase()) || e.toLowerCase() === who));
         }
         if (a.due_by) {
           const to = dateIn(a.due_by, 'due_by').slice(0, 10);

@@ -293,6 +293,9 @@ export const PROJECT_KEYS = ['title', 'color', 'favorite', 'collapsed', 'section
 
 const basename = p => p.slice(p.lastIndexOf('/') + 1);
 const str = v => (v === null || v === undefined || v === '' ? null : String(v));
+// One name or a list of them -> [names]; a file writes one as a plain value, several as [A, B].
+const names = v => [...new Set((Array.isArray(v) ? v : v == null ? [] : [v]).map(x => String(x ?? '').trim()).filter(Boolean))];
+const oneOrList = a => (!a?.length ? null : a.length === 1 ? a[0] : a);
 const bad = msg => { throw new Error(msg); };
 
 // Priority in a file: p1 / p2 / p3 (1 / 2 / 3 are read too). In memory 1..4 (4 = none).
@@ -331,7 +334,7 @@ export function parseTask(text, path, tz = 'UTC') {
   t.priority = parsePriority(y.priority);
   t.section = str(y.section);
   t.deadline = y.deadline != null ? date('deadline', y.deadline).slice(0, 10) : null;
-  t.assignee = str(y.assignee);
+  t.assignee = names(y.assignee); // the people taking part; one shared done
   t.source = str(y.source);
   t.done = y.done === true ? true : y.done != null && y.done !== false ? date('done', y.done) : null;
   t.createdFile = y.created != null ? date('created', y.created) : null;
@@ -351,7 +354,7 @@ export function taskMeta(t) {
     priority: t.priority >= 1 && t.priority <= 3 ? `p${t.priority}` : null,
     section: t.section || null,
     deadline: t.deadline || null,
-    assignee: t.assignee || null,
+    assignee: oneOrList(t.assignee),
     source: t.source || null,
     done: t.done || null,
     created: t.createdFile || null,

@@ -91,12 +91,14 @@ export const treeOf = space => projectTree(S.projects.filter(p => p.space === sp
 // Only known color names or hex values ever reach a style attribute (colors come from repo files).
 export const colorOf = name => COLORS[name] || (/^#[0-9a-f]{3,8}$/i.test(name || '') ? name : COLORS.charcoal);
 export const memberName = (space, email) => spaceOf(space)?.members.find(m => m.email === email)?.name || email;
+// The people taking part in a task (emails); one shared done.
+export const assignees = t => (Array.isArray(t.assignee) ? t.assignee : t.assignee ? [t.assignee] : []);
 
 export function filterTasks(list) {
   const f = S.filter;
-  if (f === 'mine') return list.filter(t => !t.assignee || t.assignee === S.user.email);
+  if (f === 'mine') return list.filter(t => !assignees(t).length || assignees(t).includes(S.user.email));
   if (f.startsWith('space:')) return list.filter(t => t.space === f.slice(6));
-  if (f.startsWith('person:')) return list.filter(t => t.assignee === f.slice(7));
+  if (f.startsWith('person:')) return list.filter(t => assignees(t).includes(f.slice(7)));
   return list;
 }
 

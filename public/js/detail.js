@@ -1,7 +1,7 @@
 // Task detail (modal on desktop, full screen on mobile) and project / section dialogs.
 import {
   S, esc, enc, currentKey, icon, md, mdInline, tkey, taskByKey, childrenOf, projectOf, sectionOf, spaceOf, writable, fmtDate, dateTone,
-  PRIORITY_NAMES, priorityColor, memberName, hash, api, mutate, rerender, colorOf, treeOf, inboxOf,
+  PRIORITY_NAMES, priorityColor, memberName, assignees, hash, api, mutate, rerender, colorOf, treeOf, inboxOf,
 } from './core.js';
 import { COLORS, byOrder } from '../lib/model.js';
 import { openLayer, el, datePicker, priorityMenu, projectPicker, menu, toast, confirmDialog, locationLabel } from './pickers.js';
@@ -69,7 +69,7 @@ export function openDetail(t) {
           ${prop('Date', due, 'date')}
           ${prop('Deadline', deadline, 'deadline')}
           ${prop('Priority', `<span style="color:${priorityColor(t.priority)}">${icon.flag(14, t.priority < 4 ? 'currentColor' : 'none')}</span> P${t.priority}`, 'priority')}
-          ${sp.members.length > 1 ? `<div class="prop"><div class="p-label">Assignee</div><select class="p-value" data-k="assignee" ${ro ? 'disabled' : ''}><option value="">Unassigned</option>${sp.members.map(m => `<option value="${esc(m.email)}" ${m.email === t.assignee ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}</select></div>` : ''}
+          ${sp.members.length > 1 ? `<div class="prop"><div class="p-label">Assignee</div><div class="people">${sp.members.map(m => `<button class="person-toggle${assignees(t).includes(m.email) ? ' on' : ''}" data-email="${esc(m.email)}" aria-pressed="${assignees(t).includes(m.email)}" ${ro ? 'disabled' : ''}>${esc(m.name)}</button>`).join('')}</div></div>` : ''}
           ${prop('Source', src)}
           <div class="prop"><div class="p-label">History</div><div class="faint" style="font-size:12px">Created ${esc(fmtStamp(t.created))}<br>Updated ${esc(fmtStamp(t.updated))}${t.done ? '<br>Completed ' + esc(fmtStamp(t.done)) : ''}</div></div>
         </div>
@@ -98,7 +98,11 @@ export function openDetail(t) {
     on('date', e => datePicker(e.currentTarget, { value: t.due, onPick: due => updateTask(t, { due }).then(draw) }));
     on('deadline', e => datePicker(e.currentTarget, { value: t.deadline, mode: 'deadline', onPick: deadline => updateTask(t, { deadline }).then(draw) }));
     on('priority', e => priorityMenu(e.currentTarget, { value: t.priority, onPick: priority => updateTask(t, { priority }).then(draw) }));
-    box.querySelector('[data-k=assignee]')?.addEventListener('change', e => updateTask(t, { assignee: e.target.value || null }).then(draw));
+    box.querySelectorAll('.person-toggle').forEach(b => b.addEventListener('click', () => { // toggle one person; order as in the Space
+      const set = new Set(assignees(t));
+      set.has(b.dataset.email) ? set.delete(b.dataset.email) : set.add(b.dataset.email);
+      updateTask(t, { assignee: sp.members.map(m => m.email).filter(e => set.has(e)) }).then(draw);
+    }));
     on('more', e => menu(e.currentTarget, [
       { label: 'Duplicate', icon: icon.copy(16), onClick: () => duplicateTask(t) },
       { label: 'Copy link', icon: icon.link(16), onClick: () => copyLink(t) },

@@ -1,7 +1,7 @@
 // Sidebar and main views.
 import {
   S, esc, enc, splitKey, icon, hash, md, mdInline, firstLine, tkey, childrenOf, openTasks, treeOf, projectOf, sectionOf, spaceOf, writable,
-  multiSpace, homeSpace, inboxOf, filterTasks, todayStr, dateTone, fmtDate, dayDiff, memberName, saveCollapsed, api, rerender, mutate,
+  multiSpace, homeSpace, inboxOf, filterTasks, todayStr, dateTone, fmtDate, dayDiff, memberName, assignees, saveCollapsed, api, rerender, mutate,
 } from './core.js';
 import { byOrder, byUrgency } from '../lib/model.js';
 import { ymd, fromYmd, addDays, WD_LONG, WD_SHORT, MON_SHORT } from '../lib/dates.js';
@@ -86,7 +86,8 @@ export function taskRow(t, { showProject = false, depth = 0, drag = false, showD
   if (t.deadline) meta.push(`<span class="chip d-${dateTone(t.deadline) === 'overdue' ? 'overdue' : 'later'}" title="Deadline">${icon.target(12)}${esc(fmtDate(t.deadline))}</span>`);
   if (kids.length) meta.push(`<span class="chip">${icon.subtasks(12)}${kids.length - kidsOpen}/${kids.length}</span>`);
   if (t.comments?.length) meta.push(`<span class="chip">${icon.comment(12)}${t.comments.length}</span>`);
-  if (t.assignee && spaceOf(t.space)?.members.length > 1) meta.push(`<span class="chip">${icon.person(12)}${esc(memberName(t.space, t.assignee))}</span>`);
+  const who = assignees(t).map(e => memberName(t.space, e));
+  if (who.length && spaceOf(t.space)?.members.length > 1) meta.push(`<span class="chip" title="${esc(who.join(', '))}">${icon.person(12)}${esc(who.length > 2 ? `${who[0]} +${who.length - 1}` : who.join(', '))}</span>`);
   if (showProject && p) meta.push(`<span class="proj">${esc(p.name)}${sec ? ' / ' + esc(sec.name) : ''}${multiSpace() ? ` <span class="faint">· ${esc(spaceOf(t.space).name)}</span>` : ''} ${p.inbox ? icon.inbox(12) : hash(p.color, 12)}</span>`);
   const ro = !writable(t.space);
   return `<li class="task${t.done ? ' done' : ''}" data-key="${esc(tkey(t))}" style="--depth:${depth}" ${drag && !ro ? 'draggable="true"' : ''}>
@@ -240,7 +241,7 @@ export function viewOverview(space) {
   const people = [...sp.members.map(m => ({ email: m.email, name: m.name })), { email: null, name: sp.members.length > 1 ? 'Unassigned' : sp.name }];
   let html = `<div class="view-head"><h1>${esc(sp.name)}</h1></div><div class="view-sub">What's due · ${sp.members.length} member${sp.members.length === 1 ? '' : 's'}${sp.repo ? ` · <a href="https://github.com/${esc(sp.repo)}" target="_blank" rel="noopener">${esc(sp.repo)}</a>` : ''}</div>`;
   for (const person of people) {
-    const mine = open.filter(t => (t.assignee || null) === person.email);
+    const mine = open.filter(t => (person.email ? assignees(t).includes(person.email) : !assignees(t).length));
     const over = mine.filter(t => dueDay(t) && dueDay(t) < t0).sort((a, b) => a.due.date.localeCompare(b.due.date));
     const today = mine.filter(t => dueDay(t) === t0).sort(sortDay);
     const week = mine.filter(t => dueDay(t) > t0 && dueDay(t) <= t7).sort((a, b) => a.due.date.localeCompare(b.due.date));
