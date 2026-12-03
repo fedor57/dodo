@@ -1,0 +1,3 @@
+#!/bin/sh
+# Run the whole check (type check + tests, about 6 s) before anything leaves this machine.
+npm test --silent || { echo "pre-push: npm test failed; nothing was pushed" >&2; exit 1; }

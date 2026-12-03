@@ -1,0 +1,4 @@
+#!/bin/sh
+# Refuse a commit that does not type-check (about half a second). Skip once with --no-verify.
+[ -x node_modules/.bin/tsc ] || { echo "pre-commit: run npm install first (no TypeScript to check with)" >&2; exit 1; }
+node_modules/.bin/tsc || { echo "pre-commit: type errors (npx tsc); the commit was not made" >&2; exit 1; }
