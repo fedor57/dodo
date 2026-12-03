@@ -1,0 +1,266 @@
+// dodo web app: bootstrap, routing, event delegation, keyboard shortcuts, refresh.
+import { S, hooks, loadState, taskByKey, splitKey, currentKey, homeSpace, inboxOf, projectOf, spaceOf, icon, writable, esc } from './js/core.ts';
+import { renderSidebar, viewToday, viewUpcoming, viewProject, viewSearch, viewOverview, viewSecretary, viewProblems, problemCount, loadIssues, sendCapture, openIssue, replyIssue, rescheduleOverdue, enableDrag, toggleCollapsed } from './js/views.ts';
+import { openQuickAdd } from './js/quickadd-ui.ts';
+import { openDetail, refreshDetail, projectDialog, projectMenu, sectionDialog, sectionMenu } from './js/detail.ts';
+import { completeTask, reopenTask, scheduleTask, taskMenu, moveTask } from './js/actions.ts';
+import { closeTop, hasLayers, toast } from './js/pickers.ts';
+import { ymd, addDays, fromYmd } from './lib/dates.ts';
+import type { View, Filter, ApiError } from './js/core.ts';
+
+// Elements by id; the static ones (index.html) are always there.
+const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T | null;
+
+// ---------- routing ----------
+function parseHash(): View {
+  const [path, qs] = location.hash.replace(/^#\/?/, '').split('?');
+  const parts = path.split('/').map(decodeURIComponent);
+  const params = Object.fromEntries(new URLSearchParams(qs || ''));
+  switch (parts[0]) {
+    case 'inbox': return { name: 'inbox', params };
+    case 'upcoming': return { name: 'upcoming', params };
+    case 'search': return { name: 'search', params };
+    case 'secretary': return { name: 'secretary', params };
+    case 'problems': return { name: 'problems', params };
+    case 'project': return { name: 'project', params: { space: parts[1], id: parts.slice(2).join('/') } };
+    case 'space': return { name: 'space', params: { space: parts[1] } };
+    case 'task': return { name: 'task', params: { space: parts[1], id: parts.slice(2).join('/') } };
+    default: return { name: 'today', params };
+  }
+}
+
+function route() {
+  const v = parseHash();
+  if (v.name === 'task') {
+    const t = taskByKey(currentKey(`${v.params.space}/${v.params.id}`));
+    if (!S.view.name || S.view.name === 'task') S.view = { name: 'today', params: {} };
+    render();
+    if (t) openDetail(t); else toast('Task not found', { error: true });
+    return;
+  }
+  S.returnHash = location.hash;
+  S.view = v;
+  document.body.classList.remove('drawer');
+  if (v.name === 'secretary') loadIssues();
+  render();
+  $('main')!.scrollTop = 0;
+}
+
+function viewTitle() {
+  const v = S.view;
+  if (v.name === 'project') return projectOf(v.params.space, v.params.id)?.name || '';
+  if (v.name === 'space') return spaceOf(v.params.space)?.name || '';
+  return ({ today: 'Today', upcoming: 'Upcoming', inbox: 'Inbox', search: 'Search', secretary: 'Secretary', problems: 'Data problems' } as Partial<Record<View['name'], string>>)[v.name] || '';
+}
+
+// ---------- render ----------
+function render() {
+  if (!S.user) return;
+  renderSidebar();
+  const v = S.view;
+  S.listKeys = [];
+  const focus = document.activeElement?.id;
+  const caret = (document.activeElement as HTMLInputElement | null)?.selectionStart; // undefined unless a text field
+  let html: string;
+  switch (v.name) {
+    case 'inbox': { const sp = homeSpace(); html = sp ? viewProject(sp, inboxOf(sp)?.id) : ''; break; }
+    case 'project': html = viewProject(v.params.space, v.params.id); break;
+    case 'upcoming': html = viewUpcoming(); break;
+    case 'search': html = viewSearch(); break;
+    case 'space': html = viewOverview(v.params.space); break;
+    case 'secretary': html = viewSecretary(); break;
+    case 'problems': html = viewProblems(); break;
+    default: html = viewToday();
+  }
+  const drafts = ['capture-text', 'reply-text'].map((id): [string, string | undefined] => [id, $<HTMLTextAreaElement>(id)?.value]); // keep drafts across re-renders
+  $('view')!.innerHTML = html;
+  for (const [id, v] of drafts) if (v && $(id)) $<HTMLTextAreaElement>(id)!.value = v;
+  $('topbar-title')!.textContent = viewTitle();
+  document.title = `${viewTitle() || 'dodo'} · dodo`;
+  if (focus && $(focus)) { $(focus)!.focus(); try { $<HTMLInputElement>(focus)!.setSelectionRange(caret ?? null, caret ?? null); } catch {} }
+  renderSync();
+  refreshDetail();
+}
+hooks.render = render;
+
+function renderSync() {
+  const errs = S.spaces.filter(s => s.sync?.error);
+  const el = $('sync-status')!;
+  const n = problemCount();
+  el.className = errs.length || n ? 'error' : '';
+  el.innerHTML = (errs.length ? `${icon.sync(12)} sync problem` : '')
+    + (n ? ` <a href="#/problems">${icon.warn(12)} ${n} file${n === 1 ? '' : 's'} skipped</a>` : '');
+  el.title = errs.map(s => `${s.name}: ${s.sync.error}`).join('\n');
+}
+
+// ---------- events ----------
+// data-* attributes read below are always rendered together with their data-action.
+document.addEventListener('click', e => {
+  const target = e.target as Element;
+  const a = target.closest<HTMLElement>('[data-action]');
+  if (!a) return;
+  const act = a.dataset.action;
+  const row = a.closest<HTMLElement>('.task');
+  const t = row && taskByKey(row.dataset.key!);
+  if (row && a.closest('.detail')) return; // handled by the detail modal
+  switch (act) {
+    case 'complete': e.stopPropagation(); if (t) (t.done ? reopenTask(t) : completeTask(t, row)); break;
+    case 'open': if (!target.closest('a') && t) openDetail(t); break;
+    case 'edit': if (t) openDetail(t); break;
+    case 'schedule': if (t) scheduleTask(a, t); break;
+    case 'task-menu': if (t) taskMenu(a, t, { openDetail }); break;
+    case 'quick-add': {
+      e.preventDefault();
+      const v = S.view;
+      const ctx = v.name === 'project' ? { space: v.params.space, projectId: v.params.id } : v.name === 'inbox' ? { space: homeSpace() } : v.name === 'today' ? { date: ymd(new Date()) } : {};
+      openQuickAdd({ ...ctx, ...(a.dataset.space ? { space: a.dataset.space, projectId: a.dataset.project, sectionId: a.dataset.section } : {}), ...(a.dataset.date ? { date: a.dataset.date } : {}) });
+      break;
+    }
+    case 'toggle': e.preventDefault(); e.stopPropagation(); toggleCollapsed(a.dataset.key!); break;
+    case 'filter': S.filter = a.dataset.filter as Filter; render(); break;
+    case 'reschedule': rescheduleOverdue(a); break;
+    case 'up-week': {
+      const cur = fromYmd(S.view.params.from || ymd(new Date()));
+      const d = +a.dataset.d!;
+      const next = d === 0 ? ymd(new Date()) : ymd(addDays(cur, d));
+      location.hash = `#/upcoming?from=${next < ymd(new Date()) ? ymd(new Date()) : next}`;
+      break;
+    }
+    case 'up-day': document.getElementById('day-' + a.dataset.d)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); break;
+    case 'add-project': e.preventDefault(); projectDialog({ space: a.dataset.space! }); break;
+    case 'project-menu': projectMenu(a, a.dataset.space!, a.dataset.id!); break;
+    case 'section-menu': sectionMenu(a, a.dataset.space!, a.dataset.id!); break;
+    case 'add-section': sectionDialog({ space: a.dataset.space!, projectId: a.dataset.project! }); break;
+    case 'capture': sendCapture(); break;
+    case 'load-issues': loadIssues(); break;
+    case 'open-issue': if (!target.closest('a')) openIssue(a.dataset.key!); break;
+    case 'reply-issue': replyIssue(a.dataset.key!); break;
+    case 'theme': cycleTheme(); break;
+    case 'open-drawer': document.body.classList.add('drawer'); break;
+    case 'close-drawer': document.body.classList.remove('drawer'); break;
+  }
+});
+
+document.addEventListener('input', e => {
+  if ((e.target as HTMLElement).id === 'search-input') {
+    const q = (e.target as HTMLInputElement).value;
+    history.replaceState(null, '', '#/search' + (q ? '?q=' + encodeURIComponent(q) : ''));
+    S.view.params.q = q;
+    render();
+  }
+});
+document.addEventListener('keydown', e => {
+  if ((e.target as HTMLElement).id === 'capture-text' && e.key === 'Enter' && (e.metaKey || e.ctrlKey)) sendCapture();
+  if ((e.target as HTMLElement).id === 'reply-text' && e.key === 'Enter' && (e.metaKey || e.ctrlKey) && S.thread) replyIssue(S.thread.key);
+});
+
+// Mobile swipe on task rows: right = complete, left = schedule.
+let touch: { row: HTMLElement; x: number; y: number; dx?: number } | null = null;
+document.addEventListener('touchstart', e => {
+  const row = (e.target as Element).closest<HTMLElement>('#view .task');
+  if (row) touch = { row, x: e.touches[0].clientX, y: e.touches[0].clientY };
+}, { passive: true });
+document.addEventListener('touchmove', e => {
+  if (!touch) return;
+  const dx = e.touches[0].clientX - touch.x, dy = e.touches[0].clientY - touch.y;
+  if (Math.abs(dy) > Math.abs(dx)) { touch.row.style.transform = ''; touch = null; return; }
+  touch.dx = dx;
+  touch.row.style.transform = `translateX(${Math.max(-80, Math.min(80, dx))}px)`;
+}, { passive: true });
+document.addEventListener('touchend', () => {
+  if (!touch) return;
+  const { row, dx = 0 } = touch;
+  touch = null;
+  row.style.transform = '';
+  const t = taskByKey(row.dataset.key!);
+  if (!t || !writable(t.space)) return;
+  if (dx > 70) completeTask(t, row);
+  else if (dx < -70) scheduleTask(row.querySelector('.t-body')!, t);
+});
+
+// ---------- keyboard ----------
+let gPending = false;
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') {
+    if (hasLayers()) { e.preventDefault(); closeTop(); }
+    else document.body.classList.remove('drawer');
+    return;
+  }
+  const typing = /^(INPUT|TEXTAREA|SELECT)$/.test((e.target as HTMLElement).tagName) || (e.target as HTMLElement).isContentEditable;
+  if (typing || e.metaKey || e.ctrlKey || e.altKey || hasLayers()) return;
+  if (gPending) {
+    gPending = false;
+    const to = { i: '#/inbox', t: '#/today', u: '#/upcoming', s: '#/secretary' }[e.key];
+    if (to) { e.preventDefault(); location.hash = to; }
+    return;
+  }
+  if (e.key === 'g') { gPending = true; setTimeout(() => { gPending = false; }, 1200); return; }
+  if (e.key === 'q') { e.preventDefault(); document.querySelector<HTMLElement>('[data-action=quick-add]')!.click(); }
+  if (e.key === '/' || e.key === 'f') { e.preventDefault(); location.hash = '#/search'; setTimeout(() => $('search-input')?.focus(), 0); }
+});
+
+// ---------- theme ----------
+function applyTheme() {
+  const t = localStorage.getItem('dodo-theme') || 'system';
+  document.documentElement.dataset.theme = t === 'system' ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : t;
+}
+function cycleTheme() {
+  const order = ['system', 'light', 'dark'];
+  const cur = localStorage.getItem('dodo-theme') || 'system';
+  const next = order[(order.indexOf(cur) + 1) % 3];
+  localStorage.setItem('dodo-theme', next);
+  applyTheme();
+  render();
+  toast(`Theme: ${next}`, { timeout: 1500 });
+}
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { applyTheme(); render(); });
+
+// ---------- refresh ----------
+// Tasks: a cheap "anything new?" poll (the server answers "unchanged" from a tag of Space versions).
+// Requests: every 20 s on the Secretary page, every 60 s elsewhere (for the "needs you" count).
+async function refresh() {
+  if (document.hidden) return;
+  try { if (await loadState({ ifChanged: true })) render(); } catch (e) { console.warn('refresh failed', e); }
+}
+let issuesAt = 0;
+function refreshIssues(force = false) {
+  if (document.hidden || !S.github) return;
+  const every = S.view.name === 'secretary' ? 20000 : 60000;
+  if (force || Date.now() - issuesAt >= every) { issuesAt = Date.now(); loadIssues({ quiet: true }); }
+}
+const wake = () => { if (Date.now() - (S.loadedAt || 0) > 5000) refresh(); refreshIssues(S.view.name === 'secretary'); };
+addEventListener('focus', wake);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) wake(); });
+setInterval(refresh, 15000);
+setInterval(refreshIssues, 5000);
+addEventListener('hashchange', route);
+// Re-render at midnight so "Today" moves on.
+let day = ymd(new Date());
+setInterval(() => { if (ymd(new Date()) !== day) { day = ymd(new Date()); render(); } }, 60000);
+
+// ---------- boot ----------
+$('menu-btn')!.innerHTML = icon.menu();
+$('fab')!.innerHTML = icon.plus(28);
+$('main')!.addEventListener('scroll', () => $('topbar')!.classList.toggle('scrolled', $('main')!.scrollTop > 40));
+enableDrag($('view')!);
+
+try {
+  await loadState();
+  route();
+  if (S.github) loadIssues();
+} catch (err) {
+  const e = err as ApiError;
+  $('view')!.innerHTML = `<div class="empty"><div class="big">${e.status === 401 ? 'Not signed in' : e.status === 403 ? 'No access' : 'Could not load'}</div>${esc(e.message)}</div>`;
+}
+
+// Drop a task on a sidebar project to move it there.
+$('sidebar')!.addEventListener('dragover', e => { if ((e.target as Element).closest('[data-drop-project]')) e.preventDefault(); });
+$('sidebar')!.addEventListener('drop', async e => {
+  const target = (e.target as Element).closest<HTMLElement>('[data-drop-project]');
+  const key = e.dataTransfer?.getData('text/plain') ?? ''; // always set on drop events
+  const t = taskByKey(key);
+  if (!target || !t) return;
+  e.preventDefault();
+  const [space, projectId] = splitKey(target.dataset.dropProject!);
+  moveTask(t, { space, projectId, sectionId: null });
+});

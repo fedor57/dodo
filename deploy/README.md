@@ -7,7 +7,7 @@
    (and/or One-time PIN), policy "Allow" with the members' emails. Copy the application's **AUD tag**.
 3. `data/config.json`: `"auth": {"mode": "cloudflare", "teamDomain": "<team>.cloudflareaccess.com", "aud": "<AUD tag>"}`.
    The server verifies the Access JWT on every request and rejects everything until both are set.
-4. Bot: `node scripts/create-github-app.js --name <unique-app-name> --url https://<host>` creates a GitHub App
+4. Bot: `node scripts/create-github-app.ts --name <unique-app-name> --url https://<host>` creates a GitHub App
    (contents + issues write) and saves its key; put `"github": {"appId": …, "privateKeyPath": …}` in the config.
    Each Space owner installs the app on their own Space repo only. Space remotes should be `https://` URLs.
 5. Start at login: copy the two plists from `launchd/` to `~/Library/LaunchAgents/` and replace `/Users/YOU`

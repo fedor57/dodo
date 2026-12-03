@@ -5,7 +5,7 @@ dodo is a self-hosted **personal (and family) secretary** built around git and G
 - **Repo content is the truth.** Each Space is a private GitHub repo holding human-readable files (tasks, projects, later notes, calendar, summaries). Anyone (a person, Claude, a script) can read and edit them without the app.
 - **GitHub Issues are the inbox and scratchpad.** Unstructured input ("pay the council tax next week, and remind me to book the dentist for the kids"), longer notes, questions and clarifications go into issues. An agent processes them into the permanent files and discusses in comments when something is unclear. GitHub mobile gives a good UI and notifications for free.
 - **The web app is a view** (plus quick edits): a clean task-manager UI over the repos, mobile-first, behind Google login.
-- **Agents are external.** They work through the dodo MCP server (`mcp/dodo-mcp.js`, on top of the same API as the app) or, for bulk work, with the repo files directly.
+- **Agents are external.** They work through the dodo MCP server (`mcp/dodo-mcp.ts`, on top of the same API as the app) or, for bulk work, with the repo files directly.
 
 The code repo (**dodo**) is **public** and contains no personal data. All data, configs and customization live in private Space repos.
 
@@ -106,7 +106,7 @@ Writers: the web app, the agent (on the Mac), the user editing on GitHub, Claude
 
 ## 7. Web app API
 
-Used by the UI, by scripts and by the MCP server (`mcp/dodo-mcp.js`):
+Used by the UI, by scripts and by the MCP server (`mcp/dodo-mcp.ts`):
 - `GET /api/spaces` (visible Spaces and roles), `GET /api/state?space=…` (or all)
 - `GET|POST /api/tasks`, `GET|PATCH|DELETE /api/tasks/:id` (task ids are unique per Space; API uses `space/id`)
 - `POST /api/tasks/:id/complete` (recurring: move to next date), `POST /api/tasks/:id/reopen`

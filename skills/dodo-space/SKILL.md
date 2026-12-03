@@ -45,13 +45,12 @@ comments:
 
 ## AGENTS.md
 - Every Space has an `AGENTS.md` at its root: read it first. Its "Space-specific conventions" section overrides this skill's defaults.
-- New Spaces get it from `scripts/init-space.js`. If one is missing or out of date, copy `examples/space-template/AGENTS.md` from the dodo repo and keep the Space's own "Space-specific conventions" section.
+- New Spaces get it from `scripts/init-space.ts`. If one is missing or out of date, copy `examples/space-template/AGENTS.md` from the dodo repo and keep the Space's own "Space-specific conventions" section.
 
 ## Before every commit
 Run the official validator from the Space root:
 ```sh
-node <path-to-dodo>/scripts/validate.js .          # with a dodo checkout
-npx -y -p github:fedor57/dodo dodo-validate .      # without one
+node <path-to-dodo>/scripts/validate.ts .          # needs a dodo checkout (Node ≥ 23.6 runs the .ts directly)
 ```
 Fix every error (warnings are optional); `--fix` rewrites files in canonical form. Commit in small, focused commits with a message saying what changed, then push. The dodo server pulls within a minute.
 

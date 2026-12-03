@@ -184,7 +184,7 @@ order: [week, month, year, personal, money]
 
 ## Migration
 
-`scripts/migrate-v3.js <space-dir>` converts v2 (`.md` with frontmatter) or v1 (JSON) to v3 in two commits: the renames first (`git mv`, so history follows every file), then the contents (`Migrate to storage v3`):
+`scripts/migrate-v3.ts <space-dir>` converts v2 (`.md` with frontmatter) or v1 (JSON) to v3 in two commits: the renames first (`git mv`, so history follows every file), then the contents (`Migrate to storage v3`):
 - `README.md` frontmatter → `project.yaml` (body stays in `README.md` if not empty); task `.md` → `.yaml` with the body as `notes` and `## Comments` as `comments`.
 - ISO timestamps → local `YYYY-MM-DD HH:MM`; task `order` numbers dropped, project `order` numbers → `order:` lists; `source: {type: todoist}` → `source: Todoist`; priority `1`/`2`/`3` → `p1`/`p2`/`p3`; assignee email → member name.
 - `created` / `updated` are kept only when they are more than 30 days older than git's dates. (A Todoist backup has no creation dates, so imported tasks carry none.)

@@ -2,18 +2,20 @@
 
 A small self-hosted **personal (and family) secretary**: private git repos are the truth, GitHub issues are the inbox, and a clean, mobile-first web app is the view (inspired by classic task managers). See [docs/requirements.md](docs/requirements.md).
 
-No dependencies: Node ≥ 22 and git.
+TypeScript, run directly by Node (≥ 23.6, type stripping) with git. Two packages: `esbuild` bundles the web UI into `public/dist/` (the server does it on start) and `typescript` checks types (`npm test`).
 
 ## Quick start (local)
 
 ```sh
+npm install
+
 # 1. Create a Space (a git working copy of a private Space repo)
-node scripts/init-space.js data/spaces/personal --name Personal --owner you@example.com --owner-name You \
+node scripts/init-space.ts data/spaces/personal --name Personal --owner you@example.com --owner-name You \
   --timezone Europe/London [--remote git@github.com:you/dodo-personal.git]
 
 # 2. Optional: import from a Todoist backup (put the zip, todoist-projects-tree.json and delta-*.json
 #    into data/spaces/personal/import/todoist/ first; see docs/todoist-backup-format.md)
-node scripts/import-todoist.js data/spaces/personal --commit
+node scripts/import-todoist.ts data/spaces/personal --commit
 
 # 3. Configure and run
 cp examples/config.example.json data/config.json   # edit: spaces, auth
@@ -26,18 +28,18 @@ For local use set `"auth": {"mode": "dev", "devEmail": "you@example.com"}` in `d
 
 | Path | What |
 |---|---|
-| `server/server.js` | HTTP server: static UI + JSON API (§7 of the requirements), auth, roles |
-| `server/store.js` | A Space = git working copy in [storage v3](docs/storage-format.md) (one YAML file per task, content only; created / updated from git); in-memory model, one commit per change (writes, moves, link rewrites), pull --rebase / push, newest file wins on conflicts |
-| `server/engine.js` | Task / project / section operations on paths: create, rename and move (with sub-tasks and `[[links]]`), complete (recurring → next date + log), sparse ordering, archive |
-| `server/format.js` | The file format: YAML subset, slugs, local dates, task / `project.yaml` / `space.yaml` files, links |
-| `server/github.js` | Bot access to GitHub: GitHub App installation tokens or `GITHUB_TOKEN`; issues for the capture box |
+| `server/server.ts` | HTTP server: static UI + JSON API (§7 of the requirements), auth, roles |
+| `server/store.ts` | A Space = git working copy in [storage v3](docs/storage-format.md) (one YAML file per task, content only; created / updated from git); in-memory model, one commit per change (writes, moves, link rewrites), pull --rebase / push, newest file wins on conflicts |
+| `server/engine.ts` | Task / project / section operations on paths: create, rename and move (with sub-tasks and `[[links]]`), complete (recurring → next date + log), sparse ordering, archive |
+| `server/format.ts` | The file format: YAML subset, slugs, local dates, task / `project.yaml` / `space.yaml` files, links |
+| `server/github.ts` | Bot access to GitHub: GitHub App installation tokens or `GITHUB_TOKEN`; issues for the capture box |
 | `public/` | The web app (vanilla ES modules, no build step); design tokens in `app.css`, see [docs/design.md](docs/design.md) |
 | `public/lib/` | Shared by browser, server and scripts: dates + EN/RU parsing + recurrence, quick-add parser, data model |
-| `scripts/` | `init-space.js`, `import-todoist.js`, `migrate-v3.js` (v1 JSON or v2 Markdown → v3 YAML), `validate.js` (schemas, folders, sections, file names, links; `--fix`) |
+| `scripts/` | `init-space.ts`, `import-todoist.ts`, `migrate-v3.ts` (v1 JSON or v2 Markdown → v3 YAML), `validate.ts` (schemas, folders, sections, file names, links; `--fix`) |
 | `schemas/` | JSON Schemas for the frontmatter of tasks and project READMEs, and for `space.yaml` |
 | `examples/space-template/` | What a new Space repo starts with: `AGENTS.md`, issue templates |
 | `skills/dodo-space/` | Claude Code skill for editing a Space repo directly (format, renames, links, validation) |
-| `test/` | `npm test` (parsers, file format, engine, import, git sync between two clones) |
+| `test/` | `npm test`: type check (`tsc`), then the tests (parsers, file format, engine, import, git sync between two clones) |
 
 ## Configuration
 
@@ -79,15 +81,15 @@ claude mcp add --transport http --scope user dodo https://<your-dodo-host>/mcp
 
 For Claude Desktop, Cowork and claude.ai, add `https://<your-dodo-host>/mcp` as a custom connector. Behind Cloudflare Access, `/mcp`, `/oauth/token`, `/oauth/register` and `/.well-known/oauth-*` need a bypass (see `deploy/README.md`); `/oauth/authorize` stays behind Access.
 
-**Local (stdio, `mcp/dodo-mcp.js`)**, the same tools over the API with a token:
+**Local (stdio, `mcp/dodo-mcp.ts`)**, the same tools over the API with a token:
 
 ```sh
 npm run create-token -- --email you@example.com --name claude   # token -> ~/.config/dodo/token (600), hash -> config
 # restart the dodo server, then add the MCP server to Claude Code:
-claude mcp add --scope user dodo -- node "$PWD/mcp/dodo-mcp.js"
+claude mcp add --scope user dodo -- node "$PWD/mcp/dodo-mcp.ts"
 ```
 
-For Claude Desktop / Cowork, add the same command (`node /path/to/dodo/mcp/dodo-mcp.js`) under `mcpServers` in its config. `DODO_URL` (default `http://127.0.0.1:8787`) and `DODO_TOKEN_FILE` (default `~/.config/dodo/token`) can be set in the server's `env`. The token acts as that member: an agent can do what they can.
+For Claude Desktop / Cowork, add the same command (`node /path/to/dodo/mcp/dodo-mcp.ts`) under `mcpServers` in its config. `DODO_URL` (default `http://127.0.0.1:8787`) and `DODO_TOKEN_FILE` (default `~/.config/dodo/token`) can be set in the server's `env`. The token acts as that member: an agent can do what they can.
 
 **Directly in the repo**, for bulk work (reorganising projects, imports, richer formats): agents follow the `dodo-space` skill and validate before committing:
 
