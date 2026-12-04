@@ -18,6 +18,7 @@ export function stateRoutes({ route }: Router, app: App): void {
 
   route('GET', '/api/spaces', async ({ user }) => Promise.all(user.visible.map(async ({ s, role }) => ({
     id: s.id, name: s.data.space.name, color: s.data.space.color, timezone: s.data.space.timezone, role, repo: s.repo,
+    plan: s.data.space.plan, slots: s.data.space.slots, slotsWeekend: s.data.space.slots_weekend,
     members: s.data.space.members.map(m => ({ email: m.email, name: m.name, role: m.role })), problems: s.problems,
     conventions: await conventionsOf(s),
   }))));

@@ -24,9 +24,18 @@ export interface Tool<A = ToolInput> {
   name: string;
   description: string;
   inputSchema: ObjectSchema;
-  annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean };
+  /** MCP tool hints. Unset, a client must assume a tool may destroy data and reach outside
+   * (destructiveHint and openWorldHint default to true), so every tool sets them: see ANNOTATE. */
+  annotations?: ToolAnnotations;
   // a method (bivariant parameter): the table holds tools with different argument types
   run(a: A): Promise<unknown>;
+}
+export interface ToolAnnotations {
+  title?: string;
+  readOnlyHint?: boolean;
+  destructiveHint?: boolean;
+  idempotentHint?: boolean;
+  openWorldHint?: boolean;
 }
 export interface Prompt {
   name: string;

@@ -83,7 +83,7 @@ Agents need nothing else: no repo access, `gh` or skill files.
 claude mcp add --transport http --scope user dodo https://<your-dodo-host>/mcp
 ```
 
-For Claude Desktop, Cowork and claude.ai, add `https://<your-dodo-host>/mcp` as a custom connector. Behind Cloudflare Access, `/mcp`, `/oauth/token`, `/oauth/register` and `/.well-known/oauth-*` need a bypass (see `deploy/README.md`); `/oauth/authorize` stays behind Access.
+For Claude Desktop, Cowork and claude.ai, add `https://<your-dodo-host>/mcp` as a custom connector. Other hosted assistants (Meta Muse, for one) connect the same way: the URL as a custom remote connector with OAuth; start a new chat afterwards so they see the tools. Behind Cloudflare Access, `/mcp`, `/oauth/token`, `/oauth/register` and `/.well-known/oauth-*` need a bypass (see `deploy/README.md`); `/oauth/authorize` stays behind Access.
 
 **Local (stdio, `mcp/dodo-mcp.ts`)**, the same tools over the API with a token:
 

@@ -12,7 +12,6 @@ export function requestTools({ api, issueUrl }: McpContext): Tool[] {
       name: 'dodo_requests',
       description: 'Open requests to the secretary: GitHub issues in the Space repos (capture box, GitHub). next says whose turn it is: "secretary" = process it now (new, in progress, or a person answered your question), "you" = waiting for a person. Read dodo_guide topic "secretary" before processing.',
       inputSchema: { type: 'object', properties: { space: S('string', 'Only this Space.') } },
-      annotations: { readOnlyHint: true },
       async run(a: { space?: string }) {
         const list = await api('GET /api/issues', a.space ? `/api/issues?space=${q(a.space)}` : '/api/issues');
         return list.map(i => prune({ space: i.space, number: i.number, title: i.title, state: i.state, next: i.next, answered: i.answered, comments: i.comments, created: dateOut(i.createdAt?.slice(0, 16)), url: i.url }));
@@ -22,7 +21,6 @@ export function requestTools({ api, issueUrl }: McpContext): Tool[] {
       name: 'dodo_get_request',
       description: 'One request: the whole thread (every message with its author, their role and whether they are trusted), attachments, the tasks made from it, the commits that reference it, and the Space\'s conventions.',
       inputSchema: { type: 'object', properties: ISSUE, required: ['space', 'number'] },
-      annotations: { readOnlyHint: true },
       async run(a: IssueArgs) {
         const r = await api('GET /api/issues/:space/:number', issueUrl(a.space, a.number));
         return prune({

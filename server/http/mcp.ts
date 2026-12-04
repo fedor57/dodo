@@ -67,8 +67,11 @@ export async function serveMcpAndOAuth(app: App, router: Router, req: IncomingMe
 
   if (p === '/mcp') {
     if (req.method !== 'POST') return json(405, { error: 'This MCP endpoint answers POST with JSON (no event stream)' }, { allow: 'POST' });
-    if (!sameOrigin(req)) return json(403, { error: 'Cross-site request' });
+    // Hosted MCP clients (Meta Muse and others run in a provider's cloud, some from web pages) may send
+    // an Origin header. A valid bearer token is the proof here: /mcp never uses cookies, and a page that
+    // is not the client has no token. Without one, a cross-site request is refused as before.
     const who = tokenOwner(app, req);
+    if (!who && !sameOrigin(req)) return json(403, { error: 'Cross-site request' });
     const user = userFor(app, who);
     if (!user) {
       return json(who ? 403 : 401, { error: who ? `${who.email} has no access to any space` : 'Sign in with OAuth' },

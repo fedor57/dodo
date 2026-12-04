@@ -33,7 +33,6 @@ export function planTools({ api, spaceFor, withRequest }: McpContext): Tool[] {
       name: 'dodo_plan_get',
       description: 'A plan file: a week\'s day lines (mon..sun) and goals, or a month\'s or year\'s goals (todo, doing, done). Lines use the plan line syntax: "<what> [@slot|@HH:MM] [+person] [effort] [!] [done HH:MM | skipped reason] [-- note]", where <what> is an item path without "projects/" or free text. Read dodo_guide topic "tasks" first.',
       inputSchema: { type: 'object', properties: { space: S('string', 'Space id.'), period: S('string', '"2026-W49", "2026-12" or "2026"; default this week.') }, required: ['space'] },
-      annotations: { readOnlyHint: true },
       async run(a: { space: string; period?: string }) {
         const s = await spaceFor(a.space);
         return planOut(await api('GET /api/plan/:space/:period', `/api/plan/${q(s.id)}/${enc(period(a.period))}`));

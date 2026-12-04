@@ -96,6 +96,10 @@ test('oauth: register, consent, PKCE, MCP over HTTP, refresh rotation', async ()
     const again = await post('/oauth/token', form({ grant_type: 'refresh_token', refresh_token: tok.refresh_token, client_id: client.client_id }), FORM);
     assert.equal((await again.json()).error, 'invalid_grant');
     assert.equal((await post('/mcp', { jsonrpc: '2.0', id: 1, method: 'ping' }, { authorization: 'Bearer nope' })).status, 401);
+    // a hosted client may send its own Origin: the token is what counts
+    const ping = { jsonrpc: '2.0', id: 1, method: 'ping' };
+    assert.equal((await post('/mcp', ping, { authorization: `Bearer ${tok2.access_token}`, origin: 'https://client.example' })).status, 200);
+    assert.equal((await post('/mcp', ping, { authorization: 'Bearer nope', origin: 'https://client.example' })).status, 403);
   } finally { stop(); }
 });
 

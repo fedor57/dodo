@@ -179,6 +179,11 @@ export interface SpaceInfo {
   timezone: string;
   role: Role;
   repo: string | null;
+  /** day planning: off, or week plan files with day lines */
+  plan: PlanMode;
+  /** slot name -> "HH:MM-HH:MM" (weekdays; slotsWeekend for Saturday and Sunday) */
+  slots: Record<string, string>;
+  slotsWeekend: Record<string, string>;
   members: Member[];
   problems: Problem[];
   conventions: string | null;

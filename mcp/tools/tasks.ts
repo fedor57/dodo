@@ -23,7 +23,6 @@ export function taskTools({ api, taskUrl, withRequest, spaces, spaceFor, resolve
           limit: S('number', 'Default 100.'),
         },
       },
-      annotations: { readOnlyHint: true },
       async run(a: { space?: string; project?: string; search?: string; who?: string; due_by?: string; limit?: number }) {
         const space = a.space ? (await spaceFor(a.space)).id : null;
         let list = await api('GET /api/tasks', space ? `/api/tasks?space=${q(space)}` : '/api/tasks');
@@ -53,7 +52,6 @@ export function taskTools({ api, taskUrl, withRequest, spaces, spaceFor, resolve
       name: 'dodo_get_task',
       description: 'One task with its full notes, comments and dates, plus its open sub-tasks.',
       inputSchema: { type: 'object', properties: REF, required: ['space', 'id'] },
-      annotations: { readOnlyHint: true },
       async run(a: RefArgs) {
         const t = await api('GET /api/tasks/:space/:id', taskUrl(a.space, a.id));
         const subs = (await api('GET /api/tasks', `/api/tasks?space=${q(a.space)}`)).filter(x => x.parentId === t.id);
@@ -72,7 +70,7 @@ export function taskTools({ api, taskUrl, withRequest, spaces, spaceFor, resolve
     },
     {
       name: 'dodo_quick_add',
-      description: 'Create a task from one line in the app\'s quick-add syntax: dates in words ("tomorrow 10am", "every 25th"), #Project, /Section, p1-p3, "{deadline date}". Good for natural input; use dodo_create_task for exact fields.',
+      description: 'Create a task from one line in the app\'s quick-add syntax: dates in words, English or Russian ("tomorrow 10am", "every 25th"), #Project, /Section, p1-p3, "{deadline date}". Good for natural input; use dodo_create_task for exact fields (who, name, rhythm).',
       inputSchema: { type: 'object', properties: { text: S('string', 'e.g. "Pay rent every 25th #Money p2"'), space: S('string', 'Space when no #Project names one.'), ...REQUEST }, required: ['text'] },
       async run(a: { text: string; space?: string } & RequestArg) {
         return taskOut(await api('POST /api/quick-add', '/api/quick-add', withRequest(a, { text: a.text, ...(a.space ? { space: (await spaceFor(a.space)).id } : {}) })), { full: true });
@@ -102,7 +100,7 @@ export function taskTools({ api, taskUrl, withRequest, spaces, spaceFor, resolve
     },
     {
       name: 'dodo_comment',
-      description: 'Add a comment to a task, signed with the token owner\'s name. (To answer a request, use dodo_request_reply.)',
+      description: 'Add a comment to a task, signed with the name of the person you act for. (To answer a request, use dodo_request_reply.)',
       inputSchema: { type: 'object', properties: { ...REF, text: S('string', 'Markdown.'), ...REQUEST }, required: ['space', 'id', 'text'] },
       async run(a: RefArgs & { text: string }) { const t = await api('POST /api/tasks/:space/:id/comments', `${taskUrl(a.space, a.id)}/comments`, withRequest(a, { text: a.text })) as Task; /* a comment never moves the task */ return { space: t.space, id: t.id, comments: t.comments.length }; },
     },
@@ -120,7 +118,6 @@ export function taskTools({ api, taskUrl, withRequest, spaces, spaceFor, resolve
       name: 'dodo_delete_task',
       description: 'Delete a task and its sub-tasks (the files are removed in a commit, so git history still has them). Prefer completing tasks that were done.',
       inputSchema: { type: 'object', properties: { ...REF, ...REQUEST }, required: ['space', 'id'] },
-      annotations: { destructiveHint: true },
       async run(a: RefArgs) { return api('DELETE /api/tasks/:space/:id', taskUrl(a.space, a.id), withRequest(a, {})); },
     },
     {
