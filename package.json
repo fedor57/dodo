@@ -17,6 +17,7 @@
     "import-todoist": "node scripts/import-todoist.ts",
     "validate": "node scripts/validate.ts",
     "create-token": "node scripts/create-token.ts",
+    "board-token": "node scripts/board-token.ts",
     "mcp": "node mcp/dodo-mcp.ts",
     "prepare": "git config core.hooksPath .githooks"
   },

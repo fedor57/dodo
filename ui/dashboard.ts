@@ -9,7 +9,7 @@ import { el, menu, openLayer, toast } from './pickers.ts';
 import { completeTask, reopenTask } from './actions.ts';
 import { openDetail } from './detail.ts';
 import { taskRow, group } from './views.ts';
-import { assembleDay, concernsMember, forAll, detailOf, dueNow, type DaySpace, type DayEntry } from '../shared/day.ts';
+import { assembleDay, boardWho, concernsMember, forAll, detailOf, dueNow, type DaySpace, type DayEntry } from '../shared/day.ts';
 import { addDays, fromYmd, ymd, WD_SHORT, WD_LONG, MON_SHORT } from '../shared/dates.ts';
 import { effectivePriority } from '../shared/model.ts';
 import type { AnnouncementOut, Task } from '../shared/types.ts';
@@ -133,8 +133,9 @@ export function viewFamily(space: string): string {
   if (!sp) return `<div class="empty"><div class="big">Space not found</div></div>`;
   const t0 = todayStr();
   const sps = daySpaces([space, ...S.spaces.filter(s => s.board === space).map(s => s.id)]); // and Spaces shown on this Board
-  const today = assembleDay(sps, t0, t0, { carry: true });
-  const later = Array.from({ length: 6 }, (_, i) => shift(t0, i + 1)).flatMap(d => assembleDay(sps, d, t0))
+  const placed = (e: DayEntry): DayEntry => ({ ...e, who: boardWho(e, sps, space) });
+  const today = assembleDay(sps, t0, t0, { carry: true }).map(placed);
+  const later = Array.from({ length: 6 }, (_, i) => shift(t0, i + 1)).flatMap(d => assembleDay(sps, d, t0).map(placed))
     .filter(e => e.band === 'schedule' || e.date <= sundayOf(t0));
   const cols: { email: string | null; name: string }[] = [{ email: null, name: 'All' }, ...sp.members.map(m => ({ email: m.email, name: m.name }))];
   const inCol = (c: { email: string | null }) => (e: DayEntry) => (c.email ? Array.isArray(e.who) && e.who.includes(c.email) : forAll(e));
@@ -210,7 +211,7 @@ export function viewWeek(params: { space?: string; person?: string }): string {
   const back = params.space ? `#/space/${enc(params.space)}` : '#/board';
   const who = all ? 'always' : false;
   const cols = days.map(d => {
-    const day = assembleDay(sps, d, t0).filter(e => all || concernsMember(e, email));
+    const day = assembleDay(sps, d, t0).map(e => (params.space ? { ...e, who: boardWho(e, sps, params.space) } : e)).filter(e => all || concernsMember(e, email));
     return `<div class="wk-day${d === t0 ? ' today' : ''}"><div class="wk-head">${esc(dayName(d))} <span class="faint">${fromYmd(d).getDate()}</span></div>
       ${day.filter(e => e.band === 'schedule').map(e => box(e, { who })).join('')}
       <div class="dash-list">${day.filter(e => e.band === 'todo').map(e => listLine(e, { day: false, who })).join('')}</div></div>`;

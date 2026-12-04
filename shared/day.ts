@@ -346,3 +346,12 @@ export function detailOf(e: DayEntry, fmtDay: (date: string) => string): string 
   if (e.effort && !e.aim) parts.push(fmtEffort(e.effort));
   return parts.join(' · ');
 }
+
+/** Who an entry is for on a family board: an entry of a Space shown on the board (not the board's
+ * own Space) that names nobody is for that Space's owners (a child's own list goes to their column,
+ * not to All). */
+export function boardWho(e: Pick<DayEntry, 'who' | 'space'>, spaces: DaySpace[], home: string): People | null {
+  if (e.space === home || e.who !== null) return e.who;
+  const owners = spaces.find(s => s.id === e.space)?.members.filter(m => m.role === 'owner').map(m => m.email) ?? [];
+  return owners.length ? owners : null;
+}

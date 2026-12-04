@@ -1,0 +1,44 @@
+// The wall board's rules that do not need a running server: quiet hours, the weather answer, and
+// which column an entry of a Space shown on the board goes to.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { isNight } from '../server/board.ts';
+import { readWeather } from '../server/weather.ts';
+import { boardWho, type DaySpace } from '../shared/day.ts';
+import type { BoardConfig } from '../server/types.ts';
+
+const board = (night?: string): BoardConfig => ({ name: 'test', space: 'family', sha256: '0'.repeat(64), ...(night ? { night } : {}) });
+
+test('quiet hours across midnight, and within a day', () => {
+  assert.equal(isNight(board(), '2026-12-04 22:00'), true);
+  assert.equal(isNight(board(), '2026-12-04 06:29'), true);
+  assert.equal(isNight(board(), '2026-12-04 06:30'), false);
+  assert.equal(isNight(board(), '2026-12-04 21:59'), false);
+  assert.equal(isNight(board('13:00-14:00'), '2026-12-04 13:30'), true);
+  assert.equal(isNight(board('13:00-14:00'), '2026-12-04 14:00'), false);
+  assert.equal(isNight(board('nonsense'), '2026-12-04 23:00'), false);
+});
+
+test('weather: now, the day range, the first hour of rain', () => {
+  const a = {
+    current: { temperature_2m: 6.6 },
+    daily: { temperature_2m_max: [9.4], temperature_2m_min: [3.2] },
+    hourly: { time: ['2026-12-04T09:00', '2026-12-04T10:00', '2026-12-04T11:00', '2026-12-04T14:00'], precipitation: [1, 0, 0, 0.5], precipitation_probability: [90, 10, 20, 70] },
+  };
+  assert.deepEqual(readWeather(a, '2026-12-04T10:15'), { temp: 7, max: 9, min: 3, rainFrom: '14:00', updated: '10:15' });
+  assert.equal(readWeather(a, '2026-12-04T09:40')!.rainFrom, 'now');
+  assert.equal(readWeather(a, '2026-12-04T15:00')!.rainFrom, null);
+  assert.equal(readWeather({}, '2026-12-04T10:00'), null);
+});
+
+test("an undecided entry of a Space on the board goes to that Space's owners", () => {
+  const sp = (id: string, members: DaySpace['members']): DaySpace => ({ id, timezone: 'Europe/London', members, slots: {}, slotsWeekend: {}, tasks: [], plans: [], events: [] });
+  const spaces = [
+    sp('family', [{ email: 'a@x.y', name: 'A', role: 'owner' }, { email: 'k@x.y', name: 'K', role: 'editor' }]),
+    sp('kid', [{ email: 'k@x.y', name: 'K', role: 'owner' }, { email: 'a@x.y', name: 'A', role: 'editor' }]),
+  ];
+  assert.deepEqual(boardWho({ space: 'kid', who: null }, spaces, 'family'), ['k@x.y']);
+  assert.equal(boardWho({ space: 'kid', who: 'all' }, spaces, 'family'), 'all');
+  assert.deepEqual(boardWho({ space: 'kid', who: ['a@x.y'] }, spaces, 'family'), ['a@x.y']);
+  assert.equal(boardWho({ space: 'family', who: null }, spaces, 'family'), null);
+});

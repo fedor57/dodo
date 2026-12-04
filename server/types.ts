@@ -7,6 +7,7 @@ import type { Weekday } from '../shared/rhythm.ts';
 import type { Space } from './store.ts';
 import type { OAuth } from './oauth.ts';
 import type { Google } from './google.ts';
+import type { Weather } from './weather.ts';
 
 /** A value parsed from YAML. */
 export type Yaml = string | number | boolean | null | Yaml[] | { [key: string]: Yaml };
@@ -231,7 +232,26 @@ export interface Config {
   calendars?: CalendarConfig[];
   /** the Google OAuth client (a downloaded client JSON file), for connecting Google accounts */
   google?: { clientFile: string };
+  /** wall boards (docs/board.md): each opened with its own device token */
+  boards?: BoardConfig[];
 }
+
+/** A wall board: a family Space (and the Spaces shown on its Board), for a device with a token. */
+export interface BoardConfig {
+  /** names the device in commits ("Via: Board kitchen") and in the token file */
+  name: string;
+  /** the family Space; Spaces with `board: <space>` are shown with it */
+  space: string;
+  /** SHA-256 of the device token (scripts/board-token.ts makes one) */
+  sha256: string;
+  /** the kind pattern of a Space's boxes; default: the family Space "home", others "personal" */
+  kinds?: Record<string, BoardKind>;
+  /** where the weather is for (Open-Meteo); none: no weather */
+  weather?: { latitude: number; longitude: number };
+  /** the quiet hours, "22:00-06:30" (the default) */
+  night?: string;
+}
+export type BoardKind = 'home' | 'school' | 'personal';
 
 /** Who sent a request: the person, and the agent acting for them (null for a person in the browser). */
 export interface Who { email: string; client: string | null }
@@ -253,4 +273,6 @@ export interface App {
   google: Google;
   /** API tokens for local tools by their sha256: config.apiTokens */
   apiTokens: Map<string, Who>;
+  /** weather for the wall boards */
+  weather: Weather;
 }

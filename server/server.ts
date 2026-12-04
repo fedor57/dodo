@@ -12,6 +12,8 @@ import { OAuth } from './oauth.ts';
 import { Google } from './google.ts';
 import { syncCalendars } from './calendar.ts';
 import { serveGoogle } from './http/google.ts';
+import { serveBoard } from './http/board.ts';
+import { Weather } from './weather.ts';
 import { authenticate, tokenTable, userFor } from './identity.ts';
 import { errorReply, fail } from './errors.ts';
 import * as engine from './engine.ts';
@@ -33,7 +35,7 @@ import type { App } from './types.ts';
 // Start in this order: config, Spaces, routes, UI build, listen.
 const { config, configPath } = await loadConfig();
 const spaces = await openSpaces(config, { gitAuthor: config.gitAuthor, tokenFor: githubConfigured() ? tokenFor : null });
-const app: App = { config, configPath, spaces, oauth: new OAuth(path.join(path.dirname(configPath), 'oauth.json')), apiTokens: tokenTable(config),
+const app: App = { config, configPath, spaces, weather: new Weather(), oauth: new OAuth(path.join(path.dirname(configPath), 'oauth.json')), apiTokens: tokenTable(config),
   google: new Google(path.join(path.dirname(configPath), 'google-tokens.json'), config.google?.clientFile ? path.resolve(path.dirname(configPath), config.google.clientFile.replace(/^~(?=\/)/, process.env.HOME || '~')) : null) };
 
 const router = createRouter();
@@ -51,6 +53,7 @@ const server = http.createServer(async (req, res) => {
       if ((await serveMcpAndOAuth(app, router, req, res, url)) !== false) return;
     }
     if (url.pathname === '/google' || url.pathname.startsWith('/google/')) return await serveGoogle(app, req, res, url);
+    if (url.pathname === '/board' || url.pathname.startsWith('/board/')) return await serveBoard(app, req, res, url);
     if (!url.pathname.startsWith('/api/')) return await serveStatic(app, req, res, url.pathname);
     const who = await authenticate(app, req);
     const user = userFor(app, who);
