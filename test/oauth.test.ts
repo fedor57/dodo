@@ -99,7 +99,9 @@ test('oauth: register, consent, PKCE, MCP over HTTP, refresh rotation', async ()
     // a hosted client may send its own Origin: the token is what counts
     const ping = { jsonrpc: '2.0', id: 1, method: 'ping' };
     assert.equal((await post('/mcp', ping, { authorization: `Bearer ${tok2.access_token}`, origin: 'https://client.example' })).status, 200);
-    assert.equal((await post('/mcp', ping, { authorization: 'Bearer nope', origin: 'https://client.example' })).status, 403);
+    const noToken = await post('/mcp', ping, { origin: 'https://client.example' });
+    assert.equal(noToken.status, 401);
+    assert.match(noToken.headers.get('www-authenticate') ?? '', /resource_metadata=/);
   } finally { stop(); }
 });
 
