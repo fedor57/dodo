@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/dodo/schemas/space.schema.json",
-  "title": "dodo space.yaml (storage v3)",
+  "title": "dodo space.yaml (storage v4)",
   "type": "object",
   "required": [
     "name",
@@ -19,6 +19,21 @@
     "timezone": {
       "type": "string",
       "minLength": 1
+    },
+    "board": { "type": "string", "minLength": 1, "description": "Id of another Space whose family Board also shows this Space's entries (e.g. a child's study Space on the family Board)" },
+    "plan": {
+      "enum": ["off", "week"],
+      "description": "Day planning: off (default), or week files with day lines (plan/YYYY-Www.yaml)"
+    },
+    "slots": {
+      "type": "object",
+      "description": "Slot name -> 'HH:MM-HH:MM', in display order (weekdays)",
+      "additionalProperties": { "type": "string", "pattern": "^\\d{1,2}:\\d{2}-\\d{1,2}:\\d{2}$" }
+    },
+    "slots_weekend": {
+      "type": "object",
+      "description": "Slots on Saturday and Sunday",
+      "additionalProperties": { "type": "string", "pattern": "^\\d{1,2}:\\d{2}-\\d{1,2}:\\d{2}$" }
     },
     "members": {
       "type": "array",

@@ -122,3 +122,23 @@ test('load: unreadable files are skipped and reported, the rest loads', async ()
   assert.ok(S.problems.some(x => x.file === 'space.yaml'));
   fs.rmSync(tmp, { recursive: true, force: true });
 });
+
+test('engine: a repeating task moves its deadline with it, and ends at until', async () => {
+  const { tmp, a } = setup();
+  const S = await new Space({ id: 'a', path: a }).load();
+  // Mondays in 2030 (dates far ahead: the next date is the first one after the real today)
+  const p = await S.change('add', me, (tx, d) => engine.createTask(tx, d, { title: 'Homework', due: '2030-01-07', repeat: 'every mon', deadline: '2030-01-10', until: '2030-01-20' }));
+  const r = await S.change('done', me, (tx, d) => engine.completeTask(tx, d, p));
+  let t = engine.taskAt(S.data, p)!;
+  assert.deepEqual([t.due, t.deadline, t.done], ['2030-01-14', '2030-01-17', null]);
+  await S.change('undo', me, (tx, d) => engine.reopenTask(tx, d, p, r.previousDate));
+  t = engine.taskAt(S.data, p)!;
+  assert.deepEqual([t.due, t.deadline], ['2030-01-07', '2030-01-10']);
+  await S.change('done', me, (tx, d) => engine.completeTask(tx, d, p));
+  await S.change('done', me, (tx, d) => engine.completeTask(tx, d, p)); // the next Monday is past until: it ends
+  t = engine.taskAt(S.data, p)!;
+  assert.equal(t.due, '2030-01-14');
+  assert.ok(t.done);
+  assert.match(fs.readFileSync(path.join(a, p + '.yaml'), 'utf8'), /^until: 2030-01-20$/m);
+  fs.rmSync(tmp, { recursive: true, force: true });
+});

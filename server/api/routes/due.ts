@@ -1,7 +1,7 @@
 // Across Spaces: what is due (the overview), and quick add (a line of text -> a task).
 import { fail } from '../../errors.ts';
 import { access } from '../../identity.ts';
-import { apiTask, memberEmail } from '../shape.ts';
+import { apiTask, concerns } from '../shape.ts';
 import { createTask } from './tasks.ts';
 import { fromYmd, ymd, addDays } from '../../../shared/dates.ts';
 import { secId } from '../../../shared/ids.ts';
@@ -23,7 +23,7 @@ export function dueRoutes({ route }: Router, _app: App): void {
     const from = query.from || ymd(new Date());
     const to = query.to || ymd(addDays(fromYmd(from), 7));
     return user.visible.flatMap(({ s }) => s.data.tasks
-      .filter(t => !t.done && (!query.assignee || (t.assignee || []).some(w => memberEmail(s, w)?.toLowerCase() === query.assignee.toLowerCase())))
+      .filter(t => !t.done && (!query.who || concerns(s, t.who, query.who)))
       .filter(t => (t.due && t.due.slice(0, 10) <= to) || (t.deadline && t.deadline <= to))
       .map(t => apiTask(s, t)))
       .sort((a, b) => (a.due?.date || a.deadline || '').localeCompare(b.due?.date || b.deadline || ''));

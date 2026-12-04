@@ -10,6 +10,7 @@ import { overviewTools, syncTool } from './tools/overview.ts';
 import { projectTools } from './tools/projects.ts';
 import { requestTools } from './tools/requests.ts';
 import { taskTools } from './tools/tasks.ts';
+import { planTools } from './tools/plans.ts';
 import type { Api } from './context.ts';
 import type { RpcResponse } from './rpc.ts';
 import type { Tool } from './schema.ts';
@@ -22,6 +23,6 @@ export { INSTRUCTIONS, VERSION } from './rpc.ts';
 export function createMcp({ api }: { api: Api }): (msg: unknown) => Promise<RpcResponse | null> {
   const c = createContext(api);
   // tools/list keeps this order
-  const TOOLS: Tool[] = [...overviewTools(c), ...taskTools(c), ...projectTools(c), ...requestTools(c), syncTool(c)];
+  const TOOLS: Tool[] = [...overviewTools(c), ...taskTools(c), ...planTools(c), ...projectTools(c), ...requestTools(c), syncTool(c)];
   return rpcHandler(TOOLS, PROMPTS);
 }

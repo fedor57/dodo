@@ -3,7 +3,10 @@ import assert from 'node:assert/strict';
 import { findDue, parseDue, nextDueDate } from '../shared/dates.ts';
 import { parseQuickAdd } from '../shared/quickadd.ts';
 import { byOrder, byUrgency, effectivePriority } from '../shared/model.ts';
-import { slugify, parseYaml, dumpYaml, parseTask, serializeTask, rewriteLinks, stampToIso, normStamp } from '../server/format.ts';
+import { slugify, rewriteLinks, stampToIso, normStamp } from '../server/format.ts';
+import { parseYaml, dumpYaml } from '../server/yaml.ts';
+import { parseTask, serializeTask } from '../server/kinds/task.ts';
+import { parseAt, atOn, parseAim, parseCadence, parseDays, parseEffort, rhythmOf, pressureOf, isRoutine, weekOf, weekDates, periodKind } from '../shared/rhythm.ts';
 import { parseCsv, importTodoist, todoistToFiles } from '../scripts/import-todoist.ts';
 import { check } from '../scripts/validate.ts';
 import type { Rankable } from '../shared/model.ts';
@@ -98,17 +101,74 @@ test('task file: content only, round trip', () => {
   assert.throws(() => parseTask('title: x\ndue: someday\n', 'inbox/x'), /due/);
 });
 
-test('task file: assignee is one name or a list', () => {
-  assert.deepEqual(parseTask('title: x\n', 'inbox/x').assignee, []);
-  assert.deepEqual(parseTask('title: x\nassignee: Sam\n', 'inbox/x').assignee, ['Sam']);
-  const t = parseTask('title: x\nassignee: [Sam, Robin, Sam]\n', 'inbox/x');
-  assert.deepEqual(t.assignee, ['Sam', 'Robin']);
-  assert.equal(serializeTask(t), 'title: x\nassignee: [Sam, Robin]\n');
-  t.assignee = ['Sam'];
-  assert.equal(serializeTask(t), 'title: x\nassignee: Sam\n');
-  t.assignee = [];
+test('task file: who is not decided, All, one name or a list', () => {
+  assert.equal(parseTask('title: x\n', 'inbox/x').who, null);
+  assert.equal(parseTask('title: x\nwho: all\n', 'inbox/x').who, 'all');
+  assert.deepEqual(parseTask('title: x\nwho: Sam\n', 'inbox/x').who, ['Sam']);
+  const t = parseTask('title: x\nwho: [Sam, Robin, Sam]\n', 'inbox/x');
+  assert.deepEqual(t.who, ['Sam', 'Robin']);
+  assert.equal(serializeTask(t), 'title: x\nwho: [Sam, Robin]\n');
+  t.who = ['Sam'];
+  assert.equal(serializeTask(t), 'title: x\nwho: Sam\n');
+  t.who = 'all';
+  assert.equal(serializeTask(t), 'title: x\nwho: All\n');
+  t.who = null;
   assert.equal(serializeTask(t), 'title: x\n');
   assert.equal(serializeTask({ title: 'x' } as TaskFile), 'title: x\n'); // a new task without the field
+});
+
+test('task file: rhythm fields keep their text, also when it does not parse', () => {
+  const text = 'title: Vacuum the flat\nname: Vacuum\nwho: [Max, Ella]\ncadence: weekly\ndays: [sat, sun]\nslot: morning\neffort: 45m\nrotate: weekly\n';
+  const t = parseTask(text, 'projects/home/vacuum');
+  assert.equal(serializeTask(t), text);
+  const r = rhythmOf(t);
+  assert.equal(r.cadence, 7);
+  assert.deepEqual(r.days, ['sat', 'sun']);
+  assert.equal(r.effort, 45);
+  assert.equal(pressureOf(r), 'cadence');
+  assert.ok(isRoutine(r));
+  const odd = 'title: x\naim: lots\ndays: weekdays\n';
+  const u = parseTask(odd, 'inbox/x');
+  assert.equal(serializeTask(u), odd); // kept as written
+  assert.equal(rhythmOf(u).aim, null); // and ignored
+  assert.deepEqual(rhythmOf(u).days, ['mon', 'tue', 'wed', 'thu', 'fri']);
+  assert.equal(pressureOf(rhythmOf(u)), 'none');
+});
+
+test('rhythm: at, aim, cadence, effort, days', () => {
+  const lesson = parseAt('every tue 17:00')!;
+  assert.equal(atOn(lesson, '2026-12-01'), '17:00'); // a Tuesday
+  assert.equal(atOn(lesson, '2026-12-02'), null);
+  assert.equal(atOn(parseAt('2026-12-03 10:00')!, '2026-12-03'), '10:00');
+  assert.equal(atOn(parseAt('every thu')!, '2026-12-03'), '');
+  assert.equal(atOn(parseAt('every 31st 9:30')!, '2026-11-30'), '09:30'); // the last day of a short month
+  assert.equal(parseAt('every other tue 17:00'), null); // needs a start date
+  assert.equal(parseAt('every! 3 days'), null);
+  assert.equal(parseAt('every 2026'), null);
+  assert.deepEqual(parseAim('5x/week'), { count: 5 });
+  assert.deepEqual(parseAim('3h/week'), { minutes: 180 });
+  assert.deepEqual(parseAim('5 times a week'), { count: 5 });
+  assert.equal(parseAim('often'), null);
+  assert.equal(parseCadence('4 days'), 4);
+  assert.equal(parseCadence('2 weeks'), 14);
+  assert.equal(parseCadence('sometimes'), null);
+  assert.equal(parseEffort('1h30m'), 90);
+  assert.equal(parseEffort('1.5h'), 90);
+  assert.equal(parseEffort('45 min'), 45);
+  assert.equal(parseEffort('45'), null);
+  assert.deepEqual(parseDays(['Fri', 'mon']), ['mon', 'fri']);
+  assert.equal(parseDays(['someday']), null);
+});
+
+test('periods: ISO weeks, months, years', () => {
+  assert.equal(weekOf('2026-12-04'), '2026-W49');
+  assert.equal(weekOf('2027-01-01'), '2026-W53');
+  assert.equal(weekOf('2026-01-01'), '2026-W01');
+  assert.deepEqual(weekDates('2026-W49'), ['2026-11-30', '2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04', '2026-12-05', '2026-12-06']);
+  assert.equal(periodKind('2026-W49'), 'week');
+  assert.equal(periodKind('2026-12'), 'month');
+  assert.equal(periodKind('2026'), 'year');
+  assert.equal(periodKind('2026-13'), null);
 });
 
 test('links: rewrite the moved item and everything under it', () => {

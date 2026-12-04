@@ -22,6 +22,7 @@ test('mcp: initialize, list tools, tool error without a server', async () => {
   const by = (id: number) => replies.find(m => m.id === id)!;
   assert.equal(by(1).result.serverInfo.name, 'dodo');
   assert.ok(by(2).result.tools.some(t => t.name === 'dodo_overview' && t.inputSchema.type === 'object'));
+  for (const name of ['dodo_plan_get', 'dodo_plan_apply', 'dodo_announce']) assert.ok(by(2).result.tools.some(t => t.name === name), name);
   assert.equal(by(3).result.isError, true);
   assert.equal(by(4).error.code, -32601);
 });

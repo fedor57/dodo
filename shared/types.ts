@@ -1,4 +1,6 @@
 // The dodo JSON API: what the server sends and the UI and the MCP read. Shared by all three.
+import type { PlanLine, BadLine, Announcement } from './lines.ts';
+import type { Weekday, PeriodKind } from './rhythm.ts';
 // Ids are repo paths: a task is its file path without ".yaml" ("projects/home/fix-the-sink"), a
 // project its folder ("projects/home", "inbox"), a section "<project path>#<section name>".
 
@@ -30,10 +32,35 @@ export interface Comment {
   text: string;
 }
 
-export interface Task {
+/** Who a record concerns: everyone ('all') or members' emails; null = not decided yet (shown as everyone). */
+export type People = 'all' | string[];
+
+/** The rhythm of a task or routine, as written in its file (docs/items-and-plan.md §4); shared/rhythm.ts parses it. */
+export interface TaskRhythm {
+  /** fixed time: "2026-12-03 10:00", "every tue 17:00" */
+  at: string | null;
+  /** soft interval: "weekly", "4 days" */
+  cadence: string | null;
+  /** weekly target: "5x/week", "3h/week" */
+  aim: string | null;
+  /** preferred weekdays: ["mon", "wed"], ["weekdays"] */
+  days: string[];
+  /** preferred slot (the Space's slots) */
+  slot: string | null;
+  /** one go: "30m", "1h30m" */
+  effort: string | null;
+  /** with several people: take turns ("weekly") */
+  rotate: string | null;
+  /** "YYYY-MM-DD": a repeating item is planned up to this date; Review asks to extend it a week before */
+  until: Ymd | null;
+}
+
+export interface Task extends TaskRhythm {
   space: string;
   id: string;
   title: string;
+  /** what the family calls it ("Кифер"): shown on boxes and in small print in place of the title */
+  name: string | null;
   description: string;
   projectId: string;
   sectionId: string | null;
@@ -41,8 +68,7 @@ export interface Task {
   priority: Priority;
   due: Due | null;
   deadline: Ymd | null;
-  /** member emails */
-  assignee: string[];
+  who: People | null;
   source: Source | null;
   comments: Comment[];
   done: IsoTime | null;
@@ -92,6 +118,9 @@ export interface SyncState {
   lastPull: number;
 }
 
+/** Day planning: off, or week files with day lines. */
+export type PlanMode = 'off' | 'week';
+
 export interface SpaceState {
   id: string;
   role: Role;
@@ -100,10 +129,22 @@ export interface SpaceState {
   name: string;
   color: string;
   timezone: string;
+  plan: PlanMode;
+  /** the Space (id) whose Board also shows this Space's entries */
+  board: string | null;
+  /** slot name -> "HH:MM-HH:MM" (weekdays; slotsWeekend for Saturday and Sunday) */
+  slots: Record<string, string>;
+  slotsWeekend: Record<string, string>;
   members: Member[];
   projects: Project[];
   sections: Section[];
   tasks: Task[];
+  /** week plans around today: the previous, this and the next week (those that exist) */
+  plans: Plan[];
+  /** current announcements */
+  announcements: AnnouncementOut[];
+  /** calendar events (sources/calendar/) that have an occurrence around today */
+  events: CalEvent[];
   sync: SyncState;
   problems: Problem[];
 }
@@ -163,9 +204,18 @@ export interface TaskFields {
   priority?: number;
   due?: { date: string; string?: string; recurring?: boolean } | null;
   deadline?: string | null;
-  /** an email, a list of them, or null / [] for nobody */
-  assignee?: string | string[] | null;
+  /** 'all', an email, a list of them, or null / [] for not decided */
+  who?: 'all' | string | string[] | null;
   source?: string | { url?: string; type?: string } | null;
+  name?: string | null;
+  at?: string | null;
+  cadence?: string | null;
+  aim?: string | null;
+  days?: string[] | string | null;
+  slot?: string | null;
+  effort?: string | null;
+  rotate?: string | null;
+  until?: string | null;
 }
 
 /** The operations of POST /api/batch, in the order they are documented. */
@@ -196,6 +246,67 @@ export interface BatchResponse {
   dry_run?: true;
   ok: true;
   results: BatchResult[];
+}
+
+// ---------- plans and announcements ----------
+/** A list in a plan file: a day of a week, or a goal column. */
+export const GOAL_COLUMNS = ['todo', 'doing', 'done'] as const;
+export type GoalColumn = typeof GOAL_COLUMNS[number];
+export type PlanList = Weekday | GoalColumn;
+export type PlanEntry = PlanLine | BadLine;
+
+/** A plan file (plan/<period>.yaml): a week's day lines and goals, or a month's or year's goals. */
+export interface Plan {
+  space: string;
+  /** "2026-W49", "2026-12", "2026" */
+  period: string;
+  kind: PeriodKind;
+  /** false: no file yet (everything empty) */
+  exists: boolean;
+  status: string | null;
+  note: string | null;
+  days: Partial<Record<Weekday, PlanEntry[]>>;
+  todo: PlanEntry[];
+  doing: PlanEntry[];
+  done: PlanEntry[];
+  review: string | null;
+  comments: Comment[];
+}
+
+/** A change to a plan file. A line is found by `index` (0-based, in `list`) or by `what` (its path
+ * or text; the first match). Lines are given as text in the files' syntax (`line`).
+ * - add: `line` into `list` (at `index`, else at the end)
+ * - replace: the line found, by `line`
+ * - remove: the line found
+ * - move: the line found, to `to` (at the end)
+ * - done: mark it done (`at`: "HH:MM", default now); a line for a one-off task completes the task;
+ *   a goal moves to the done column. With `what` and no such line, the line is added (as done).
+ * - skip: not done / cancelled, with `reason`; added like done when missing
+ * - undo: back to not done (reopens a one-off task; a goal goes back to doing)
+ * - set: the file's `status`, `note` or `review` (null clears) */
+export const PLAN_OPS = ['add', 'replace', 'remove', 'move', 'done', 'skip', 'undo', 'set'] as const;
+export interface PlanOp {
+  op: typeof PLAN_OPS[number];
+  list?: PlanList;
+  index?: number;
+  what?: string;
+  line?: string;
+  to?: PlanList;
+  at?: string;
+  reason?: string;
+  status?: string | null;
+  note?: string | null;
+  review?: string | null;
+}
+
+/** An announcement with its place in announcements.yaml (to remove it) and when it ends. */
+export interface AnnouncementOut extends Announcement {
+  space: string;
+  index: number;
+  /** local "YYYY-MM-DD HH:MM", null = until removed */
+  expires: string | null;
+  /** names of the members it is for, emails; [] = everyone */
+  for: string[];
 }
 
 // ---------- requests (GitHub issues of a Space) ----------
@@ -300,7 +411,7 @@ export interface Endpoints {
   /** to another Space (space), into projectId (default its Inbox) */
   'POST /api/tasks/:space/:id/move': { body: RequestRef & { space: string; projectId?: string }; response: Task & { renamed: Renamed } };
   // across Spaces
-  /** ?from, ?to (YYYY-MM-DD), ?assignee */
+  /** ?from, ?to (YYYY-MM-DD), ?who (an email: tasks that concern them) */
   'GET /api/due': { response: Task[] };
   'POST /api/quick-add': { body: RequestRef & { text: string; space?: string; projectId?: string }; response: TaskResult };
   // projects
@@ -320,6 +431,15 @@ export interface Endpoints {
   'DELETE /api/sections/:space/:id': { body: RequestRef; response: { deleted: string[] } };
   // several changes as one commit
   'POST /api/batch': { body: RequestRef & { space: string; message?: string; ops: BatchOp[]; dry_run?: boolean }; response: BatchResponse };
+  // plans and announcements
+  'GET /api/plan/:space/:period': { response: Plan };
+  'POST /api/plan/:space/:period': { body: RequestRef & { ops: PlanOp[]; message?: string; dry_run?: boolean }; response: Plan & { dry_run?: true } };
+  /** expired ones are left out */
+  'GET /api/announcements/:space': { response: AnnouncementOut[] };
+  /** who: member names or emails; until: "YYYY-MM-DD[ HH:MM]" (default: the end of tomorrow) */
+  'POST /api/announcements/:space': { body: RequestRef & { text: string; who?: string | string[]; until?: string }; response: AnnouncementOut[] };
+  /** text: the announcement's text, to be sure the right one goes */
+  'DELETE /api/announcements/:space/:index': { body: RequestRef & { text?: string }; response: AnnouncementOut[] };
   // requests
   'POST /api/capture': { body: { space: string; text: string; title?: string }; response: Issue };
   /** ?space */
@@ -341,3 +461,25 @@ export type ResponseOf<K extends string> = K extends Endpoint ? Endpoints[K]['re
 // A pattern's URLs: every ":param" is one path segment; a query string may follow.
 type Fill<P extends string> = P extends `${infer A}:${string}/${infer B}` ? `${A}${string}/${Fill<B>}` : P extends `${infer A}:${string}` ? `${A}${string}` : P;
 export type UrlOf<K extends Endpoint> = K extends `${string} ${infer P}` ? Fill<P> | `${Fill<P>}?${string}` : never;
+
+/** A calendar event, synced from a calendar into sources/calendar/<calendar>/ (read-only in dodo:
+ * it can be planned, done or skipped through plan lines). Times are the Space's local time. */
+export interface CalEvent {
+  /** repo path without ".yaml": the id plan lines use */
+  path: string;
+  calendar: string;
+  title: string;
+  name: string | null;
+  /** emails, 'all', or null = not decided */
+  who: People | null;
+  /** "YYYY-MM-DD" (all day) or "YYYY-MM-DD HH:MM" */
+  start: string;
+  /** same form; all day: the last day; null: no end */
+  end: string | null;
+  /** RRULE text for a recurring event */
+  repeat: string | null;
+  /** dates without an occurrence (cancelled or moved) */
+  except: string[];
+  location: string | null;
+  url: string | null;
+}

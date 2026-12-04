@@ -1,230 +1,36 @@
-// dodo Space storage v3: plain YAML files with content only (docs/storage-format.md).
-// Shared by the server and the scripts. No dependencies: a small YAML subset that covers
-// what dodo writes and what people usually type by hand.
-import type { Priority } from '../shared/types.ts';
-import type { Yaml, YamlMap, TaskFile, TaskComment, ProjectFile, SpaceFile, SpaceMember } from './types.ts';
+// File formats shared by the kinds of records (docs/storage-format.md): slugs, dates, comments,
+// project.yaml, space.yaml and [[links]]. Each kind of record has its own module in kinds/; the
+// YAML subset is in yaml.ts. Shared by the server and the scripts.
+import { parseYaml, dumpYaml, isPlainObject } from './yaml.ts';
+import type { Yaml, YamlMap, TaskComment, ProjectFile, SpaceFile, SpaceMember } from './types.ts';
 
-// ---------- YAML subset ----------
-// Block maps and lists (nested by indentation), block scalars (`|`, `|-`, `>`), flow lists and
-// maps (`[a, b]`, `{a: 1}`), quoted and plain scalars, comments. Plain keys may contain spaces
-// and commas ("Alex, 2026-11-27 15:02: text" is a one-key map).
+export const basename = (p: string): string => p.slice(p.lastIndexOf('/') + 1);
+export const str = (v: Yaml | undefined): string | null => (v === null || v === undefined || v === '' ? null : String(v));
+// One name or a list of them -> [names]; a file writes one as a plain value, several as [A, B].
+export const names = (v: Yaml | undefined): string[] => [...new Set((Array.isArray(v) ? v : v == null ? [] : [v]).map(x => String(x ?? '').trim()).filter(Boolean))];
+export const oneOrList = (a: string[] | undefined): string | string[] | null => (!a?.length ? null : a.length === 1 ? a[0]! : a);
+export const bad = (msg: string): never => { throw new Error(msg); };
+export const trimEnd = (s: unknown): string => String(s ?? '').replace(/\s+$/, '');
+export const multiline = (s: string): string => (s.includes('\n') ? s + '\n' : s);
 
-const NUM_RE = /^-?\d+(\.\d+)?$/;
+// ---------- comments ----------
+// A list of "<author>, <date time>: <text>" (tasks, plan files).
+const COMMENT_HEAD = /^(.*?),?\s*(\d{4}-\d{2}-\d{2}(?: \d{1,2}:\d{2})?)$/;
 
-function scalar(s: string): string | number | boolean | null {
-  s = s.trim();
-  if (s === '' || s === '~' || s === 'null') return null;
-  if (s === 'true') return true;
-  if (s === 'false') return false;
-  if (NUM_RE.test(s)) return Number(s);
-  return s;
-}
-
-// Remove a trailing " # comment" outside quotes.
-function stripComment(line: string): string {
-  let q: string | null = null;
-  for (let i = 0; i < line.length; i++) {
-    const c = line[i];
-    if (q) { if (c === '\\' && q === '"') i++; else if (c === q) q = null; }
-    else if ((c === '"' || c === "'") && (i === 0 || /[\s[{,:]/.test(line[i - 1]))) q = c;
-    else if (c === '#' && (i === 0 || /\s/.test(line[i - 1]))) return line.slice(0, i).trimEnd();
-  }
-  return line.trimEnd();
-}
-
-function readQuoted(s: string, i: number): [string, number] {
-  const q = s[i];
-  let out = '';
-  for (i++; i < s.length; i++) {
-    const c = s[i];
-    if (q === "'" && c === "'") { if (s[i + 1] === "'") { out += "'"; i++; continue; } return [out, i + 1]; }
-    if (q === '"' && c === '"') return [JSON.parse('"' + out + '"'), i + 1];
-    if (q === '"' && c === '\\') { out += c + s[++i]; continue; }
-    out += c;
-  }
-  throw new Error('unterminated quote');
-}
-
-function readFlow(s: string, i: number): [Yaml, number] {
-  while (s[i] === ' ') i++;
-  const c = s[i];
-  if (c === '"' || c === "'") return readQuoted(s, i);
-  if (c === '[' || c === '{') {
-    const list = c === '[';
-    const out: Yaml[] | YamlMap = list ? [] : {};
-    i++;
-    for (;;) {
-      while (s[i] === ' ' || s[i] === ',') i++;
-      if (i >= s.length) throw new Error(`unterminated ${c}`);
-      if (s[i] === (list ? ']' : '}')) return [out, i + 1];
-      if (Array.isArray(out)) { const [v, j] = readFlow(s, i); out.push(v); i = j; continue; }
-      let key: string;
-      if (s[i] === '"' || s[i] === "'") [key, i] = readQuoted(s, i);
-      else { const j = s.indexOf(':', i); if (j < 0) throw new Error('expected "key: value"'); key = s.slice(i, j).trim(); i = j; }
-      while (s[i] === ' ') i++;
-      if (s[i] !== ':') throw new Error('expected ":"');
-      if (key === '__proto__' || key === 'constructor' || key === 'prototype') throw new Error(`key "${key}" is not allowed`);
-      const [v, j] = readFlow(s, i + 1);
-      out[key] = v;
-      i = j;
+export function parseComments(v: Yaml | undefined): TaskComment[] {
+  if (!Array.isArray(v)) return [];
+  return v.map(c => {
+    if (isPlainObject(c) && Object.keys(c).length === 1) {
+      const [head, text] = Object.entries(c)[0]!;
+      const m = COMMENT_HEAD.exec(head.trim());
+      return { author: m ? m[1]!.trim() : head.trim(), at: m ? normStamp(m[2]) ?? '' : '', text: trimEnd(text) };
     }
-  }
-  let j = i;
-  while (j < s.length && !',]}'.includes(s[j])) j++;
-  return [scalar(s.slice(i, j)), j];
+    return { author: '', at: '', text: trimEnd(c) };
+  });
 }
 
-function flowValue(s: string): Yaml {
-  s = s.trim();
-  if (!/^["'[{]/.test(s)) return scalar(s);
-  const [v, end] = readFlow(s, 0);
-  if (s.slice(end).trim()) throw new Error(`unexpected text after value: ${s.slice(end).trim()}`);
-  return v;
-}
-
-// "key: rest" -> [key, rest]; null when the text is not a map entry.
-function splitKey(s: string): [string, string] | null {
-  if (s[0] === '"' || s[0] === "'") {
-    const [k, j] = readQuoted(s, 0);
-    const m = /^\s*:(?:\s+(.*))?$/.exec(s.slice(j));
-    return m ? [k, m[1] ?? ''] : null;
-  }
-  if (/^[[{]/.test(s)) return null;
-  const m = /:(\s|$)/.exec(s);
-  if (!m) return null;
-  return [s.slice(0, m.index).trim(), s.slice(m.index + 1).trim()];
-}
-
-const isSeq = (s: string): boolean => s === '-' || s.startsWith('- ');
-
-interface Line { n: number; indent: number; s: string }
-const indentOf = (l: string): number => /^ */.exec(l)![0].length;
-
-export function parseYaml(text: string): YamlMap {
-  const raw = text.replace(/\r\n/g, '\n').split('\n');
-  let i = 0;
-  const err = (n: number, msg: string): never => { throw new Error(`line ${n + 1}: ${msg}`); };
-  const peek = (): Line | null => {
-    for (let j = i; j < raw.length; j++) {
-      const s = stripComment(raw[j]!);
-      if (!s.trim()) continue;
-      if (/^ *\t/.test(raw[j]!)) err(j, 'tabs are not allowed for indentation');
-      return { n: j, indent: indentOf(s), s: s.trim() };
-    }
-    return null;
-  };
-  const skipTo = (L: Line): void => { i = L.n + 1; };
-
-  function blockScalar(parent: number, indicator: string, n: number): string {
-    const lines: string[] = [];
-    while (i < raw.length && (!raw[i]!.trim() || indentOf(raw[i]!) > parent)) lines.push(raw[i++]!);
-    while (lines.length && !lines.at(-1)!.trim()) { lines.pop(); i--; } // trailing blank lines belong to what follows
-    const first = lines.find(l => l.trim());
-    if (!first) return '';
-    const ind = indentOf(first);
-    lines.forEach((l, k) => { if (l.trim() && indentOf(l) < ind) err(n + 1 + k, 'block text is less indented than its first line'); });
-    const body = lines.map(l => (l.trim() ? l.slice(ind) : ''));
-    const text = indicator[0] === '>'
-      ? body.reduce((acc, l, k) => acc + (k === 0 ? l : l === '' || body[k - 1] === '' ? '\n' + l : ' ' + l), '')
-      : body.join('\n');
-    return indicator.includes('-') ? text : text + '\n';
-  }
-
-  // A value after "key:" or "- ": inline, a block scalar, or a nested block below.
-  function valueAfter(rest: string, parent: number, n: number, inMap: boolean): Yaml {
-    if (/^[|>][+-]?$/.test(rest)) return blockScalar(parent, rest, n);
-    if (rest !== '') { try { return flowValue(rest); } catch (e) { err(n, (e as Error).message); } }
-    const L = peek();
-    if (L && L.indent > parent) return isSeq(L.s) ? seq(L.indent) : map(L.indent, {});
-    if (L && inMap && L.indent === parent && isSeq(L.s)) return seq(parent);
-    return null;
-  }
-
-  function map(ind: number, out: YamlMap): YamlMap {
-    for (let L = peek(); L && L.indent >= ind; L = peek()) {
-      if (L.indent > ind) err(L.n, 'unexpected indentation');
-      if (isSeq(L.s)) break;
-      const kv = splitKey(L.s) || err(L.n, 'expected "key: value"');
-      skipTo(L);
-      if (kv[0] === '__proto__' || kv[0] === 'constructor' || kv[0] === 'prototype') err(L.n, `key "${kv[0]}" is not allowed`);
-      if (Object.hasOwn(out, kv[0])) err(L.n, `duplicate key "${kv[0]}"`);
-      out[kv[0]] = valueAfter(kv[1], ind, L.n, true);
-    }
-    return out;
-  }
-
-  function seq(ind: number): Yaml[] {
-    const out: Yaml[] = [];
-    for (let L = peek(); L && L.indent === ind && isSeq(L.s); L = peek()) {
-      skipTo(L);
-      const item = L.s.slice(1).trim();
-      const col = ind + L.s.length - item.length;
-      if (isSeq(item)) err(L.n, 'nested "- -" lists are not supported');
-      const kv = item ? splitKey(item) : null;
-      if (kv && (kv[0] === '__proto__' || kv[0] === 'constructor' || kv[0] === 'prototype')) err(L.n, `key "${kv[0]}" is not allowed`);
-      if (kv) out.push(map(col, { [kv[0]]: valueAfter(kv[1], col, L.n, true) }));
-      else out.push(valueAfter(item, ind, L.n, false));
-    }
-    return out;
-  }
-
-  const first = peek();
-  if (!first) return {};
-  if (first.indent) err(first.n, 'unexpected indentation');
-  if (isSeq(first.s)) err(first.n, 'expected "key: value" at the top level');
-  const out = map(0, {});
-  const rest = peek();
-  if (rest) err(rest.n, 'unexpected indentation');
-  return out;
-}
-
-const RESERVED_PLAIN = /^(true|false|null|~|yes|no|on|off|y|n)$/i;
-
-function fmtScalar(v: Yaml | undefined, flow = false): string {
-  if (v === null || v === undefined) return 'null';
-  if (typeof v !== 'string') return String(v);
-  const plain = v !== '' && v === v.trim() && !RESERVED_PLAIN.test(v) && !NUM_RE.test(v)
-    && !/^[-?:,[\]{}#&*!|>'"%@`]/.test(v) && !/: |:$| #|[\n\t]/.test(v) && !(flow && /[,[\]{}]/.test(v));
-  return plain ? v : JSON.stringify(v);
-}
-
-const fmtKey = (k: string): string => (k && !/^[-?:,[\]{}#&*!|>'"%@`\s]/.test(k) && !/: |:$| #|[\n\t]|\s$/.test(k) ? k : JSON.stringify(k));
-
-const isPlainObject = (v: unknown): v is YamlMap => v !== null && typeof v === 'object' && !Array.isArray(v);
-
-// " |" + indented lines, or null when a block scalar cannot represent the text.
-function blockText(v: Yaml, pad: string): string | null {
-  if (typeof v !== 'string' || !v.includes('\n') || /^[ \n]/.test(v) || /[\t\r]/.test(v)) return null;
-  const keep = v.endsWith('\n');
-  const body = keep ? v.slice(0, -1) : v;
-  if (body.endsWith('\n')) return null; // several trailing newlines: quote instead
-  return ` |${keep ? '' : '-'}\n` + body.split('\n').map(l => (l ? pad + l : '')).join('\n') + '\n';
-}
-
-function dumpValue(v: Yaml, indent: number): string {
-  const pad = ' '.repeat(indent + 2);
-  if (Array.isArray(v)) {
-    const flat = v.every(x => !isPlainObject(x) && !Array.isArray(x) && !(typeof x === 'string' && x.includes('\n')));
-    const flow = '[' + v.map(x => fmtScalar(x, true)).join(', ') + ']';
-    if (flat && (flow.length + indent <= 80 || !v.length)) return ' ' + flow + '\n';
-    return '\n' + v.map(x => { // "  - item", nested lines aligned with the item text
-      if (isPlainObject(x)) return pad + '- ' + dumpYaml(x, indent + 4).slice(indent + 4);
-      return pad + '-' + (blockText(x, pad + '    ') || ' ' + fmtScalar(x) + '\n');
-    }).join('');
-  }
-  if (isPlainObject(v)) return '\n' + dumpYaml(v, indent + 2);
-  return blockText(v, pad) || ' ' + fmtScalar(v) + '\n';
-}
-
-// Keys in object order; undefined and null values are skipped.
-export function dumpYaml(obj: { [key: string]: Yaml | undefined }, indent = 0): string {
-  let out = '';
-  for (const [k, v] of Object.entries(obj)) {
-    if (v === undefined || v === null) continue;
-    out += ' '.repeat(indent) + fmtKey(k) + ':' + dumpValue(v, indent);
-  }
-  return out;
-}
+export const commentsOut = (list: TaskComment[]): Yaml[] =>
+  list.map(c => ({ [[c.author, c.at].filter(Boolean).join(', ') || '?']: multiline(c.text) }));
 
 // ---------- slugs ----------
 const CYR: Record<string, string> = {
@@ -293,92 +99,9 @@ export function stampToIso(stamp: unknown, tz = 'UTC'): string | null {
   return new Date(t).toISOString().replace(/\.\d{3}Z$/, 'Z');
 }
 
-// ---------- tasks ----------
-export const TASK_KEYS = ['title', 'due', 'repeat', 'priority', 'section', 'deadline', 'assignee', 'source', 'done', 'created', 'updated', 'notes', 'comments'];
+// ---------- projects ----------
 export const PROJECT_KEYS = ['title', 'color', 'favorite', 'collapsed', 'sections', 'collapsed_sections', 'order', 'deleted'];
 
-const basename = (p: string): string => p.slice(p.lastIndexOf('/') + 1);
-const str = (v: Yaml | undefined): string | null => (v === null || v === undefined || v === '' ? null : String(v));
-// One name or a list of them -> [names]; a file writes one as a plain value, several as [A, B].
-const names = (v: Yaml | undefined): string[] => [...new Set((Array.isArray(v) ? v : v == null ? [] : [v]).map(x => String(x ?? '').trim()).filter(Boolean))];
-const oneOrList = (a: string[] | undefined): string | string[] | null => (!a?.length ? null : a.length === 1 ? a[0] : a);
-const bad = (msg: string): never => { throw new Error(msg); };
-
-// Priority in a file: p1 / p2 / p3 (1 / 2 / 3 are read too). In memory 1..4 (4 = none).
-export function parsePriority(v: unknown): Priority {
-  const m = /^p?([1-4])$/i.exec(String(v ?? '').trim());
-  return m ? (+m[1]! as Priority) : 4;
-}
-
-// "Alex, 2026-11-27 15:02" -> {author, at}
-const COMMENT_HEAD = /^(.*?),?\s*(\d{4}-\d{2}-\d{2}(?: \d{1,2}:\d{2})?)$/;
-const trimEnd = (s: unknown): string => String(s ?? '').replace(/\s+$/, '');
-
-function parseComments(v: Yaml | undefined): TaskComment[] {
-  if (!Array.isArray(v)) return [];
-  return v.map(c => {
-    if (isPlainObject(c) && Object.keys(c).length === 1) {
-      const [head, text] = Object.entries(c)[0]!;
-      const m = COMMENT_HEAD.exec(head.trim());
-      return { author: m ? m[1]!.trim() : head.trim(), at: m ? normStamp(m[2]) ?? '' : '', text: trimEnd(text) };
-    }
-    return { author: '', at: '', text: trimEnd(c) };
-  });
-}
-
-// text: a task .yaml file; path: repo-relative without ".yaml"; tz: the Space timezone.
-// In memory: due "YYYY-MM-DD[THH:MM]"; done / createdFile / updatedFile as local stamps (done
-// may be `true`: completed, time unknown); priority 1..4; description = notes.
-export function parseTask(text: string, path: string, tz = 'UTC'): TaskFile {
-  const y = parseYaml(text);
-  const extra: YamlMap = {};
-  for (const [k, v] of Object.entries(y)) if (!TASK_KEYS.includes(k)) extra[k] = v;
-  const date = (k: string, v: Yaml): string => normStamp(v, tz) || bad(`${k}: not a date: ${v}`);
-  return {
-    path,
-    extra,
-    title: str(y.title)?.trim() || basename(path).replace(/-/g, ' '),
-    due: y.due != null ? date('due', y.due).replace(' ', 'T') : null,
-    repeat: str(y.repeat),
-    priority: parsePriority(y.priority),
-    section: str(y.section),
-    deadline: y.deadline != null ? date('deadline', y.deadline).slice(0, 10) : null,
-    assignee: names(y.assignee), // the people taking part; one shared done
-    source: str(y.source),
-    done: y.done === true ? true : y.done != null && y.done !== false ? date('done', y.done) : null,
-    createdFile: y.created != null ? date('created', y.created) : null,
-    updatedFile: y.updated != null ? date('updated', y.updated) : null,
-    description: trimEnd(str(y.notes)),
-    comments: parseComments(y.comments),
-  };
-}
-
-const multiline = (s: string): string => (s.includes('\n') ? s + '\n' : s);
-
-/** The keys of a task file, in file order (null = not written). */
-export function taskMeta(t: TaskFile): { [key: string]: Yaml } {
-  const m: { [key: string]: Yaml } = {
-    title: t.title,
-    due: t.due ? t.due.replace('T', ' ') : null,
-    repeat: t.repeat || null,
-    priority: t.priority >= 1 && t.priority <= 3 ? `p${t.priority}` : null,
-    section: t.section || null,
-    deadline: t.deadline || null,
-    assignee: oneOrList(t.assignee),
-    source: t.source || null,
-    done: t.done || null,
-    created: t.createdFile || null,
-    updated: t.updatedFile || null,
-  };
-  for (const k of Object.keys(t.extra || {})) if (!(k in m)) m[k] = t.extra[k];
-  if (t.description) m.notes = multiline(t.description);
-  if (t.comments?.length) m.comments = t.comments.map(c => ({ [[c.author, c.at].filter(Boolean).join(', ') || '?']: multiline(c.text) }));
-  return m;
-}
-
-export const serializeTask = (t: TaskFile): string => dumpYaml(taskMeta(t));
-
-// ---------- projects ----------
 // path: folder path ("projects/personal/health" or "inbox"); text: its project.yaml (or '');
 // readme: README.md next to it (the description, or '').
 export function parseProject(text: string | null, path: string, readme = '', tz = 'UTC'): ProjectFile {
@@ -422,12 +145,20 @@ export function projectReadme(p: Pick<ProjectFile, '_readme' | 'description'>): 
 }
 
 // ---------- space.yaml ----------
-const SPACE_KEYS = ['name', 'color', 'timezone', 'members', 'order'];
+const SPACE_KEYS = ['name', 'color', 'timezone', 'plan', 'board', 'slots', 'slots_weekend', 'members', 'order'];
+const SLOT_RE = /^\d{1,2}:\d{2}-\d{1,2}:\d{2}$/;
+// slot name -> "HH:MM-HH:MM"; entries that are not a time range are left out (and kept in the file
+// only while dodo does not rewrite space.yaml).
+const slotMap = (v: Yaml | undefined): Record<string, string> =>
+  Object.fromEntries(Object.entries(isPlainObject(v) ? v : {}).map(([k, x]) => [k, String(x ?? '').replace(/\s+/g, '')] as const).filter(([, x]) => SLOT_RE.test(x)));
 
 export function parseSpace(text: string): SpaceFile {
   const s = parseYaml(text);
   return {
     name: String(s.name ?? ''), color: (s.color || 'charcoal') as string, timezone: (s.timezone || 'UTC') as string,
+    plan: s.plan === 'week' ? 'week' : 'off',
+    board: typeof s.board === 'string' && s.board.trim() ? s.board.trim() : null,
+    slots: slotMap(s.slots), slots_weekend: slotMap(s.slots_weekend),
     // Members are checked by scripts/validate.ts (schemas/space.schema.json), not here.
     members: Array.isArray(s.members) ? (s.members as unknown as SpaceMember[]) : [],
     order: Array.isArray(s.order) ? s.order.map(String) : [],
@@ -438,6 +169,10 @@ export function parseSpace(text: string): SpaceFile {
 export function serializeSpace(s: SpaceFile): string {
   return dumpYaml({
     name: s.name, color: s.color, timezone: s.timezone,
+    plan: s.plan === 'off' ? undefined : s.plan,
+    board: s.board || undefined,
+    slots: Object.keys(s.slots).length ? s.slots : undefined,
+    slots_weekend: Object.keys(s.slots_weekend).length ? s.slots_weekend : undefined,
     members: (s.members || []).map(({ email, name, role, ...rest }) => ({ email, name, role, ...rest })),
     order: s.order?.length ? s.order : undefined, ...s.extra,
   });

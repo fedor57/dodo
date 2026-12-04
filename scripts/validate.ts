@@ -7,13 +7,14 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import {
-  parseYaml, parseTask, parseProject, parseSpace, serializeTask, serializeProject, serializeSpace, slugify, LINK_RE,
-} from '../server/format.ts';
+import { parseProject, parseSpace, serializeProject, serializeSpace, slugify, LINK_RE } from '../server/format.ts';
+import { parseYaml } from '../server/yaml.ts';
+import { parseTask, serializeTask } from '../server/kinds/task.ts';
 import { parseRecurrence } from '../shared/dates.ts';
+import { parseAt, parseCadence, parseAim, parseEffort, parseDays } from '../shared/rhythm.ts';
 import { SAFE_NAME } from '../server/store.ts';
 import type { Dirent } from 'node:fs';
-import type { ProjectFile, TaskFile } from '../server/types.ts';
+import type { ProjectFile, SpaceFile, TaskFile } from '../server/types.ts';
 
 /** The JSON Schema subset check() understands. */
 export interface Schema {
@@ -100,8 +101,9 @@ export function validateSpace(dir: string, { fix = false }: { fix?: boolean } = 
   const targets = new Set(['inbox']); // valid link targets
   const fixFile = (rel: string, text: string, canon: string) => { if (fix && canon !== text) fs.writeFileSync(abs(rel), canon); };
 
-  let tz = 'UTC';
-  try { tz = parseSpace(read('space.yaml')).timezone; } catch { /* reported above */ }
+  let space: SpaceFile | null = null;
+  try { space = parseSpace(read('space.yaml')); } catch { /* reported above */ }
+  const tz = space?.timezone || 'UTC';
 
   const checkTask = (rel: string, project: ProjectFile) => {
     const file = rel + '.yaml';
@@ -111,7 +113,13 @@ export function validateSpace(dir: string, { fix = false }: { fix?: boolean } = 
     let t: TaskFile;
     try { t = parseTask(text, rel, tz); } catch (e) { error(`${file}: ${errorText(e)}`); return; }
     if (t.section && !project.sections.includes(t.section)) error(`${file}: section "${t.section}" is not in ${project.path}/project.yaml sections`);
-    if (members.size) for (const a of t.assignee) if (!members.has(a.toLowerCase())) error(`${file}: assignee ${a} is not a member`);
+    if (members.size && Array.isArray(t.who)) for (const a of t.who) if (!members.has(a.toLowerCase())) error(`${file}: who: ${a} is not a member`);
+    // The app keeps a value it cannot read and ignores it: say so here.
+    for (const [k, v, ok] of [['at', t.at, parseAt], ['cadence', t.cadence, parseCadence], ['aim', t.aim, parseAim], ['effort', t.effort, parseEffort]] as const) {
+      if (v && !ok(v)) warn(`${file}: ${k} "${v}" is not understood`);
+    }
+    if (t.days.length && !parseDays(t.days)) warn(`${file}: days ${JSON.stringify(t.days)} are not weekdays`);
+    if (t.slot && !Object.hasOwn({ ...space?.slots, ...space?.slots_weekend }, t.slot)) warn(`${file}: slot ${t.slot} is not in space.yaml`);
     if (t.repeat && !parseRecurrence(t.repeat)) warn(`${file}: repeat "${t.repeat}" is not understood`);
     if (t.repeat && !t.due) error(`${file}: repeat without due`);
     if (raw.title == null) warn(`${file}: no title (the file name is used)`);

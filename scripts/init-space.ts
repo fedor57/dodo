@@ -24,7 +24,7 @@ export function initSpace(dir: string, { name, owner, ownerName, timezone = 'Eur
   for (const f of ['space.yaml']) if (fs.existsSync(path.join(dir, f))) throw new Error(`${dir} already has a ${f}`);
   fs.mkdirSync(dir, { recursive: true });
   fs.cpSync(TEMPLATE, dir, { recursive: true });
-  const space: SpaceFile = { name, color, timezone, members: [{ email: owner, name: ownerName || owner.split('@')[0], role: 'owner' }], order: [], extra: {} };
+  const space: SpaceFile = { name, color, timezone, plan: 'off', board: null, slots: {}, slots_weekend: {}, members: [{ email: owner, name: ownerName || owner.split('@')[0], role: 'owner' }], order: [], extra: {} };
   fs.writeFileSync(path.join(dir, 'space.yaml'), serializeSpace(space));
   if (!fs.existsSync(path.join(dir, '.git'))) {
     execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: dir });

@@ -1,21 +1,20 @@
-// The main views: task rows and the task lists (Today, Upcoming, project, search, overview, problems).
+// The main views: task rows and the task lists (Upcoming, project, search, problems).
 import {
   S, enc, splitKey, tkey, childrenOf, openTasks, projectOf, sectionOf, spaceOf, writable,
-  multiSpace, filterTasks, todayStr, dateTone, fmtDate, dayDiff, memberName, assignees, saveCollapsed, rerender, problemCount,
+  multiSpace, filterTasks, todayStr, dateTone, fmtDate, dayDiff, memberName, named, saveCollapsed, rerender, problemCount,
 } from './core.ts';
 import { api, mutate } from './api.ts';
 import { esc, hash, mdInline, firstLine } from './markup.ts';
 import { icon } from './icons.ts';
 import { projectItem } from './sidebar.ts';
 import { byOrder, byUrgency } from '../shared/model.ts';
-import { ymd, fromYmd, addDays, WD_LONG, WD_SHORT, MON_SHORT } from '../shared/dates.ts';
+import { ymd, fromYmd, addDays, WD_LONG, MON_SHORT } from '../shared/dates.ts';
 import { datePicker, toast } from './pickers.ts';
 import type { Dated } from './core.ts';
 import type { Task, Ymd } from '../shared/types.ts';
 
 export interface RowOptions { showProject?: boolean; depth?: number; drag?: boolean; showDate?: boolean }
 
-const MONTHS_LONG = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
 // ---------- task row ----------
 export function taskRow(t: Task, { showProject = false, depth = 0, drag = false, showDate = true }: RowOptions = {}): string {
@@ -31,10 +30,15 @@ export function taskRow(t: Task, { showProject = false, depth = 0, drag = false,
     meta.push(`<span class="chip d-${dateTone(t.due.date.slice(0, 10))}">${t.due.date.length > 10 ? icon.clock(12) + esc(t.due.date.slice(11, 16)) : ''}${t.due.recurring ? icon.repeat(12) : ''}</span>`);
   }
   if (t.deadline) meta.push(`<span class="chip d-${dateTone(t.deadline) === 'overdue' ? 'overdue' : 'later'}" title="Deadline">${icon.target(12)}${esc(fmtDate(t.deadline))}</span>`);
+  if (t.until) meta.push(`<span class="chip d-${dateTone(t.until) === 'overdue' ? 'overdue' : 'later'}" title="Planned until">${icon.repeat(12)}until ${esc(fmtDate(t.until))}</span>`);
   if (kids.length) meta.push(`<span class="chip">${icon.subtasks(12)}${kids.length - kidsOpen}/${kids.length}</span>`);
   if (t.comments?.length) meta.push(`<span class="chip">${icon.comment(12)}${t.comments.length}</span>`);
-  const who = assignees(t).map(e => memberName(t.space, e));
-  if (who.length && (spaceOf(t.space)?.members.length ?? 0) > 1) meta.push(`<span class="chip" title="${esc(who.join(', '))}">${icon.person(12)}${esc(who.length > 2 ? `${who[0]} +${who.length - 1}` : who.join(', '))}</span>`);
+  const who = named(t).map(e => memberName(t.space, e));
+  if ((spaceOf(t.space)?.members.length ?? 0) > 1) { // shared Space: who it concerns; "who?" while not decided
+    if (who.length) meta.push(`<span class="chip" title="${esc(who.join(', '))}">${icon.person(12)}${esc(who.length > 2 ? `${who[0]} +${who.length - 1}` : who.join(', '))}</span>`);
+    else if (t.who === 'all') meta.push(`<span class="chip" title="Everyone">${icon.person(12)}All</span>`);
+    else if (!t.done) meta.push(`<span class="chip faint" title="Who it concerns is not decided yet">${icon.person(12)}who?</span>`);
+  }
   if (showProject && p) meta.push(`<span class="proj">${esc(p.name)}${sec ? ' / ' + esc(sec.name) : ''}${multiSpace() ? ` <span class="faint">· ${esc(spaceOf(t.space)?.name)}</span>` : ''} ${p.inbox ? icon.inbox(12) : hash(p.color, 12)}</span>`);
   const ro = !writable(t.space);
   return `<li class="task${t.done ? ' done' : ''}" data-key="${esc(tkey(t))}" style="--depth:${depth}" ${drag && !ro ? 'draggable="true"' : ''}>
@@ -93,52 +97,25 @@ function filterChips() {
 }
 
 // ---------- views ----------
-export function viewToday() {
-  const t0 = todayStr();
-  const open = filterTasks(openTasks()).filter((t): t is Dated => !!t.due);
-  const over = open.filter(t => dueDay(t) < t0).sort((a, b) => a.due.date.localeCompare(b.due.date) || a.priority - b.priority);
-  const today = open.filter(t => dueDay(t) === t0).sort(sortDay);
-  const n = over.length + today.length;
-  const d = new Date();
-  let html = `<div class="view-head"><h1>Today</h1></div>
-    <div class="view-sub">${icon.check(14)} ${n} task${n === 1 ? '' : 's'}</div>${filterChips()}`;
-  if (over.length) html += group('g:overdue', 'Overdue', `<ul class="tasks">${withRows(over, { showProject: true })}</ul>`, { action: `<button class="action" data-action="reschedule">Reschedule</button>` });
-  html += group('g:today', `${d.getDate()} ${MON_SHORT[d.getMonth()]} · Today · ${WD_LONG[d.getDay()]}`, `<ul class="tasks">${withRows(today, { showProject: true, showDate: false })}</ul>${addRow(`data-date="${t0}"`)}`, { collapsible: !!over.length });
-  if (!n) html += `<div class="empty"><div class="big">All clear for today</div>Enjoy your day.</div>`;
-  return html;
-}
-
 function withRows(list: Task[], opts: RowOptions): string { return list.map(t => { S.listKeys.push(tkey(t)); return taskRow(t, opts); }).join(''); }
 
+/** Upcoming: the dated to-dos, by day from today on (no empty days; to date something new, use Add
+ * task and its date picker). Overdue ones are in Review: one line points there. */
 export function viewUpcoming() {
   const t0 = todayStr();
-  const start = fromYmd(S.view.params.from || t0);
-  const weekStart = addDays(start, -((start.getDay() + 6) % 7));
   const open = filterTasks(openTasks()).filter((t): t is Dated => !!t.due);
-  const over = open.filter(t => dueDay(t) < t0).sort((a, b) => a.due.date.localeCompare(b.due.date));
-  const has = new Set(open.map(dueDay));
-  const sel = S.view.params.from || t0;
-  let html = `<div class="view-head"><h1>Upcoming</h1></div>${filterChips()}
-    <div class="up-head"><span class="month">${MONTHS_LONG[weekStart.getMonth()]} ${weekStart.getFullYear()}</span>
-      <button class="btn small outline" data-action="up-week" data-d="0">Today</button>
-      <button class="icon-btn" data-action="up-week" data-d="-7" ${ymd(weekStart) <= t0 ? 'disabled style="opacity:.4"' : ''}>${icon.left()}</button>
-      <button class="icon-btn" data-action="up-week" data-d="7">${icon.right()}</button></div>
-    <div class="week-strip"><span></span>`;
-  for (let i = 0; i < 7; i++) {
-    const d = addDays(weekStart, i), s = ymd(d);
-    html += `<button class="day${s === t0 ? ' today' : ''}${s === sel ? ' sel' : ''}${has.has(s) ? ' has' : ''}" data-action="up-day" data-d="${s}" ${s < t0 ? 'disabled style="opacity:.4"' : ''}><span>${WD_SHORT[d.getDay()]}</span><span class="n">${d.getDate()}</span><span class="dot"></span></button>`;
-  }
-  html += '<span></span></div>';
-  if (over.length && sel === t0) html += group('g:overdue', 'Overdue', `<ul class="tasks">${withRows(over, { showProject: true })}</ul>`, { action: `<button class="action" data-action="reschedule">Reschedule</button>` });
-  const first = fromYmd(sel < t0 ? t0 : sel);
-  for (let i = 0; i < 35; i++) {
-    const d = addDays(first, i), s = ymd(d);
+  const over = open.filter(t => dueDay(t) < t0).length;
+  const days = [...new Set(open.map(t => dueDay(t)))].filter(d => d >= t0).sort();
+  let html = `<div class="view-head"><h1>Upcoming</h1></div>${filterChips()}`;
+  if (over) html += `<a class="review-link" href="#/review">${icon.warn(14)} ${over} overdue: see Review</a>`;
+  for (const s of days) {
+    const d = fromYmd(s);
     const list = open.filter(t => dueDay(t) === s).sort(sortDay);
-    if (i >= 14 && !list.length) continue;
     const diff = dayDiff(s);
     const label = `${d.getDate()} ${MON_SHORT[d.getMonth()]} · ${diff === 0 ? 'Today · ' : diff === 1 ? 'Tomorrow · ' : ''}${WD_LONG[d.getDay()]}`;
-    html += `<div id="day-${s}">` + group('g:day', label, `<ul class="tasks">${withRows(list, { showProject: true, showDate: false })}</ul>${addRow(`data-date="${s}"`)}`, { collapsible: false }) + '</div>';
+    html += `<div id="day-${s}">` + group('g:day', label, `<ul class="tasks">${withRows(list, { showProject: true, showDate: false })}</ul>`, { collapsible: false }) + '</div>';
   }
+  if (!days.length) html += `<div class="empty"><div class="big">Nothing dated ahead</div></div>`;
   return html;
 }
 
@@ -183,31 +160,6 @@ export function viewSearch() {
   }
   return html;
 }
-
-export function viewOverview(space: string): string {
-  const sp = spaceOf(space);
-  if (!sp) return `<div class="empty"><div class="big">Space not found</div></div>`;
-  const t0 = todayStr(), t7 = ymd(addDays(fromYmd(t0), 7)), t14 = ymd(addDays(fromYmd(t0), 14));
-  const open = openTasks().filter(t => t.space === space);
-  const people: { email: string | null; name: string }[] = [...sp.members.map(m => ({ email: m.email, name: m.name })), { email: null, name: sp.members.length > 1 ? 'Unassigned' : sp.name }];
-  let html = `<div class="view-head"><h1>${esc(sp.name)}</h1></div><div class="view-sub">What's due · ${sp.members.length} member${sp.members.length === 1 ? '' : 's'}${sp.repo ? ` · <a href="https://github.com/${esc(sp.repo)}" target="_blank" rel="noopener">${esc(sp.repo)}</a>` : ''}</div>`;
-  for (const person of people) {
-    const mine = open.filter(t => (person.email ? assignees(t).includes(person.email) : !assignees(t).length));
-    const over = mine.filter((t): t is Dated => !!dueDay(t) && dueDay(t as Dated) < t0).sort((a, b) => a.due.date.localeCompare(b.due.date));
-    const today = mine.filter((t): t is Dated => dueDay(t) === t0).sort(sortDay);
-    const week = mine.filter((t): t is Dated => !!t.due && dueDay(t as Dated) > t0 && dueDay(t as Dated) <= t7).sort((a, b) => a.due.date.localeCompare(b.due.date));
-    const dls = mine.filter((t): t is Task & { deadline: Ymd } => !!t.deadline && t.deadline <= t14).sort((a, b) => a.deadline.localeCompare(b.deadline));
-    if (!person.email && !mine.length) continue;
-    html += `<div class="person"><div class="person-head"><span class="avatar">${esc(person.name[0])}</span>${esc(person.name)}</div>
-      <div class="stats"><span><b>${over.length}</b> overdue</span><span><b>${today.length}</b> today</span><span><b>${week.length}</b> next 7 days</span><span><b>${dls.length}</b> deadlines in 14 days</span></div>`;
-    const part = (title: string, list: Task[], opts?: RowOptions) => list.length ? `<div class="sub-group-title">${title}</div><ul class="tasks">${withRows(list, { showProject: true, ...opts })}</ul>` : '';
-    html += part('Overdue', over) + part('Today', today, { showDate: false }) + part('Next 7 days', week) + part('Deadlines', dls);
-    if (!over.length && !today.length && !week.length && !dls.length) html += '<div class="faint">Nothing due.</div>';
-    html += '</div>';
-  }
-  return html;
-}
-
 
 // Files the server could not load: they are skipped (not shown, not changed) until fixed in the repo.
 export function viewProblems() {

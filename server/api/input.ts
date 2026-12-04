@@ -4,6 +4,7 @@ import { fail } from '../errors.ts';
 import { findTask, findProject, type TaskPatch, type ProjectPatch } from '../engine.ts';
 import { memberLabel } from './shape.ts';
 import { splitSecId } from '../../shared/ids.ts';
+import { parseAt, parseCadence, parseAim, parseEffort, parseDays, ROTATE, type RhythmFields } from '../../shared/rhythm.ts';
 import { COLORS } from '../../shared/model.ts';
 import type * as ApiT from '../../shared/types.ts';
 import type { Space } from '../store.ts';
@@ -59,11 +60,34 @@ export function taskFields(body: Body, data: Space['data'], s: Space): TaskPatch
     else if (DUE_RE.test(String(d.date || ''))) Object.assign(t, { due: d.date, repeat: d.recurring && d.string ? limit(String(d.string), 200, 'repeat') : null });
     else fail(400, 'bad due');
   }
+  if (has('until')) t.until = body.until == null || DATE_RE.test(String(body.until)) ? (body.until as string | null | undefined) ?? null : fail(400, 'bad until');
   if (has('deadline')) t.deadline = body.deadline == null || DATE_RE.test(String(body.deadline)) ? (body.deadline as string | null | undefined) ?? null : fail(400, 'bad deadline');
-  if (has('assignee')) { // an email, a list of them, or null / [] for nobody
-    const list: unknown[] = Array.isArray(body.assignee) ? body.assignee : body.assignee ? [body.assignee] : [];
+  if (has('who')) { // 'all', an email, a list of them, or null / [] for not decided
+    const list: unknown[] = Array.isArray(body.who) ? body.who : body.who ? [body.who] : [];
     const isMember = (e: unknown): boolean => s.data.space.members.some(m => m.email?.toLowerCase() === String(e).toLowerCase());
-    t.assignee = [...new Set(list.map(e => (isMember(e) ? memberLabel(s, e)! : fail(400, `assignee ${e} is not a member`))))];
+    t.who = list.some(e => String(e).toLowerCase() === 'all') ? 'all'
+      : list.length ? [...new Set(list.map(e => (isMember(e) ? memberLabel(s, e)! : fail(400, `who: ${e} is not a member`))))] : null;
+  }
+  // The rhythm fields: text as the file writes it; a value dodo cannot read is refused here.
+  const rhythm: [keyof TaskPatch & keyof RhythmFields, (v: string) => unknown, string][] = [
+    ['at', parseAt, 'a date and time or "every <day> HH:MM"'], ['cadence', parseCadence, 'an interval like "weekly" or "4 days"'],
+    ['aim', parseAim, 'a weekly target like "5x/week" or "3h/week"'], ['effort', parseEffort, 'a duration like "30m" or "1h30m"'],
+    ['rotate', v => ROTATE.some(r => r === v), ROTATE.join(', ')],
+  ];
+  for (const [k, ok, what] of rhythm) {
+    if (!has(k)) continue;
+    const v = body[k] == null ? '' : oneLine(body[k], k, 200, '');
+    (t as Record<string, unknown>)[k] = !v ? null : ok(v) ? v : fail(400, `${k} must be ${what}`);
+  }
+  if (has('name')) t.name = body.name == null ? null : oneLine(body.name, 'name', 30, '') || null;
+  if (has('slot')) {
+    const v = body.slot == null ? '' : oneLine(body.slot, 'slot', 50, '');
+    const slots = Object.keys({ ...s.data.space.slots, ...s.data.space.slots_weekend });
+    t.slot = !v ? null : slots.includes(v) ? v : fail(400, `slot must be one of: ${slots.join(', ') || '(no slots in space.yaml)'}`);
+  }
+  if (has('days')) {
+    const list = Array.isArray(body.days) ? body.days.map(String) : body.days ? [String(body.days)] : [];
+    t.days = !list.length ? [] : parseDays(list) ? list : fail(400, 'days must be weekdays (mon, tue, ...) or weekdays / weekends / daily');
   }
   if (has('source')) {
     const x = body.source as string | { url?: unknown; type?: unknown } | null | undefined;

@@ -38,8 +38,9 @@ export interface Prompt {
 // Tool arguments, as the schemas below describe them.
 export type TaskFieldArgs = {
   title?: string; due?: string | null; repeat?: string | null; deadline?: string | null; priority?: string | null;
-  project?: string | null; section?: string | null; parent?: string | null; assignee?: string | string[] | null;
-  notes?: string | null; source?: string | null;
+  project?: string | null; section?: string | null; parent?: string | null; who?: string | string[] | null;
+  notes?: string | null; source?: string | null; name?: string | null; at?: string | null; cadence?: string | null;
+  aim?: string | null; days?: string | string[] | null; slot?: string | null; effort?: string | null; rotate?: string | null; until?: string | null;
 };
 export type RequestArg = { request?: number };
 export type RefArgs = { space: string; id: string } & RequestArg;
@@ -59,7 +60,16 @@ export const TASK_FIELDS: Record<keyof TaskFieldArgs, JsonSchema> = {
   project: STR_OR_NULL('Project id (e.g. "projects/money/bills") or name; "inbox" or null for the Inbox.'),
   section: STR_OR_NULL('Section name within the project; null for none.'),
   parent: STR_OR_NULL('Id of the parent task, to make this a sub-task; null to un-nest.'),
-  assignee: { type: ['string', 'array', 'null'], items: { type: 'string' }, description: 'Who takes part: a member name or email, or a list of them for a shared task (one done for all); null or [] for none.' },
+  who: { type: ['string', 'array', 'null'], items: { type: 'string' }, description: 'Who it concerns: "All", a member name or email, or a list of them (one done for all). null or [] = not decided yet (shown as everyone).' },
+  name: STR_OR_NULL('What the family calls the thing, 1-2 words, at most 30 characters ("Kiefer" for "Go with Sam to the Anselm Kiefer exhibition"): shown on dashboard boxes and the wall board in place of the title. Write one when the title is longer than about 20 characters; never replace one that is set.'),
+  at: STR_OR_NULL('Fixed time agreed with others: "2026-12-03 10:00" (once) or "every tue 17:00" (a routine). Never moved by the planner.'),
+  cadence: STR_OR_NULL('Soft interval of a routine: "weekly", "4 days". Waiting makes it stale, never overdue.'),
+  aim: STR_OR_NULL('Weekly target of a routine: "5x/week", "3h/week". No debt, no streaks.'),
+  days: { type: ['string', 'array', 'null'], items: { type: 'string' }, description: 'Preferred weekdays: ["mon", "wed"], "weekdays", "weekends".' },
+  slot: STR_OR_NULL('Preferred slot of the day, one of the Space slots (dodo_overview).'),
+  effort: STR_OR_NULL('Duration of one go: "30m", "1h30m".'),
+  rotate: STR_OR_NULL('With several people in who: take turns, "weekly".'),
+  until: STR_OR_NULL('YYYY-MM-DD: a repeating task or routine is planned up to this date (e.g. a term). It stops there; a week before, Review asks whether to extend it. null: no end.'),
   notes: STR_OR_NULL('Markdown. Link other items as [[projects/home/fix-the-sink]].'),
   source: STR_OR_NULL('Where it came from: a URL or a word (email, Todoist). With request, it defaults to the issue.'),
 };

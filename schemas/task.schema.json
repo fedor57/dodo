@@ -1,20 +1,29 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "dodo task file (storage v3)",
+  "title": "dodo task file (storage v4)",
   "description": "A task is one .yaml file with content only. Dates are local to the Space (space.yaml timezone): 'YYYY-MM-DD' or 'YYYY-MM-DD HH:MM'. created / updated normally come from git and are written only for items older than their file. Defaults are omitted.",
   "type": "object",
   "additionalProperties": false,
   "properties": {
     "title": { "type": "string", "minLength": 1, "description": "Task text, one line; defaults to the file name" },
+    "name": { "type": "string", "minLength": 1, "maxLength": 30, "description": "What the family calls it (1-2 words): shown on dashboard boxes and the board in place of the title" },
+    "who": {
+      "type": ["string", "array"], "minLength": 1, "minItems": 1, "items": { "type": "string", "minLength": 1 },
+      "description": "Who it concerns: All, a member's name or email from space.yaml, or a list of them ([Sam, Robin]); one shared done. Absent = not decided yet"
+    },
+    "at": { "type": "string", "minLength": 1, "description": "Fixed time: '2026-12-03 10:00', or a recurrence with a time: 'every tue 17:00'" },
     "due": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}([ T]\\d{1,2}:\\d{2}(:\\d{2}(\\.\\d+)?)?\\s*(Z|[+-]\\d{2}:?\\d{2})?)?$", "description": "When to work on it (a plan); for recurring tasks the current occurrence" },
     "repeat": { "type": "string", "minLength": 1, "description": "Recurrence as a phrase: 'every 25th', 'every mon,wed', 'каждый понедельник', 'every! 3 days'" },
+    "cadence": { "type": "string", "minLength": 1, "description": "Soft interval: 'weekly', '4 days', '2 weeks'" },
+    "aim": { "type": "string", "minLength": 1, "description": "Weekly target: '5x/week', '3h/week'" },
+    "days": { "type": ["string", "array"], "minLength": 1, "items": { "type": "string" }, "description": "Preferred weekdays: [mon, wed, fri], weekdays, weekends" },
+    "slot": { "type": "string", "minLength": 1, "description": "Preferred slot, one of space.yaml slots" },
+    "effort": { "type": "string", "minLength": 1, "description": "Duration of one go: '30m', '2h', '1h30m'" },
+    "rotate": { "enum": ["weekly", "daily", "each time"], "description": "With several people in who: take turns" },
     "priority": { "enum": ["p1", "p2", "p3", 1, 2, 3], "description": "p1 (urgent, red), p2 (orange), p3 (blue); none when absent" },
     "section": { "type": "string", "minLength": 1, "description": "One of the project's sections" },
+    "until": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$", "description": "A repeating item is planned up to this date (then reviewed: extend or let it end)" },
     "deadline": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$", "description": "Hard date (a commitment); sorts tasks up as it gets close" },
-    "assignee": {
-      "type": ["string", "array"], "minLength": 1, "minItems": 1, "items": { "type": "string", "minLength": 1 },
-      "description": "Who takes part: a member's name or email from space.yaml, or a list of them ([Sam, Robin]); one shared done"
-    },
     "source": { "type": "string", "minLength": 1, "description": "Where it came from: a URL or a word (Todoist, email)" },
     "done": { "type": ["string", "boolean"], "pattern": "^\\d{4}-\\d{2}-\\d{2}([ T]\\d{1,2}:\\d{2}(:\\d{2}(\\.\\d+)?)?\\s*(Z|[+-]\\d{2}:?\\d{2})?)?$", "description": "When it was completed; present = completed" },
     "created": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}([ T]\\d{1,2}:\\d{2}(:\\d{2}(\\.\\d+)?)?\\s*(Z|[+-]\\d{2}:?\\d{2})?)?$", "description": "Only for items older than their file (imports)" },

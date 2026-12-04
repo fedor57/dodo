@@ -5,10 +5,16 @@ import { execFile, type ExecFileOptions } from 'node:child_process';
 import { promisify } from 'node:util';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { parseTask, parseProject, parseSpace, rewriteLinks, uniqueSlug, stampToIso } from './format.ts';
+import { parseProject, parseSpace, rewriteLinks, uniqueSlug, stampToIso } from './format.ts';
+import { parseTask } from './kinds/task.ts';
+import { parsePlan, lineContext } from './kinds/plan.ts';
+import { parseAnnouncements, ANNOUNCEMENTS } from './kinds/announcements.ts';
+import { parseEvent, EVENTS } from './kinds/event.ts';
+import { linkName } from '../shared/lines.ts';
+import { PERIOD_RE } from '../shared/rhythm.ts';
 import { nowIso } from '../shared/model.ts';
 import type { Problem, Role, SyncState } from '../shared/types.ts';
-import type { Actor, Config, Project, SpaceConfig, SpaceData, SpaceFile, Task } from './types.ts';
+import type { Actor, AnnouncementsFile, Config, EventFile, PlanFile, Project, SpaceConfig, SpaceData, SpaceFile, Task } from './types.ts';
 
 export type TokenFor = (repo: string) => Promise<string | null>;
 export interface SpaceOptions { gitAuthor?: { name: string; email: string } | undefined; tokenFor?: TokenFor | null | undefined }
@@ -144,7 +150,33 @@ export class Space {
       t.created = (t.createdFile && stampToIso(t.createdFile, tz)) || g.created;
       t.updated = (t.updatedFile && stampToIso(t.updatedFile, tz)) || g.updated;
     }
-    this.data = { space, projects, tasks };
+    // Plan files (plan/<period>.yaml) and announcements.
+    const plans = new Map<string, PlanFile>();
+    const ctx = lineContext(space);
+    for (const e of await list('plan')) {
+      const period = e.name.replace(/\.yaml$/, '');
+      if (!e.isFile() || !e.name.endsWith('.yaml') || !PERIOD_RE.test(period)) continue;
+      try { plans.set(period, parsePlan(await readText(`plan/${e.name}`), period, ctx)); } catch (err) { problems.push({ file: `plan/${e.name}`, message: (err as Error).message }); }
+    }
+    let announcements: AnnouncementsFile = { announcements: [], extra: {} };
+    const ann = await readText(ANNOUNCEMENTS).catch(() => null);
+    if (ann !== null) {
+      try { announcements = parseAnnouncements(ann); } catch (err) {
+        problems.push({ file: ANNOUNCEMENTS, message: (err as Error).message });
+        if (this.data) announcements = this.data.announcements;
+      }
+    }
+    // Calendar events: sources/calendar/<calendar>/<name>.yaml (written by the calendar sync).
+    const events = new Map<string, EventFile>();
+    for (const c of await list(EVENTS)) {
+      if (!c.isDirectory()) continue;
+      for (const e of await list(`${EVENTS}/${c.name}`)) {
+        if (!e.isFile() || !e.name.endsWith('.yaml')) continue;
+        const p = `${EVENTS}/${c.name}/${e.name.slice(0, -5)}`;
+        try { events.set(p, parseEvent(await readText(p + '.yaml'), p)); } catch (err) { problems.push({ file: p + '.yaml', message: (err as Error).message }); }
+      }
+    }
+    this.data = { space, projects, tasks, plans, announcements, events };
     this.problems = problems;
     for (const x of problems) console.error(`[${this.id}] ${x.file}: ${x.message}`);
     this.version++;
@@ -181,8 +213,9 @@ export class Space {
   }
 
   // Run a change: fn(tx, data) writes / moves / removes files through tx. Everything it touched
-  // is committed as one commit, then the model is reloaded. Returns fn's result.
-  change<T>(message: string, actor: Actor | null, fn: (tx: Tx, data: SpaceData) => T | Promise<T>): Promise<T> {
+  // is committed as one commit, then the model is reloaded. Returns fn's result. `message` may be a
+  // function, called after fn (a message that counts what fn did).
+  change<T>(message: string | (() => string), actor: Actor | null, fn: (tx: Tx, data: SpaceData) => T | Promise<T>): Promise<T> {
     return this.exclusive(async () => {
       const tx = new Tx(this);
       let result: T;
@@ -202,7 +235,7 @@ export class Space {
               actor?.client && `Via: ${actor.client}`,
               actor?.email && actor.email !== this.gitAuthor.email && `Co-authored-by: ${actor.name || actor.email} <${actor.email}>`,
             ].filter(Boolean);
-            await this.git(['commit', '-q', '-m', message + (trailers.length ? '\n\n' + trailers.join('\n') : '')]);
+            await this.git(['commit', '-q', '-m', (typeof message === 'function' ? message() : message) + (trailers.length ? '\n\n' + trailers.join('\n') : '')]);
             this.schedulePush();
           }
         }
@@ -373,12 +406,29 @@ export class Tx {
   async rewriteLinks(from: string, to: string): Promise<void> {
     const files = await this.s.git(['grep', '-l', '--untracked', '-F', '-e', `[[${from}`]).catch(() => '');
     for (const f of files.split('\n').filter(Boolean)) {
-      const text = await fs.readFile(this.s.abs(f), 'utf8').catch(() => null);
+      const text = await this.read(f);
       if (text === null) continue;
       const next = rewriteLinks(text, from, to);
       if (next !== text) await this.write(f, next);
     }
+    // Plan lines name items by path without "[[ ]]" and without "projects/".
+    const name = linkName(from);
+    const plans = await this.s.git(['grep', '-l', '--untracked', '-F', '-e', name, '--', 'plan']).catch(() => '');
+    for (const f of plans.split('\n').filter(Boolean)) {
+      const text = await this.read(f);
+      if (text === null) continue;
+      const next = rewritePlanTargets(text, name, linkName(to));
+      if (next !== text) await this.write(f, next);
+    }
   }
+
+  read(rel: string): Promise<string | null> { return fs.readFile(this.s.abs(rel), 'utf8').catch(() => null); }
+}
+
+// In a plan file, point list items "- <old>..." (and "- <old>/...") at the new path.
+export function rewritePlanTargets(text: string, from: string, to: string): string {
+  const esc = from.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return text.replace(new RegExp(`^(\\s*-\\s+["']?)${esc}(?=[\\s/"']|$)`, 'gm'), `$1${to}`);
 }
 
 export async function openSpaces(config: Pick<Config, 'spaces'>, opts?: SpaceOptions): Promise<Space[]> {

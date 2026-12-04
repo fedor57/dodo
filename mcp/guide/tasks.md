@@ -6,8 +6,17 @@ A task is a small file. Most of the value comes from a clear title and the right
 - **project / section**: pick from `dodo_overview`. Prefer an existing project over making a new one. Use the Inbox only when nothing fits and the Space's conventions name no default.
 - **due**: when to *work on* it (the plan). Add a time only if the person gave one. Recurring things get `repeat` ("every 25th", "every mon", "every! 2 weeks" = counted from completion) with `due` as the next occurrence.
 - **deadline**: the hard date by which it must be done (a payment date, a homework hand-in). Can be set together with `due`.
+- **Work over several days** (homework set on Monday, handed in on Thursday): `due` = the day to start, `deadline` = the hand-in day. It shows on the board every day from the start until done, and stands out on the deadline day. With `repeat` (`due: <next mon>`, `repeat: every mon`, `deadline: <that thu>`) completing it moves both dates by the rule.
+- **until**: a repeating item (repeat, a recurring `at`, cadence, aim) is planned up to this date, e.g. the end of a term. It stops there; a week before, Review lists it under "Plan ends" so a person can extend it. Ask what the end is when the person says "this term" or "for three months".
+- **Default planning lives in the item** (its due, repeat, at, deadline, until): don't write plan lines for it every week. Plan lines are exceptions for one week (skip, move, add), written on request; say why in the line's `-- note` or a comment.
 - **priority**: p1 urgent and important, p2 important, p3 nice to have. Default none. Most tasks have none.
-- **assignee**: in shared Spaces, the member who should do it, if the person said so or it is obvious ("Sam's homework"). Several people for an event or joint chore ("dentist, Sam and me": `["Sam", "Alex"]`); it is still one task, done once for all. If each must do their own, make sub-tasks with one assignee each. Unassigned means anyone in the family.
+- **who**: in shared Spaces, who it concerns: a member ("Sam's homework": `Sam`), several (`["Sam", "Alex"]`: still one task, done once for all; if each must do their own, make sub-tasks), or `All` for everyone. Leave it empty when nobody said and it is not obvious: empty means "not decided yet", it is shown to everyone and invites a decision. Don't write `All` as a guess.
+- **Rhythm** (routines and commitments; usually only in Spaces with day planning):
+  - **at**: a time agreed with others, "2026-12-03 10:00" or "every tue 17:00" (lessons, clubs, the doctor). Not for "I'd like to do it on Tuesday": that is `due` or a plan line.
+  - **cadence**: about how often, "weekly", "4 days" (vacuuming, groceries). Waiting only makes it stale.
+  - **aim**: a weekly target, "5x/week", "3h/week" (practice, reading, sport). No debt, no streaks.
+  - One of `at`, `deadline`, `cadence`, `aim` per task. `days`, `slot`, `effort` and `rotate` say when and how it is usually done.
+- **name**: what the family calls the thing, 1-2 words, at most 30 characters ("Kiefer", "Maths 40-42"). The title explains; the name is the handle people already use. Write one when the title is longer than about 20 characters; never replace a name that is set (a person may have written it).
 - **notes**: Markdown context: details, amounts, addresses, links, the relevant part of a letter. Link other tasks or projects as `[[projects/home/fix-the-sink]]`.
 - **source**: where it came from (a URL). While processing a request it is set to the issue for you.
 - **Sub-tasks** (`parent`): for steps of one thing ("Plan the trip" → "Book flights", "Book hotel"). Don't nest more than two levels.

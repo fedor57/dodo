@@ -1,7 +1,7 @@
 // Client state: S, its types, and lookups over it.
 import { fromYmd, startOfDay, ymd, fmtDate } from '../shared/dates.ts';
 import { byUrgency, projectTree } from '../shared/model.ts';
-import type { Task, Project, Section, SpaceState, Issue, IssueDetail, Due } from '../shared/types.ts';
+import type { Task, Project, Section, SpaceState, Issue, IssueDetail, Due, People } from '../shared/types.ts';
 
 /** A Space as kept in S.spaces: its projects, sections and tasks live in the flat lists. */
 export type SpaceMeta = Omit<SpaceState, 'projects' | 'sections' | 'tasks'>;
@@ -10,8 +10,8 @@ export type SpaceMeta = Omit<SpaceState, 'projects' | 'sections' | 'tasks'>;
 export interface ViewParams { space?: string; id?: string; from?: string; q?: string; [k: string]: string | undefined }
 export type View =
   | { name: 'project' | 'task'; params: ViewParams & { space: string; id: string } }
-  | { name: 'space'; params: ViewParams & { space: string } }
-  | { name: 'today' | 'inbox' | 'upcoming' | 'search' | 'secretary' | 'problems'; params: ViewParams };
+  | { name: 'space' | 'plan'; params: ViewParams & { space: string } }
+  | { name: 'today' | 'inbox' | 'upcoming' | 'search' | 'secretary' | 'problems' | 'review' | 'week' | 'messages'; params: ViewParams };
 
 export type Filter = 'all' | 'mine' | `space:${string}` | `person:${string}`;
 
@@ -76,18 +76,21 @@ export const inboxOf = (space: string) => S.projects.find(p => p.space === space
 export const homeSpace = () => (S.spaces.find(s => s.role === 'owner') || S.spaces.find(s => s.role !== 'viewer') || S.spaces[0])?.id;
 export const treeOf = (space: string) => projectTree(S.projects.filter(p => p.space === space));
 export const memberName = (space: string, email: string) => spaceOf(space)?.members.find(m => m.email === email)?.name || email;
-// The people taking part in a task (emails); one shared done. (Optimistic stand-ins may lack the field.)
-export const assignees = (t: { assignee?: string | string[] | null }): string[] => (Array.isArray(t.assignee) ? t.assignee : t.assignee ? [t.assignee] : []);
+// Who a task concerns: the members named (emails), or everyone: 'all' (decided) or null (not decided
+// yet, shown as everyone). One shared done. (Optimistic stand-ins may lack the field.)
+export const named = (t: { who?: People | null }): string[] => (Array.isArray(t.who) ? t.who : []);
+export const forEveryone = (t: { who?: People | null }): boolean => !Array.isArray(t.who);
+export const concerns = (t: { who?: People | null }, email: string): boolean => forEveryone(t) || named(t).includes(email);
 
 export function filterTasks<T extends Task>(list: T[]): T[] {
   const f = S.filter;
   if (f === 'mine') {
     if (!S.user) throw new Error('not signed in');
     const { email } = S.user;
-    return list.filter(t => !assignees(t).length || assignees(t).includes(email));
+    return list.filter(t => concerns(t, email));
   }
   if (f.startsWith('space:')) return list.filter(t => t.space === f.slice(6));
-  if (f.startsWith('person:')) return list.filter(t => assignees(t).includes(f.slice(7)));
+  if (f.startsWith('person:')) return list.filter(t => concerns(t, f.slice(7)));
   return list;
 }
 

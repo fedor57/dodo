@@ -3,7 +3,9 @@ import { S, hooks, taskByKey, splitKey, currentKey, homeSpace, inboxOf, projectO
 import { loadState } from './api.ts';
 import { esc } from './markup.ts';
 import { icon } from './icons.ts';
-import { viewToday, viewUpcoming, viewProject, viewSearch, viewOverview, viewProblems, rescheduleOverdue, toggleCollapsed } from './views.ts';
+import { viewUpcoming, viewProject, viewSearch, viewProblems, rescheduleOverdue, toggleCollapsed } from './views.ts';
+import { viewPlan } from './plan.ts';
+import { viewDashboard, viewFamily, viewWeek, viewReview, viewMessages, toggleEntry, openEntry, dismissMessage, announceDialog, fitDashboard, showAll } from './dashboard.ts';
 import { renderSidebar } from './sidebar.ts';
 import { viewSecretary, loadIssues, sendCapture, openIssue, replyIssue } from './secretary.ts';
 import { enableDrag } from './drag.ts';
@@ -11,7 +13,7 @@ import { openQuickAdd } from './quickadd-ui.ts';
 import { openDetail, refreshDetail, projectDialog, projectMenu, sectionDialog, sectionMenu } from './detail.ts';
 import { completeTask, reopenTask, scheduleTask, taskMenu, moveTask } from './actions.ts';
 import { closeTop, hasLayers, toast } from './pickers.ts';
-import { ymd, addDays, fromYmd } from '../shared/dates.ts';
+import { ymd } from '../shared/dates.ts';
 import type { View, Filter } from './core.ts';
 import type { ApiError } from './api.ts';
 
@@ -25,12 +27,17 @@ function parseHash(): View {
   const params = Object.fromEntries(new URLSearchParams(qs || ''));
   switch (parts[0]) {
     case 'inbox': return { name: 'inbox', params };
+    case 'board': case 'today': return { name: 'today', params };
     case 'upcoming': return { name: 'upcoming', params };
     case 'search': return { name: 'search', params };
     case 'secretary': return { name: 'secretary', params };
     case 'problems': return { name: 'problems', params };
+    case 'review': case 'overdue': return { name: 'review', params };
+    case 'week': return { name: 'week', params };
+    case 'messages': return { name: 'messages', params };
     case 'project': return { name: 'project', params: { space: parts[1], id: parts.slice(2).join('/') } };
     case 'space': return { name: 'space', params: { space: parts[1] } };
+    case 'plan': return { name: 'plan', params: { space: parts[1] } };
     case 'task': return { name: 'task', params: { space: parts[1], id: parts.slice(2).join('/') } };
     default: return { name: 'today', params };
   }
@@ -57,7 +64,7 @@ function viewTitle() {
   const v = S.view;
   if (v.name === 'project') return projectOf(v.params.space, v.params.id)?.name || '';
   if (v.name === 'space') return spaceOf(v.params.space)?.name || '';
-  return ({ today: 'Today', upcoming: 'Upcoming', inbox: 'Inbox', search: 'Search', secretary: 'Secretary', problems: 'Data problems' } as Partial<Record<View['name'], string>>)[v.name] || '';
+  return ({ today: 'Board', upcoming: 'Upcoming', inbox: 'Inbox', search: 'Search', secretary: 'Secretary', problems: 'Data problems', review: 'Review', week: 'Week', messages: 'Messages', plan: 'Plan' } as Partial<Record<View['name'], string>>)[v.name] || '';
 }
 
 // ---------- render ----------
@@ -74,13 +81,20 @@ function render() {
     case 'project': html = viewProject(v.params.space, v.params.id); break;
     case 'upcoming': html = viewUpcoming(); break;
     case 'search': html = viewSearch(); break;
-    case 'space': html = viewOverview(v.params.space); break;
+    case 'space': html = (spaceOf(v.params.space)?.members.length ?? 0) > 1 ? viewFamily(v.params.space) : viewDashboard(v.params.space); break;
+    case 'review': html = viewReview(); break;
+    case 'week': html = viewWeek(v.params); break;
+    case 'messages': html = viewMessages(); break;
+    case 'plan': html = viewPlan(v.params.space); break;
     case 'secretary': html = viewSecretary(); break;
     case 'problems': html = viewProblems(); break;
-    default: html = viewToday();
+    default: html = viewDashboard();
   }
   const drafts = ['capture-text', 'reply-text'].map((id): [string, string | undefined] => [id, $<HTMLTextAreaElement>(id)?.value]); // keep drafts across re-renders
   $('view')!.innerHTML = html;
+  const fam = v.name === 'space' && (spaceOf(v.params.space)?.members.length ?? 0) > 1;
+  $('view')!.className = fam || v.name === 'week' ? 'wide' : v.name === 'today' || v.name === 'space' ? 'mid' : '';
+  fitDashboard();
   for (const [id, v] of drafts) if (v && $(id)) $<HTMLTextAreaElement>(id)!.value = v;
   $('topbar-title')!.textContent = viewTitle();
   document.title = `${viewTitle() || 'dodo'} · dodo`;
@@ -126,14 +140,6 @@ document.addEventListener('click', e => {
     case 'toggle': e.preventDefault(); e.stopPropagation(); toggleCollapsed(a.dataset.key!); break;
     case 'filter': S.filter = a.dataset.filter as Filter; render(); break;
     case 'reschedule': rescheduleOverdue(a); break;
-    case 'up-week': {
-      const cur = fromYmd(S.view.params.from || ymd(new Date()));
-      const d = +a.dataset.d!;
-      const next = d === 0 ? ymd(new Date()) : ymd(addDays(cur, d));
-      location.hash = `#/upcoming?from=${next < ymd(new Date()) ? ymd(new Date()) : next}`;
-      break;
-    }
-    case 'up-day': document.getElementById('day-' + a.dataset.d)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); break;
     case 'add-project': e.preventDefault(); projectDialog({ space: a.dataset.space! }); break;
     case 'project-menu': projectMenu(a, a.dataset.space!, a.dataset.id!); break;
     case 'section-menu': sectionMenu(a, a.dataset.space!, a.dataset.id!); break;
@@ -142,6 +148,11 @@ document.addEventListener('click', e => {
     case 'load-issues': loadIssues(); break;
     case 'open-issue': if (!target.closest('a')) openIssue(a.dataset.key!); break;
     case 'reply-issue': replyIssue(a.dataset.key!); break;
+    case 'entry-done': e.stopPropagation(); toggleEntry(a); break;
+    case 'entry-open': openEntry(a); break;
+    case 'message-done': e.stopPropagation(); dismissMessage(a); break;
+    case 'announce': announceDialog(a.dataset.space); break;
+    case 'fit-more': showAll(a); break;
     case 'theme': cycleTheme(); break;
     case 'open-drawer': document.body.classList.add('drawer'); break;
     case 'close-drawer': document.body.classList.remove('drawer'); break;
@@ -197,7 +208,7 @@ document.addEventListener('keydown', e => {
   if (typing || e.metaKey || e.ctrlKey || e.altKey || hasLayers()) return;
   if (gPending) {
     gPending = false;
-    const to = { i: '#/inbox', t: '#/today', u: '#/upcoming', s: '#/secretary' }[e.key];
+    const to = { i: '#/inbox', t: '#/board', r: '#/review', u: '#/upcoming', m: '#/messages', s: '#/secretary' }[e.key];
     if (to) { e.preventDefault(); location.hash = to; }
     return;
   }
@@ -241,6 +252,8 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) wake
 setInterval(refresh, 15000);
 setInterval(refreshIssues, 5000);
 addEventListener('hashchange', route);
+let fitTimer = 0;
+addEventListener('resize', () => { window.clearTimeout(fitTimer); fitTimer = window.setTimeout(fitDashboard, 100); });
 // Re-render at midnight so "Today" moves on.
 let day = ymd(new Date());
 setInterval(() => { if (ymd(new Date()) !== day) { day = ymd(new Date()); render(); } }, 60000);

@@ -306,6 +306,10 @@ mark { background: var(--accent-soft); color: inherit; border-radius: 2px; }
 .detail-side { width: 290px; flex: none; background: var(--bg3); overflow-y: auto; padding: 12px 16px; border-bottom-right-radius: 12px; }
 .detail-title { display: flex; gap: 8px; align-items: flex-start; }
 .detail-title textarea { flex: 1; font-size: 20px; font-weight: 700; line-height: 28px; border: 1px solid transparent; border-radius: 6px; padding: 0 4px; resize: none; background: none; outline: 0; overflow: hidden; }
+.detail-name { display: block; width: calc(100% - 32px); margin: 2px 0 4px 32px; padding: 2px 4px; font-size: 13px; color: var(--text2); border: 1px solid transparent; border-radius: 6px; background: none; outline: 0; }
+.detail-name:hover { border-color: var(--border); }
+.detail-name:focus { border-color: var(--border-focus); color: var(--text); }
+.detail-name::placeholder { color: var(--text3); }
 .detail-title textarea:hover, .detail-desc textarea:hover { border-color: var(--border); }
 .detail-title textarea:focus, .detail-desc textarea:focus { border-color: var(--border-focus); }
 .detail-desc { margin: 4px 0 16px 32px; }
@@ -410,3 +414,101 @@ mark { background: var(--accent-soft); color: inherit; border-radius: 2px; }
   input:not([type=checkbox]):not([type=radio]), textarea, select { font-size: 16px; }
   .capture textarea, .search-box input, .dp input.dp-text, .detail-desc textarea, .comment-input textarea, .qa-desc { font-size: 16px; }
 }
+
+/* ---------- dashboards (docs/dashboard.md): boxes, list lines, the fitted flow, family columns, person week ---------- */
+.box { display: flex; align-items: flex-start; gap: 6px; margin: 0 0 6px; padding: 6px 6px 6px 10px; break-inside: avoid;
+  background: var(--raised); border: 1px solid var(--border); border-left: 4px solid var(--band, var(--border)); border-radius: 10px; color: inherit; text-decoration: none; }
+[data-fit] > [hidden] { display: none !important; }
+.box.s-big { min-height: 64px; }
+.box .b-main { flex: 1; min-width: 0; cursor: pointer; }
+/* The title: up to two lines, the second one smaller; the name: one line. */
+.box .b-title { font-size: 13px; line-height: 17px; font-weight: 600; overflow: hidden; max-height: 37px; hyphens: auto; overflow-wrap: break-word; }
+.box .b-title::first-line { font-size: 15px; line-height: 20px; }
+.box .b-title.named { font-size: 15px; line-height: 20px; max-height: 20px; white-space: nowrap; text-overflow: ellipsis; }
+.box .b-time { font-variant-numeric: tabular-nums; margin-right: 6px; color: var(--accent-text); }
+.box .b-detail { font-size: 12px; line-height: 16px; color: var(--text2); margin-top: 1px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.box .b-check { width: 26px; height: 26px; display: grid; place-items: center; flex: none; margin: -2px -2px 0 0; }
+.box .b-check .ring { width: 22px; height: 22px; border-radius: 50%; border: 1.5px solid var(--text3); display: grid; place-items: center; color: var(--text3); }
+.box .b-check .ring svg { opacity: 0; }
+.box .b-check:hover:not(:disabled) .ring { background: var(--hover); }
+.box .b-check:hover:not(:disabled) .ring svg { opacity: 1; }
+.box.important { background: var(--accent-soft); border-color: var(--accent); }
+.box.important .b-title { color: var(--accent-text); }
+.box.carried { background: repeating-linear-gradient(135deg, var(--raised) 0 6px, var(--bg3) 6px 12px); }
+.box.carried .b-title, .box.carried .b-detail { background: var(--raised); width: fit-content; max-width: 100%; padding-right: 4px; }
+.box.stale .b-detail { color: var(--d-tomorrow); }
+.box.done { border-style: dashed; background: transparent; }
+.box.done .b-title { text-decoration: line-through; color: var(--text3); }
+.box.done .b-time { color: var(--text3); }
+.box.done .b-check .ring { background: var(--text3); border-color: var(--text3); color: var(--on-accent); }
+.box.done .b-check .ring svg { opacity: 1; }
+.box.message { background: var(--p3-soft); border-color: transparent; border-left-color: var(--p3); border-radius: 10px 10px 10px 2px; }
+.box.overdue-box { border-left-color: var(--d-overdue); }
+.box.overdue-box .b-title { color: var(--d-overdue); }
+.box.list-box { display: block; border-left-color: var(--border); padding-top: 4px; padding-bottom: 4px; }
+.box.list-box .b-main { cursor: default; }
+.lb-title { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--text3); margin-bottom: 2px; }
+.box.more-box { width: 100%; justify-content: center; align-items: center; font-weight: 600; color: var(--accent-text); border-left-color: var(--border); cursor: pointer; }
+.box .lock { color: var(--text3); margin-right: 4px; vertical-align: -1px; }
+
+.dl { display: flex; gap: 8px; align-items: baseline; padding: 2px 0; font-size: 13px; line-height: 18px; cursor: pointer; color: var(--text2); }
+.dl:hover { color: var(--text); }
+.dl .dl-day { width: 28px; flex: none; color: var(--text3); font-weight: 600; }
+.dl .dl-time { flex: none; font-variant-numeric: tabular-nums; }
+.dl .dl-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+.dl .dl-who { flex: none; color: var(--text3); font-size: 12px; }
+.dl.done .dl-title { text-decoration: line-through; color: var(--text3); }
+.dash-list { margin: 4px 0 10px; }
+.dash-empty { padding: 4px 0 8px; }
+
+/* One flow in columns, filled top to bottom then across; the height is set to the screen by fitDashboard(). */
+.flow { columns: 230px; column-gap: 12px; column-fill: auto; overflow: hidden; margin-top: 12px; }
+.flow.free { column-fill: balance; overflow: visible; }
+
+.fam-grid { display: grid; grid-template-columns: repeat(var(--cols), minmax(180px, 1fr)); gap: 0 12px; margin-top: 8px; overflow-x: auto; }
+.fam-col { min-width: 0; }
+.fam-head { font-size: 16px; font-weight: 700; padding: 6px 0; border-bottom: 2px solid var(--text); margin-bottom: 8px; }
+.fam-head a { color: inherit; text-decoration: none; }
+.fam-head a:hover { text-decoration: underline; }
+.fam-flow { overflow: hidden; }
+.fam-flow.free { overflow: visible; }
+
+.wk-scroll { overflow-x: auto; margin-top: 12px; }
+.wk-grid { display: grid; grid-template-columns: repeat(7, minmax(150px, 1fr)); gap: 0 10px; }
+.wk-day { min-width: 0; }
+.wk-head { font-weight: 700; padding: 6px 0; border-bottom: 2px solid var(--border); margin-bottom: 8px; }
+.wk-day.today .wk-head { border-color: var(--accent); color: var(--accent-text); }
+
+.plan-lines { font-size: 12px; color: var(--text2); padding: 4px 0 2px 32px; display: flex; flex-wrap: wrap; gap: 2px; align-items: center; }
+.plan-lines .pl-done { text-decoration: line-through; color: var(--text3); }
+
+#view.wide { max-width: 1600px; padding-left: 32px; padding-right: 32px; }
+#view.mid { max-width: 1200px; }
+@media (max-width: 767px) {
+  #view.wide { padding: 0 16px calc(96px + env(safe-area-inset-bottom)); }
+  .flow { columns: auto; }
+  .fam-grid { grid-template-columns: repeat(var(--cols), minmax(160px, 1fr)); }
+}
+.review-link { display: inline-flex; align-items: center; gap: 6px; margin: 10px 0 4px; color: var(--d-overdue); font-size: 13px; font-weight: 600; text-decoration: none; }
+.review-link:hover { text-decoration: underline; }
+
+/* add task: who */
+.qa-foot .who-pick { height: 28px; padding: 0 6px; border-radius: 6px; border: 1px solid var(--border); background: transparent; color: var(--text2); font: inherit; font-weight: 600; max-width: 30%; }
+.qa-foot .who-pick.set { color: var(--accent-text); border-color: var(--accent); }
+
+/* messages */
+.msg-row { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--divider); }
+.msg-main { flex: 1; min-width: 0; }
+.msg-text { font-weight: 600; }
+.msg-meta { font-size: 12.5px; margin-top: 2px; }
+
+/* a deadline today or passed */
+.box.due-now { --band: var(--p1) !important; }
+.box.due-now .b-detail { color: var(--p1); font-weight: 600; }
+
+/* plan */
+.plan-row .t-body { padding-left: 4px; }
+.plan-lines { list-style: none; margin: 0; padding: 0; }
+.plan-line { display: flex; gap: 10px; align-items: baseline; padding: 6px 0; border-bottom: 1px solid var(--divider); font-size: 13.5px; }
+.plan-line .pl-day { width: 52px; flex: none; color: var(--text2); font-weight: 600; }
+.plan-line.skipped .pl-what { text-decoration: line-through; color: var(--text2); }

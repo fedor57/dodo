@@ -26,7 +26,8 @@ export function openQuickAdd(defaults: QuickAddDefaults = {}): Layer | void {
     space, projectId: defaults.projectId || inboxOf(space)?.id, sectionId: defaults.sectionId || null, parentId: defaults.parentId || null,
     due: defaults.date ? { date: defaults.date, string: '', recurring: false } : null,
   };
-  const st: { skip: TokenType[]; manual: Partial<Picked>; parsed: QuickAdd<ReturnType<typeof parseProjects>[number]> | null } = { skip: [], manual: {}, parsed: null };
+  // who: one person, 'all', or '' (not decided); several people are set in the task's details
+  const st: { skip: TokenType[]; manual: Partial<Picked>; parsed: QuickAdd<ReturnType<typeof parseProjects>[number]> | null; who: string } = { skip: [], manual: {}, parsed: null, who: '' };
   // st.parsed is set by the first draw(), before anything else reads it.
   const getParsed = () => { if (!st.parsed) throw new Error('quick add not drawn yet'); return st.parsed; };
   const projects = parseProjects();
@@ -35,7 +36,7 @@ export function openQuickAdd(defaults: QuickAddDefaults = {}): Layer | void {
       <div class="qa-field"><div class="backdrop"></div><input placeholder="Task name" autocomplete="off" spellcheck="true" enterkeyhint="send"></div>
       <textarea class="qa-desc" rows="1" placeholder="Description"></textarea>
       <div class="qa-chips"></div></div>
-    <div class="qa-foot"><button class="proj-btn" data-k="project"></button><span class="grow"></span>
+    <div class="qa-foot"><button class="proj-btn" data-k="project"></button><select class="who-pick" data-k="who" aria-label="Who" hidden></select><span class="grow"></span>
       <button class="btn secondary" data-k="cancel">Cancel</button><button class="btn primary" data-k="submit" disabled>Add task</button></div></div>`);
   const input = box.querySelector('input')!;
   const back = box.querySelector<HTMLElement>('.backdrop')!;
@@ -43,6 +44,20 @@ export function openQuickAdd(defaults: QuickAddDefaults = {}): Layer | void {
   const chips = box.querySelector<HTMLElement>('.qa-chips')!;
   const submitBtn = box.querySelector<HTMLButtonElement>('[data-k=submit]')!;
   const projBtn = box.querySelector<HTMLButtonElement>('[data-k=project]')!;
+  const whoPick = box.querySelector<HTMLSelectElement>('[data-k=who]')!;
+  whoPick.onchange = () => { st.who = whoPick.value; whoPick.classList.toggle('set', !!st.who); input.focus(); };
+  // Who: only in shared Spaces; the choices follow the Space the task goes to.
+  let whoSpace = '';
+  const drawWho = (space: string) => {
+    if (space === whoSpace) return;
+    whoSpace = space;
+    const members = spaceOf(space)?.members ?? [];
+    whoPick.hidden = members.length < 2;
+    if (!members.some(m => m.email === st.who) && st.who !== 'all') st.who = '';
+    whoPick.innerHTML = `<option value="">Who?</option><option value="all">All</option>${members.map(m => `<option value="${esc(m.email)}">${esc(m.name)}</option>`).join('')}`;
+    whoPick.value = st.who;
+    whoPick.classList.toggle('set', !!st.who);
+  };
 
   const value = () => {
     const p = getParsed();
@@ -67,6 +82,7 @@ export function openQuickAdd(defaults: QuickAddDefaults = {}): Layer | void {
       <button class="chip-btn${v.deadline ? ' set' : ''}" data-k="deadline">${icon.target(14)} ${v.deadline ? `<span class="d-${dateTone(v.deadline) === 'overdue' ? 'overdue' : 'later'}">${esc(fmtDate(v.deadline))}</span>${x('deadline')}` : 'Deadline'}</button>
       <button class="chip-btn${v.priority < 4 ? ' set' : ''}" data-k="priority"><span style="color:${priorityColor(v.priority)}">${icon.flag(14, v.priority < 4 ? 'currentColor' : 'none')}</span> ${v.priority < 4 ? `P${v.priority}${x('priority')}` : 'Priority'}</button>`;
     projBtn.innerHTML = locationLabel(v.loc.space, v.loc.projectId, v.loc.sectionId) + icon.chevron(14);
+    drawWho(v.loc.space);
     submitBtn.disabled = !v.title.trim();
   };
 
@@ -125,9 +141,9 @@ export function openQuickAdd(defaults: QuickAddDefaults = {}): Layer | void {
     if (!v.title.trim()) return;
     const body: NewTask = {
       space: v.loc.space, title: v.title, description: desc.value.trim(), projectId: v.loc.projectId, sectionId: v.loc.sectionId || null,
-      priority: v.priority, due: v.due, deadline: v.deadline, ...(def.parentId && v.loc.space === def.space ? { parentId: def.parentId } : {}),
+      priority: v.priority, due: v.due, deadline: v.deadline, ...(st.who && !whoPick.hidden ? { who: st.who } : {}), ...(def.parentId && v.loc.space === def.space ? { parentId: def.parentId } : {}),
     };
-    input.value = ''; desc.value = ''; st.skip = []; st.manual = {};
+    input.value = ''; desc.value = ''; st.skip = []; st.manual = {}; st.who = ''; whoSpace = '';
     draw();
     try {
       await addTask(body);

@@ -1,8 +1,8 @@
 // The sidebar: user, navigation, favorites and each Space's projects.
-import { S, openTasks, treeOf, writable, multiSpace, homeSpace, inboxOf, filterTasks, todayStr, problemCount } from './core.ts';
+import { S, openTasks, treeOf, writable, multiSpace, problemCount } from './core.ts';
 import { esc, hash } from './markup.ts';
 import { icon } from './icons.ts';
-import type { Dated } from './core.ts';
+import { reviewItems } from './dashboard.ts';
 import type { Project } from '../shared/types.ts';
 
 // A sidebar count: a number, '' for none, or one that can be highlighted.
@@ -11,12 +11,8 @@ type Count = number | string | { n: number | string; alert: boolean };
 export function renderSidebar() {
   const v = S.view;
   const open = openTasks();
-  const t0 = todayStr();
-  const dueToday = filterTasks(open).filter((t): t is Dated => !!t.due && t.due.date.slice(0, 10) <= t0);
-  const overdue = dueToday.some(t => t.due.date.slice(0, 10) < t0);
+  const rv = reviewItems();
   const count = (space: string, pid: string) => open.filter(t => t.space === space && t.projectId === pid).length || '';
-  const home = homeSpace();
-  const inbox = home && inboxOf(home);
   const active = (name: string, params: Record<string, string> = {}) => v.name === name && Object.entries(params).every(([k, x]) => v.params[k] === x) ? ' active' : '';
   const nav = (href: string, ic: string, label: string, cnt: Count = '', cls = '') => `<a class="nav-item${cls}" href="${href}"><span class="ic">${ic}</span><span class="label">${label}</span><span class="count${typeof cnt === 'object' && cnt.alert ? ' alert' : ''}">${typeof cnt === 'object' ? cnt.n : cnt}</span></a>`;
   const favs = S.projects.filter(p => p.favorite);
@@ -27,9 +23,10 @@ export function renderSidebar() {
       ${S.auth === 'cloudflare' ? `<a class="icon-btn" href="/cdn-cgi/access/logout" title="Sign out">${icon.logout(16)}</a>` : ''}</div>
     <button class="nav-item add" data-action="quick-add" style="width:100%"><span class="ic">${icon.plus(20)}</span><span class="label">Add task</span></button>
     ${nav('#/search', icon.search(), 'Search', '', active('search'))}
-    ${inbox ? nav('#/inbox', icon.inbox(), 'Inbox', count(home, inbox.id), active('inbox')) : ''}
-    ${nav('#/today', icon.today(), 'Today', { n: dueToday.length || '', alert: overdue }, active('today'))}
+    ${nav('#/board', icon.today(), 'Board', '', active('today'))}
+    ${nav('#/review', icon.inbox(), 'Review', { n: rv.inbox.length + rv.overdue.length + rv.ending.length || '', alert: rv.overdue.length > 0 }, active('review') || active('inbox'))}
     ${nav('#/upcoming', icon.upcoming(), 'Upcoming', '', active('upcoming'))}
+    ${S.spaces.some(s => s.members.length > 1) ? nav('#/messages', icon.megaphone(), 'Messages', S.spaces.reduce((n, s) => n + (s.members.length > 1 ? s.announcements.length : 0), 0) || '', active('messages')) : ''}
     ${problemCount() ? nav('#/problems', icon.warn(), 'Data problems', { n: problemCount(), alert: true }, active('problems')) : ''}
     ${nav('#/secretary', icon.message(), 'Secretary', S.issues.filter(i => i.next === 'you').length ? { n: S.issues.filter(i => i.next === 'you').length, alert: true } : '', active('secretary'))}`;
 
@@ -41,14 +38,14 @@ export function renderSidebar() {
     const key = 'space:' + sp.id;
     const collapsed = S.collapsed[key];
     html += `<div class="sb-group"><div class="sb-head">
-        <a class="label" href="#/space/${sp.id}" title="Overview of ${esc(sp.name)}" style="text-decoration:none">${multiSpace() ? esc(sp.name) : 'My Projects'}</a>
+        <a class="label" href="#/space/${sp.id}" title="Board of ${esc(sp.name)}" style="text-decoration:none">${multiSpace() ? esc(sp.name) : 'My Projects'}</a>
         ${writable(sp.id) ? `<button class="hover-btn" data-action="add-project" data-space="${sp.id}" title="Add project">${icon.plus(16)}</button>` : ''}
         <button class="hover-btn chev${collapsed ? ' collapsed' : ''}" data-action="toggle" data-key="${key}" title="Collapse">${icon.chevron(16)}</button></div>`;
     if (!collapsed) {
-      if (sp.members.length > 1) html += nav(`#/space/${sp.id}`, icon.people(), 'Overview', '', active('space', { space: sp.id }));
+      html += nav(`#/space/${sp.id}`, sp.members.length > 1 ? icon.people() : icon.person(), 'Board', '', active('space', { space: sp.id }));
+      if (!sp.board) html += nav(`#/plan/${sp.id}`, icon.repeat(), 'Plan', '', active('plan', { space: sp.id }));
       let hideBelow = null;
       for (const { p, depth, hasChildren } of treeOf(sp.id)) {
-        if (p.inbox && sp.id === home) continue;
         if (hideBelow !== null && depth > hideBelow) continue;
         hideBelow = null;
         const pc = S.collapsed['p:' + sp.id + '/' + p.id];

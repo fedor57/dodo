@@ -1,9 +1,12 @@
 // The in-memory model of a Space, as the server holds it after parsing the files (format.ts).
 // Paths are repo-relative with "/": a task is its file path without ".yaml", a project its folder.
 // The API shapes (shared/types.ts) are built from these in api/shape.ts.
-import type { Priority, Role } from '../shared/types.ts';
+import type { Priority, Role, PlanEntry } from '../shared/types.ts';
+import type { Announcement } from '../shared/lines.ts';
+import type { Weekday } from '../shared/rhythm.ts';
 import type { Space } from './store.ts';
 import type { OAuth } from './oauth.ts';
+import type { Google } from './google.ts';
 
 /** A value parsed from YAML. */
 export type Yaml = string | number | boolean | null | Yaml[] | { [key: string]: Yaml };
@@ -16,20 +19,41 @@ export interface TaskComment {
   text: string;
 }
 
-/** What a task file holds, in memory. */
+/** Who a record concerns: everyone in the Space ('all'), or members' names as written. */
+export type People = 'all' | string[];
+
+/** What a task file holds, in memory. The rhythm fields keep the text as written (kinds/task.ts). */
 export interface TaskFile {
   path: string;
   title: string;
+  /** what the family calls it ("Кифер"): shown on boxes and in small print in place of the title */
+  name: string | null;
+  /** who it concerns; null = not decided yet (shown as everyone) */
+  who: People | null;
+  /** fixed time: "2026-12-03 10:00" or "every tue 17:00" */
+  at: string | null;
   /** "YYYY-MM-DD" or "YYYY-MM-DDTHH:MM", local to the Space */
   due: string | null;
   /** the recurrence phrase ("every monday") */
   repeat: string | null;
+  /** soft interval: "weekly", "4 days" */
+  cadence: string | null;
+  /** weekly target: "5x/week", "3h/week" */
+  aim: string | null;
+  /** preferred weekdays, as written: ["mon", "wed"] or ["weekdays"] */
+  days: string[];
+  /** preferred slot (space.yaml slots) */
+  slot: string | null;
+  /** duration of one go: "30m", "1h30m" */
+  effort: string | null;
+  /** with several people in who: take turns ("weekly") */
+  rotate: string | null;
+  /** "YYYY-MM-DD": a repeating item is planned up to this date (then reviewed: extend or let end) */
+  until: string | null;
   priority: Priority;
   section: string | null;
   /** "YYYY-MM-DD" */
   deadline: string | null;
-  /** member names (or emails), as written in the file */
-  assignee: string[];
   source: string | null;
   /** local stamp when completed; `true` = completed, time unknown */
   done: string | true | null;
@@ -40,6 +64,62 @@ export interface TaskFile {
   description: string;
   comments: TaskComment[];
   /** keys dodo does not know, kept as they are */
+  extra: YamlMap;
+}
+
+/** A plan file: plan/<period>.yaml (docs/items-and-plan.md §6). A week has day lines and may
+ * have goals; a month or a year has goals. Lines dodo cannot read are kept as written (BadLine)
+ * and moved into `comments` the next time dodo writes the file. */
+export interface PlanFile {
+  path: string;
+  /** "2026-W49", "2026-12", "2026" */
+  period: string;
+  status: string | null;
+  note: string | null;
+  days: Partial<Record<Weekday, PlanEntry[]>>;
+  todo: PlanEntry[];
+  doing: PlanEntry[];
+  done: PlanEntry[];
+  review: string | null;
+  comments: TaskComment[];
+  extra: YamlMap;
+}
+
+/** sources/calendar/<calendar>/<name>.yaml: one event, or a recurring series (written by the sync) */
+export interface EventFile {
+  path: string;
+  /** "ical:<UID>", "ical:<UID>#<date>" for a moved occurrence */
+  id: string;
+  calendar: string;
+  title: string;
+  name: string | null;
+  who: People | null;
+  start: string;
+  end: string | null;
+  repeat: string | null;
+  except: string[];
+  location: string | null;
+  url: string | null;
+  extra: YamlMap;
+}
+
+/** A calendar the server reads (data/config.json: the URL is a secret, so it stays out of the repo). */
+export interface CalendarConfig {
+  /** the Space it is synced into */
+  space: string;
+  /** folder name under sources/calendar/ */
+  id: string;
+  /** read with a connected Google account (google.ts): the account's email and the calendar's id */
+  google?: { account: string; calendar: string };
+  /** or the calendar's secret iCal (.ics) address */
+  url?: string;
+  /** who events are for when the title and attendees name nobody: "All", a member, or absent */
+  who?: string | string[];
+}
+
+/** announcements.yaml */
+export interface AnnouncementsFile {
+  announcements: Announcement[];
   extra: YamlMap;
 }
 
@@ -89,21 +169,37 @@ export interface SpaceMember {
   [key: string]: Yaml | undefined;
 }
 
+/** Day planning in a Space: off, or week files with day lines (docs/items-and-plan.md §9). */
+export type PlanMode = 'off' | 'week';
+
 /** space.yaml */
 export interface SpaceFile {
   name: string;
   color: string;
   timezone: string;
+  plan: PlanMode;
+  /** another Space (id) whose family Board also shows this Space's entries, e.g. a child's study Space */
+  board: string | null;
+  /** slot name -> "HH:MM-HH:MM", in display order; slots_weekend for Saturday and Sunday */
+  slots: Record<string, string>;
+  slots_weekend: Record<string, string>;
   members: SpaceMember[];
   /** names of top-level project folders, in display order */
   order: string[];
   extra: YamlMap;
 }
 
+export type { PlanEntry };
+
 export interface SpaceData {
   space: SpaceFile;
   projects: Project[];
   tasks: Task[];
+  /** plan files by period */
+  plans: Map<string, PlanFile>;
+  announcements: AnnouncementsFile;
+  /** calendar events by path */
+  events: Map<string, EventFile>;
 }
 
 /** Who a change is made for: the person, the agent acting for them, the request it belongs to. */
@@ -132,6 +228,9 @@ export interface Config {
   github?: { appId: number | string; privateKeyPath: string };
   auth?: { mode?: 'cloudflare' | 'dev'; teamDomain?: string; aud?: string; devEmail?: string };
   apiTokens?: { name?: string; client?: string; email: string; sha256: string }[];
+  calendars?: CalendarConfig[];
+  /** the Google OAuth client (a downloaded client JSON file), for connecting Google accounts */
+  google?: { clientFile: string };
 }
 
 /** Who sent a request: the person, and the agent acting for them (null for a person in the browser). */
@@ -150,6 +249,8 @@ export interface App {
   configPath: string;
   spaces: Space[];
   oauth: OAuth;
+  /** connected Google accounts (calendars) */
+  google: Google;
   /** API tokens for local tools by their sha256: config.apiTokens */
   apiTokens: Map<string, Who>;
 }

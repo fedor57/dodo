@@ -1,5 +1,6 @@
 // Who am I, my Spaces, the whole state the app shows (polled), and sync now.
 import { githubConfigured } from '../../github.ts';
+import { syncCalendars } from '../../calendar.ts';
 import { authMode } from '../../config.ts';
 import { inScope } from '../../identity.ts';
 import { conventionsOf, stateOf } from '../shape.ts';
@@ -8,7 +9,8 @@ import type * as ApiT from '../../../shared/types.ts';
 import type { App, User } from '../../types.ts';
 import type { Router } from '../router.ts';
 
-export function stateRoutes({ route }: Router, { config }: App): void {
+export function stateRoutes({ route }: Router, app: App): void {
+  const { config } = app;
   route('GET', '/api/me', ({ user }) => ({
     email: user.email, name: user.name, github: githubConfigured(), auth: authMode(config),
     spaces: user.visible.map(({ s, role }) => ({ id: s.id, name: s.data.space.name, role })),
@@ -34,7 +36,9 @@ export function stateRoutes({ route }: Router, { config }: App): void {
   });
 
   route('POST', '/api/sync', async ({ user, query }) => {
-    await Promise.all(inScope(user, query.space).map(v => v.s.syncNow()));
+    const list = inScope(user, query.space);
+    // calendars too, but the button does not wait for a slow one
+    await Promise.all([...list.map(v => v.s.syncNow()), Promise.race([syncCalendars(app, list.map(v => v.s.id)), new Promise(r => setTimeout(r, 8000))])]);
     return { ok: true };
   });
 }

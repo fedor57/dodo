@@ -3,8 +3,9 @@
 // returns the new path of the item it changed. Files hold content only: no ids, no order
 // numbers, no bookkeeping dates (git has those).
 import { fail } from './errors.ts';
-import { serializeTask, serializeProject, serializeSpace, projectReadme, slugify, localStamp } from './format.ts';
-import { nextDueDate, fromYmd, ymd } from '../shared/dates.ts';
+import { serializeProject, serializeSpace, projectReadme, slugify, localStamp } from './format.ts';
+import { serializeTask } from './kinds/task.ts';
+import { nextDueDate, fromYmd, ymd, addDays } from '../shared/dates.ts';
 import type { Priority } from '../shared/types.ts';
 import type { Tx } from './store.ts';
 import type { Project, ProjectFile, SpaceData, Task, TaskFile } from './types.ts';
@@ -31,7 +32,10 @@ const stamp = (data: SpaceData): string => localStamp(data.space.timezone);
 const writeTask = (tx: Tx, t: TaskFile): Promise<void> => tx.write(t.path + '.yaml', serializeTask({ ...t, updatedFile: null }));
 
 // ---------- tasks ----------
-const TASK_FIELDS = ['title', 'description', 'priority', 'due', 'repeat', 'deadline', 'assignee', 'source', 'section'] as const;
+const TASK_FIELDS = [
+  'title', 'name', 'description', 'priority', 'due', 'repeat', 'deadline', 'who', 'source', 'section',
+  'at', 'cadence', 'aim', 'days', 'slot', 'effort', 'rotate', 'until',
+] as const;
 type TaskField = typeof TASK_FIELDS[number];
 
 /** Task fields as the engine takes them (checked by the caller), plus where the task goes. */
@@ -50,7 +54,11 @@ export async function createTask(tx: Tx, data: SpaceData, f: TaskPatch & { title
   if (section && !findProject(data, projectPath).sections.includes(section)) fail(400, `No section "${section}" in ${projectPath}`);
   const slug = await tx.freeSlug(folder, slugify(f.title));
   // A task file with every field (undefined ones are not written, as before).
-  const t = { path: `${folder}/${slug}`, extra: {}, comments: [], description: '', priority: 4 as Priority } as unknown as TaskFile;
+  const t: TaskFile = {
+    path: `${folder}/${slug}`, extra: {}, comments: [], description: '', priority: 4 as Priority, title: f.title, name: null, who: null,
+    at: null, due: null, repeat: null, cadence: null, aim: null, days: [], slot: null, effort: null, rotate: null, until: null,
+    section: null, deadline: null, source: null, done: null, createdFile: null, updatedFile: null,
+  };
   assignFields(t, f, k => f[k] !== undefined);
   t.section = section;
   await writeTask(tx, t);
@@ -88,13 +96,20 @@ export async function updateTask(tx: Tx, data: SpaceData, path: string, patch: T
   return next;
 }
 
+/** Days from a's date to b's date ("YYYY-MM-DD[THH:MM]"). */
+const dayGap = (a: string, b: string): number => Math.round((fromYmd(b.slice(0, 10)).getTime() - fromYmd(a.slice(0, 10)).getTime()) / 864e5);
+const plusDays = (date: string, n: number): string => ymd(addDays(fromYmd(date.slice(0, 10)), n));
+
+/** Complete a task. A repeating one moves to its next date instead, and its deadline with it (the
+ * same number of days after the start); past `until` it ends (completed like a one-off). */
 export async function completeTask(tx: Tx, data: SpaceData, path: string): Promise<{ path: string; previousDate?: string }> {
   const t = copy(findTask(data, path));
   const now = stamp(data);
   if (t.repeat && t.due) {
     const next = nextDueDate({ date: t.due, string: t.repeat, recurring: true }, todayIn(data.space.timezone));
-    if (next) {
+    if (next && !(t.until && next.slice(0, 10) > t.until)) {
       const previousDate = t.due;
+      if (t.deadline) t.deadline = plusDays(next, dayGap(t.due, t.deadline));
       t.due = next;
       await writeTask(tx, t);
       await tx.append(`log/${now.slice(0, 7)}.md`, `- ${now} [[${path}]] ${t.title.replace(/\n/g, ' ')}\n`);
@@ -111,7 +126,10 @@ export async function completeTask(tx: Tx, data: SpaceData, path: string): Promi
 
 export async function reopenTask(tx: Tx, data: SpaceData, path: string, previousDate?: string | null): Promise<string> {
   const t = copy(findTask(data, path));
-  if (previousDate && t.due) t.due = previousDate; // undo a recurring completion
+  if (previousDate && t.due) { // undo a recurring completion: the start and the deadline go back
+    if (t.deadline) t.deadline = plusDays(previousDate, dayGap(t.due, t.deadline));
+    t.due = previousDate;
+  }
   t.done = null;
   await writeTask(tx, t);
   return path;

@@ -15,7 +15,8 @@ import { fileURLToPath } from 'node:url';
 import { parseRecurrence, firstOccurrence, parseDue, ymd, fromYmd, MON_SHORT } from '../shared/dates.ts';
 import { validateSpace } from './validate.ts';
 import { commitAll } from './init-space.ts';
-import { parseSpace, serializeSpace, serializeTask, serializeProject, slugify, uniqueSlug, localStamp } from '../server/format.ts';
+import { parseSpace, serializeSpace, serializeProject, slugify, uniqueSlug, localStamp } from '../server/format.ts';
+import { serializeTask } from '../server/kinds/task.ts';
 import type { Due } from '../shared/types.ts';
 import type { ProjectFile, SpaceFile } from '../server/types.ts';
 
@@ -316,11 +317,12 @@ export function todoistToFiles({ projects, sections, tasks }: Omit<Imported, 'wa
       files.push({
         path: p + '.yaml',
         text: serializeTask({
-          path: p, extra: {}, title: t.content.replace(/\s*\n\s*/g, ' ').trim(), description: t.description.trim(),
+          path: p, extra: {}, title: t.content.replace(/\s*\n\s*/g, ' ').trim(), description: t.description.trim(), name: null, who: null,
+          at: null, cadence: null, aim: null, days: [], slot: null, effort: null, rotate: null, until: null,
           due: t.due?.date ?? null, repeat: t.due?.recurring ? t.due.string : null,
           priority: ([1, 2, 3, 4].includes(t.priority) ? t.priority : 4) as 1 | 2 | 3 | 4,
           section: !parentId && t.sectionId ? sectionName.get(t.sectionId) ?? null : null,
-          deadline: t.deadline, assignee: [], source: 'Todoist', done: null,
+          deadline: t.deadline, source: 'Todoist', done: null,
           createdFile: older(t.createdAt), updatedFile: older(t.updatedAt),
           comments: t.comments.map(c => ({ at: localStamp(tz, new Date(c.postedAt)), author: c.author || '', text: c.text.trim() })),
         }),

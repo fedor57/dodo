@@ -9,6 +9,9 @@ import { loadConfig, authMode } from './config.ts';
 import { openSpaces } from './store.ts';
 import { tokenFor, githubConfigured } from './github.ts';
 import { OAuth } from './oauth.ts';
+import { Google } from './google.ts';
+import { syncCalendars } from './calendar.ts';
+import { serveGoogle } from './http/google.ts';
 import { authenticate, tokenTable, userFor } from './identity.ts';
 import { errorReply, fail } from './errors.ts';
 import * as engine from './engine.ts';
@@ -16,6 +19,7 @@ import { createRouter } from './api/router.ts';
 import { stateRoutes } from './api/routes/state.ts';
 import { taskRoutes } from './api/routes/tasks.ts';
 import { batchRoutes } from './api/routes/batch.ts';
+import { planRoutes } from './api/routes/plans.ts';
 import { projectRoutes } from './api/routes/projects.ts';
 import { sectionRoutes } from './api/routes/sections.ts';
 import { dueRoutes } from './api/routes/due.ts';
@@ -29,10 +33,11 @@ import type { App } from './types.ts';
 // Start in this order: config, Spaces, routes, UI build, listen.
 const { config, configPath } = await loadConfig();
 const spaces = await openSpaces(config, { gitAuthor: config.gitAuthor, tokenFor: githubConfigured() ? tokenFor : null });
-const app: App = { config, configPath, spaces, oauth: new OAuth(path.join(path.dirname(configPath), 'oauth.json')), apiTokens: tokenTable(config) };
+const app: App = { config, configPath, spaces, oauth: new OAuth(path.join(path.dirname(configPath), 'oauth.json')), apiTokens: tokenTable(config),
+  google: new Google(path.join(path.dirname(configPath), 'google-tokens.json'), config.google?.clientFile ? path.resolve(path.dirname(configPath), config.google.clientFile.replace(/^~(?=\/)/, process.env.HOME || '~')) : null) };
 
 const router = createRouter();
-for (const routes of [stateRoutes, taskRoutes, batchRoutes, projectRoutes, sectionRoutes, dueRoutes, issueRoutes]) routes(router, app);
+for (const routes of [stateRoutes, taskRoutes, batchRoutes, planRoutes, projectRoutes, sectionRoutes, dueRoutes, issueRoutes]) routes(router, app);
 
 await buildUiOnStart(app);
 
@@ -45,6 +50,7 @@ const server = http.createServer(async (req, res) => {
     if (/^\/(mcp|oauth\/|\.well-known\/oauth-)/.test(url.pathname)) {
       if ((await serveMcpAndOAuth(app, router, req, res, url)) !== false) return;
     }
+    if (url.pathname === '/google' || url.pathname.startsWith('/google/')) return await serveGoogle(app, req, res, url);
     if (!url.pathname.startsWith('/api/')) return await serveStatic(app, req, res, url.pathname);
     const who = await authenticate(app, req);
     const user = userFor(app, who);
@@ -83,3 +89,7 @@ setInterval(() => {
       .catch(e => console.error(`[${s.id}] archive failed: ${(e as Error).message}`));
   }
 }, 45000).unref();
+
+// Calendars (config `calendars`): shortly after start, then every 15 minutes.
+setTimeout(() => void syncCalendars(app, null, 0), 5000).unref();
+setInterval(() => void syncCalendars(app, null, 14 * 60000), 15 * 60000).unref();

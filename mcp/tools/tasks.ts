@@ -18,13 +18,13 @@ export function taskTools({ api, taskUrl, withRequest, spaces, spaceFor, resolve
           space: S('string', 'Only this Space.'),
           project: S('string', 'Only this project (id or name), including its sub-projects.'),
           search: S('string', 'Words that must all appear in the title or notes (case-insensitive).'),
-          assignee: S('string', 'Member name or email: tasks they take part in.'),
+          who: S('string', 'Member name or email: tasks that concern them (including All and not decided).'),
           due_by: S('string', 'Only tasks with a due date or deadline on or before YYYY-MM-DD (overdue included).'),
           limit: S('number', 'Default 100.'),
         },
       },
       annotations: { readOnlyHint: true },
-      async run(a: { space?: string; project?: string; search?: string; assignee?: string; due_by?: string; limit?: number }) {
+      async run(a: { space?: string; project?: string; search?: string; who?: string; due_by?: string; limit?: number }) {
         const space = a.space ? (await spaceFor(a.space)).id : null;
         let list = await api('GET /api/tasks', space ? `/api/tasks?space=${q(space)}` : '/api/tasks');
         if (a.project) {
@@ -35,10 +35,10 @@ export function taskTools({ api, taskUrl, withRequest, spaces, spaceFor, resolve
           const words = a.search.toLowerCase().split(/\s+/).filter(Boolean);
           list = list.filter(t => words.every(w => `${t.title}\n${t.description}`.toLowerCase().includes(w)));
         }
-        if (a.assignee) { // by email or member name
-          const who = a.assignee.toLowerCase();
+        if (a.who) { // by email or member name; everyone (All) and not decided concern them too
+          const who = a.who.toLowerCase();
           const emails = new Set((await spaces()).flatMap(s => s.members).filter(m => isMemberNamed(m, who)).map(m => m.email.toLowerCase()));
-          list = list.filter(t => (t.assignee || []).some(e => emails.has(e.toLowerCase()) || e.toLowerCase() === who));
+          list = list.filter(t => t.who === null || t.who === 'all' || t.who.some(e => emails.has(e.toLowerCase()) || e.toLowerCase() === who));
         }
         if (a.due_by) {
           const to = dateIn(a.due_by, 'due_by').slice(0, 10);

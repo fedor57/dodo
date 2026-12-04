@@ -1,6 +1,6 @@
 // Task detail (modal on desktop, full screen on mobile) and project / section dialogs.
 import {
-  S, enc, currentKey, tkey, taskByKey, childrenOf, projectOf, sectionOf, spaceOf, writable, fmtDate, dateTone, assignees, treeOf,
+  S, enc, currentKey, tkey, taskByKey, childrenOf, projectOf, sectionOf, spaceOf, writable, fmtDate, dateTone, named, treeOf,
 } from './core.ts';
 import { api, mutate } from './api.ts';
 import { esc, md, mdInline, priorityColor, colorOf } from './markup.ts';
@@ -47,6 +47,9 @@ export function openDetail(t: Task): void {
     const prop = (label: string, valueHtml: string, k?: string) => `<div class="prop"><div class="p-label">${label}</div>${k && !ro ? `<button class="p-value" data-k="${k}">${valueHtml}</button>` : `<div class="p-value">${valueHtml}</div>`}</div>`;
     const due = t.due ? `<span class="d-${dateTone(t.due.date.slice(0, 10))}" style="display:inline-flex;gap:4px;align-items:center">${icon.calendar(14)} ${esc(fmtDate(t.due.date))}${t.due.recurring ? ' ' + icon.repeat(12) + ' <span class="faint">' + esc(t.due.string) + '</span>' : ''}</span>` : '<span class="faint">No date</span>';
     const deadline = t.deadline ? `<span class="d-${dateTone(t.deadline) === 'overdue' ? 'overdue' : 'later'}" style="display:inline-flex;gap:4px;align-items:center">${icon.target(14)} ${esc(fmtDate(t.deadline))}</span>` : '<span class="faint">No deadline</span>';
+    // Until: for repeating items (a recurring date, a fixed time, a cadence or an aim) or when set
+    const repeats = !!(t.due?.recurring || (t.at && /^every/i.test(t.at)) || t.cadence || t.aim);
+    const until = t.until ? `<span class="d-${dateTone(t.until) === 'overdue' ? 'overdue' : 'later'}" style="display:inline-flex;gap:4px;align-items:center">${icon.repeat(14)} ${esc(fmtDate(t.until))}</span>` : '<span class="faint">No end</span>';
     const src = t.source?.url ? `<a href="${esc(t.source.url)}" target="_blank" rel="noopener">${esc(t.source.url.replace(/^https?:\/\/(www\.)?/, ''))}</a>` : t.source ? `<span class="muted">${esc(t.source.type)}</span>` : '<span class="faint">Created here</span>';
 
     box.innerHTML = `
@@ -60,6 +63,7 @@ export function openDetail(t: Task): void {
           <div class="detail-title"><button class="check pr${t.priority}" data-k="complete" style="margin-top:2px" ${ro ? 'disabled' : ''}>
             <span class="ring" ${t.done ? 'style="background:var(--pc);color:var(--on-accent)"' : ''}>${icon.check(10)}</span></button>
             <textarea rows="1" data-save="title" ${ro ? 'readonly' : ''}>${esc(t.title)}</textarea></div>
+          ${ro && !t.name ? '' : `<input class="detail-name" data-save="name" maxlength="30" value="${esc(t.name || '')}" placeholder="Name: what you call it, for the dashboard" title="Shown on the dashboard in place of the title" ${ro ? 'readonly' : ''}>`}
           <div class="detail-desc">${ro ? `<div class="md">${md(t.description) || '<span class="faint">No description</span>'}</div>` : `<div class="md" data-k="edit-desc">${t.description ? md(t.description) : `<span class="faint">${icon.desc(14)} Description</span>`}</div>`}</div>
           <div class="detail-section"><h3>Sub-tasks ${kids.length ? `<span class="faint">${kids.filter(k => k.done).length}/${kids.length}</span>` : ''}</h3>
             <ul class="tasks">${kids.map(k => taskRow(k, {})).join('')}</ul>
@@ -73,8 +77,9 @@ export function openDetail(t: Task): void {
           ${prop('Project', p ? locationLabel(t.space, t.projectId, t.sectionId) : '', 'project')}
           ${prop('Date', due, 'date')}
           ${prop('Deadline', deadline, 'deadline')}
+          ${repeats || t.until ? prop('Planned until', until, 'until') : ''}
           ${prop('Priority', `<span style="color:${priorityColor(t.priority)}">${icon.flag(14, t.priority < 4 ? 'currentColor' : 'none')}</span> P${t.priority}`, 'priority')}
-          ${sp.members.length > 1 ? `<div class="prop"><div class="p-label">Assignee</div><div class="people">${sp.members.map(m => `<button class="person-toggle${assignees(t).includes(m.email) ? ' on' : ''}" data-email="${esc(m.email)}" aria-pressed="${assignees(t).includes(m.email)}" ${ro ? 'disabled' : ''}>${esc(m.name)}</button>`).join('')}</div></div>` : ''}
+          ${sp.members.length > 1 ? `<div class="prop"><div class="p-label">Who${t.who == null ? ' <span class="faint">(not decided)</span>' : ''}</div><div class="people">${[{ email: 'all', name: 'All', on: t.who === 'all' }, ...sp.members.map(m => ({ email: m.email, name: m.name, on: named(t).includes(m.email) }))].map(m => `<button class="person-toggle${m.on ? ' on' : ''}" data-email="${esc(m.email)}" aria-pressed="${m.on}" ${ro ? 'disabled' : ''}>${esc(m.name)}</button>`).join('')}</div></div>` : ''}
           ${prop('Source', src)}
           <div class="prop"><div class="p-label">History</div><div class="faint" style="font-size:12px">Created ${esc(fmtStamp(t.created))}<br>Updated ${esc(fmtStamp(t.updated))}${t.done ? '<br>Completed ' + esc(fmtStamp(t.done)) : ''}</div></div>
         </div>
@@ -88,6 +93,12 @@ export function openDetail(t: Task): void {
     let savedTitle = t.title; // change and blur both fire: send once (a rename changes the task's id)
     title.onchange = () => { const v = title.value.replace(/\s+/g, ' ').trim(); if (v && v !== savedTitle) { savedTitle = v; updateTask(t, { title: v }); } };
     title.onblur = title.onchange;
+    const name = box.querySelector<HTMLInputElement>('[data-save=name]');
+    if (name && !ro) {
+      let savedName = t.name || '';
+      name.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); name.blur(); } };
+      name.onchange = () => { const v = name.value.replace(/\s+/g, ' ').trim(); if (v !== savedName) { savedName = v; updateTask(t, { name: v || null }); } };
+    }
 
     const on = (k: string, fn: (e: MouseEvent) => void) => box.querySelector<HTMLElement>(`[data-k="${k}"]`)?.addEventListener('click', fn);
     on('close', () => layer.close());
@@ -102,12 +113,15 @@ export function openDetail(t: Task): void {
     } }));
     on('date', e => datePicker(e.currentTarget as Element, { value: t.due, onPick: due => updateTask(t, { due }).then(draw) }));
     on('deadline', e => datePicker(e.currentTarget as Element, { value: t.deadline, mode: 'deadline', onPick: deadline => updateTask(t, { deadline }).then(draw) }));
+    on('until', e => datePicker(e.currentTarget as Element, { value: t.until, mode: 'deadline', onPick: until => updateTask(t, { until }).then(draw) }));
     on('priority', e => priorityMenu(e.currentTarget as Element, { value: t.priority, onPick: priority => updateTask(t, { priority }).then(draw) }));
-    box.querySelectorAll<HTMLElement>('.person-toggle').forEach(b => b.addEventListener('click', () => { // toggle one person; order as in the Space
-      const set = new Set(assignees(t));
+    box.querySelectorAll<HTMLElement>('.person-toggle').forEach(b => b.addEventListener('click', () => { // All, or toggle one person; order as in the Space
       const email = b.dataset.email!; // rendered with each toggle
+      if (email === 'all') { updateTask(t, { who: t.who === 'all' ? null : 'all' }).then(draw); return; }
+      const set = new Set(named(t));
       set.has(email) ? set.delete(email) : set.add(email);
-      updateTask(t, { assignee: sp.members.map(m => m.email).filter(e => set.has(e)) }).then(draw);
+      const who = sp.members.map(m => m.email).filter(e => set.has(e));
+      updateTask(t, { who: who.length ? who : null }).then(draw);
     }));
     on('more', e => menu(e.currentTarget as Element, [
       { label: 'Duplicate', icon: icon.copy(16), onClick: () => duplicateTask(t) },

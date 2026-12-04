@@ -58,14 +58,17 @@ export function createContext(api: Api) {
       f.sectionId = a.section ? secId(project, a.section) : null;
     }
     if (a.parent !== undefined) f.parentId = a.parent || null;
-    if (a.assignee !== undefined) {
-      const list: string[] = Array.isArray(a.assignee) ? a.assignee : a.assignee ? [a.assignee] : [];
+    if (a.who !== undefined) {
+      const list: string[] = Array.isArray(a.who) ? a.who : a.who ? [a.who] : [];
       const sp = list.length ? (await spaces()).find(s => s.id === space) : null;
-      f.assignee = list.map(x => {
+      f.who = list.some(x => String(x).toLowerCase() === 'all') ? 'all' : list.map(x => {
         const m = sp?.members.find(m => isMemberNamed(m, String(x)));
         return m ? m.email : fail(`${x} is not a member of ${space} (members: ${sp?.members.map(m => m.name || m.email).join(', ')})`);
       });
     }
+    for (const k of ['name', 'at', 'cadence', 'aim', 'slot', 'effort', 'rotate'] as const) if (a[k] !== undefined) f[k] = a[k] || null;
+    if (a.until !== undefined) f.until = a.until ? dateIn(a.until, 'until').slice(0, 10) : null;
+    if (a.days !== undefined) f.days = a.days || [];
     if (a.source !== undefined) f.source = a.source || null;
     return withRequest(a, f);
   }
