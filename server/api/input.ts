@@ -1,0 +1,83 @@
+// What clients send, checked: text limits, dates, task and project fields (whitelisted), section
+// ids, the request a change belongs to. Every check fails with a 400 and a message for the client.
+import { fail } from '../errors.ts';
+import { findTask, findProject, type TaskPatch, type ProjectPatch } from '../engine.ts';
+import { memberLabel } from './shape.ts';
+import { splitSecId } from '../../shared/ids.ts';
+import { COLORS } from '../../shared/model.ts';
+import type * as ApiT from '../../shared/types.ts';
+import type { Space } from '../store.ts';
+import type { Actor, Body, User } from '../types.ts';
+
+export const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+export const DUE_RE = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2})?$/;
+
+export const limit = (s: string, n: number, what: string): string => (s.length > n ? fail(400, `${what} is too long (max ${n} characters)`) : s);
+/** One line of text (whitespace runs become one space), not empty, at most n characters. */
+export const oneLine = (x: unknown, field: string, n: number, missing = `${field} is empty`): string =>
+  limit(String(x).replace(/\s+/g, ' ').trim() || fail(400, missing), n, field);
+/** Text that must be there ("<field> is required"), trimmed, at most n characters (too long: "<what> is too long"). */
+export const requiredText = (x: unknown, field: string, n: number, what = field): string =>
+  limit(String(x || '').trim() || fail(400, `${field} is required`), n, what);
+/** The text of a comment on a task. */
+export const commentText = (x: unknown): string => requiredText(x, 'text', 20000, 'comment');
+
+/** A section id, split (400 when it is not one). */
+export const parseSecId = (id: unknown): { project: string; name: string } => splitSecId(String(id)) || fail(400, 'bad sectionId');
+
+// Who a commit is for, the agent that made it, and the request (issue number) it belongs to.
+export const requestNo = (body: Body | null | undefined): number | null => {
+  const n = body?.request;
+  if (n == null || n === '') return null;
+  return /^#?\d+$/.test(String(n)) ? Number(String(n).replace('#', '')) : fail(400, 'request must be an issue number');
+};
+export const actor = (user: User, body: Body): Actor => ({ email: user.email, name: user.name, client: user.client, request: requestNo(body) });
+/** A title in a commit message: one line, at most 60 characters. */
+export const short = (s: unknown): string => String(s || '').replace(/\s+/g, ' ').slice(0, 60);
+
+// Client fields -> engine patch (whitelisted and checked).
+export function taskFields(body: Body, data: Space['data'], s: Space): TaskPatch {
+  const t: TaskPatch = {};
+  const has = (k: string): boolean => Object.prototype.hasOwnProperty.call(body, k);
+  if (has('title')) t.title = oneLine(body.title, 'title', 500);
+  if (has('description')) t.description = limit(String(body.description ?? ''), 100000, 'description');
+  if (has('projectId')) t.project = findProject(data, String(body.projectId)).path;
+  if (has('sectionId')) {
+    if (body.sectionId == null) t.section = null;
+    else {
+      const x = parseSecId(body.sectionId);
+      if (!has('projectId')) t.project = x.project;
+      if (x.project !== t.project) fail(400, 'section belongs to another project');
+      t.section = x.name;
+    }
+  }
+  if (has('parentId')) t.parent = body.parentId == null ? null : findTask(data, String(body.parentId)).path;
+  if (has('priority')) t.priority = [1, 2, 3, 4].includes(Number(body.priority)) ? (Number(body.priority) as ApiT.Priority) : fail(400, 'priority must be 1-4');
+  if (has('due')) {
+    const d = body.due as { date?: unknown; string?: unknown; recurring?: unknown } | null | undefined;
+    if (d == null) Object.assign(t, { due: null, repeat: null });
+    else if (DUE_RE.test(String(d.date || ''))) Object.assign(t, { due: d.date, repeat: d.recurring && d.string ? limit(String(d.string), 200, 'repeat') : null });
+    else fail(400, 'bad due');
+  }
+  if (has('deadline')) t.deadline = body.deadline == null || DATE_RE.test(String(body.deadline)) ? (body.deadline as string | null | undefined) ?? null : fail(400, 'bad deadline');
+  if (has('assignee')) { // an email, a list of them, or null / [] for nobody
+    const list: unknown[] = Array.isArray(body.assignee) ? body.assignee : body.assignee ? [body.assignee] : [];
+    const isMember = (e: unknown): boolean => s.data.space.members.some(m => m.email?.toLowerCase() === String(e).toLowerCase());
+    t.assignee = [...new Set(list.map(e => (isMember(e) ? memberLabel(s, e)! : fail(400, `assignee ${e} is not a member`))))];
+  }
+  if (has('source')) {
+    const x = body.source as string | { url?: unknown; type?: unknown } | null | undefined;
+    t.source = !x ? null : limit(typeof x === 'string' ? x : String(x.url || x.type || ''), 2000, 'source') || null;
+  }
+  return t;
+}
+
+export function projectFields(body: Body, data: Space['data']): ProjectPatch {
+  const p: ProjectPatch = {};
+  if ('name' in body) p.title = oneLine(body.name, 'name', 200);
+  if ('color' in body) p.color = typeof body.color === 'string' && Object.hasOwn(COLORS, body.color) ? body.color : fail(400, 'unknown color');
+  if ('parentId' in body) p.parent = body.parentId == null ? null : findProject(data, String(body.parentId)).path;
+  for (const k of ['favorite', 'collapsed'] as const) if (k in body) p[k] = !!body[k];
+  if ('description' in body) p.description = limit(String(body.description || ''), 100000, 'description');
+  return p;
+}

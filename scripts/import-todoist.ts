@@ -12,13 +12,12 @@ import os from 'node:os';
 import crypto from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { parseRecurrence, firstOccurrence, parseDue, ymd, fromYmd, MON_SHORT } from '../public/lib/dates.ts';
+import { parseRecurrence, firstOccurrence, parseDue, ymd, fromYmd, MON_SHORT } from '../shared/dates.ts';
 import { validateSpace } from './validate.ts';
 import { commitAll } from './init-space.ts';
-import { v1ToFiles, writeFiles } from './migrate-v2.ts';
-import type { V1Comment, V1Due, V1Project, V1Section, V1Task } from './migrate-v2.ts';
-import { parseSpace, serializeSpace } from '../server/format.ts';
-import { v2ToV3 } from './migrate-v3.ts';
+import { parseSpace, serializeSpace, serializeTask, serializeProject, slugify, uniqueSlug, localStamp } from '../server/format.ts';
+import type { Due } from '../shared/types.ts';
+import type { ProjectFile, SpaceFile } from '../server/types.ts';
 
 /** todoist-projects-tree.json: the project hierarchy, captured apart from the backup. */
 export interface TodoistTree {
@@ -40,16 +39,53 @@ export interface TodoistDelta {
   add?: { project: string; content: string; description?: string; priority?: number; date?: string; deadline?: string | null }[];
 }
 
-/** A v1 task as the importer builds it (every field set). */
-export type ImportedTask = V1Task & {
+// What the backup holds, read into records that still carry Todoist's ids; todoistToFiles turns
+// them into Space files. `order` is the position among siblings.
+export interface ImportedProject {
+  id: string;
+  name: string;
+  color: string;
+  parentId: string | null;
+  order: number;
+  favorite: boolean;
+  collapsed: boolean;
+  inbox?: true;
+  description?: string;
+}
+
+export interface ImportedSection {
+  id: string;
+  name: string;
+  projectId: string;
+  order: number;
+  collapsed: boolean;
+}
+
+export interface ImportedComment {
+  text: string;
+  author: string | null;
+  /** ISO UTC */
+  postedAt: string;
+}
+
+export interface ImportedTask {
+  id: string;
+  content: string;
   description: string;
-  due: V1Due | null;
+  projectId: string;
+  sectionId: string | null;
+  parentId: string | null;
+  order: number;
+  priority: number;
+  due: Due | null;
   deadline: string | null;
-  comments: V1Comment[];
+  comments: ImportedComment[];
+  /** ISO UTC */
+  createdAt: string;
   updatedAt: string;
-};
-export type ImportedProject = V1Project & { order: number };
-export type ImportedSection = V1Section & { order: number };
+}
+
+export interface Imported { projects: ImportedProject[]; sections: ImportedSection[]; tasks: ImportedTask[]; warnings: string[] }
 
 // RFC 4180 CSV (quoted fields may contain commas, newlines and "").
 export function parseCsv(text: string): Record<string, string>[] {
@@ -97,7 +133,7 @@ export function importTodoist({ csvFiles, tree, delta, exportAt }: {
   delta?: TodoistDelta | null;
   /** ISO UTC */
   exportAt: string;
-}): { projects: ImportedProject[]; sections: ImportedSection[]; tasks: ImportedTask[]; warnings: string[] } {
+}): Imported {
   const exportDate = fromYmd(exportAt.slice(0, 10));
   const treeList = tree?.projects || [];
   const projects: ImportedProject[] = [], sections: ImportedSection[] = [], tasks: ImportedTask[] = [];
@@ -134,7 +170,7 @@ export function importTodoist({ csvFiles, tree, delta, exportAt }: {
       } else if (type === 'task') {
         const indent = Math.max(1, +r.INDENT || 1);
         const parent = indent > 1 ? stack[indent - 2] || null : null;
-        let due: V1Due | null = null;
+        let due: Due | null = null;
         const ds = r.DATE.trim();
         if (ds) {
           const rule = parseRecurrence(ds);
@@ -151,8 +187,7 @@ export function importTodoist({ csvFiles, tree, delta, exportAt }: {
           projectId: fp.id, sectionId: section?.id || null, parentId: parent?.id || null, order: ++order,
           priority: [1, 2, 3, 4].includes(+r.PRIORITY) ? +r.PRIORITY : 4,
           due, deadline: /^\d{4}-\d{2}-\d{2}/.test(r.DEADLINE) ? r.DEADLINE.slice(0, 10) : null,
-          assignee: null, source: { type: 'todoist', url: null, externalId: null }, comments: [],
-          completed: false, completedAt: null, createdAt: exportAt, updatedAt: exportAt,
+          comments: [], createdAt: exportAt, updatedAt: exportAt,
         };
         stack.length = indent - 1;
         stack[indent - 1] = task;
@@ -197,8 +232,7 @@ export function importTodoist({ csvFiles, tree, delta, exportAt }: {
         id: stableId(p.id, 'delta', d.content), content: d.content, description: d.description || '', projectId: p.id,
         sectionId: null, parentId: null, order: tasks.filter(x => x.projectId === p.id).length + 1, priority: d.priority || 4,
         due: d.date ? { date: d.date, string: fmtShort(d.date), recurring: false } : null, deadline: d.deadline || null,
-        assignee: null, source: { type: 'todoist', url: null, externalId: null }, comments: [],
-        completed: false, completedAt: null, createdAt: at, updatedAt: at,
+        comments: [], createdAt: at, updatedAt: at,
       });
     }
   }
@@ -209,6 +243,93 @@ export function importTodoist({ csvFiles, tree, delta, exportAt }: {
   sections.sort((a, b) => pRank.get(a.projectId)! - pRank.get(b.projectId)! || a.order - b.order);
   tasks.sort((a, b) => pRank.get(a.projectId)! - pRank.get(b.projectId)!); // stable: keeps row order within a project
   return { projects, sections, tasks, warnings };
+}
+
+const KEEP = 30 * 864e5; // a date older than `now` by more than this is kept in the file (git only knows the import)
+
+// The imported records -> Space files (storage v3): project folders from the hierarchy, a
+// project.yaml (and README.md for a description) each, one .yaml per task, sub-tasks in a folder
+// next to their parent. File and folder names come from the titles, so the output is
+// deterministic. order: the top-level project names for space.yaml (empty when alphabetical).
+export function todoistToFiles({ projects, sections, tasks }: Omit<Imported, 'warnings'>, { space, now = new Date() }: { space: Pick<SpaceFile, 'timezone'>; now?: Date }): { files: { path: string; text: string }[]; order: string[] } {
+  const tz = space.timezone || 'UTC';
+  const files: { path: string; text: string }[] = [];
+  const names = new Map<string, Set<string>>(); // folder -> names taken in it (task files and folders share them)
+  const take = (folder: string, base: string) => {
+    if (!names.has(folder)) names.set(folder, new Set());
+    const set = names.get(folder)!;
+    const name = uniqueSlug(base, n => set.has(n));
+    set.add(name);
+    return `${folder}/${name}`;
+  };
+  const byOrder = (a: { order: number }, b: { order: number }) => a.order - b.order;
+  const older = (iso: string) => (Date.parse(iso) < now.getTime() - KEEP ? localStamp(tz, new Date(iso)).slice(0, 10) : null);
+
+  // Projects: folders from the parent tree; the Inbox is inbox/.
+  const inbox = projects.find(p => p.inbox);
+  const folder = new Map<string, string>(inbox ? [[inbox.id, 'inbox']] : []);
+  const kids = Map.groupBy(projects.filter(p => !p.inbox), p => (p.parentId && projects.some(x => x.id === p.parentId && !x.inbox) ? p.parentId : null));
+  const walk = (parentId: string | null, parentFolder: string) => {
+    for (const p of (kids.get(parentId) || []).sort(byOrder)) {
+      folder.set(p.id, take(parentFolder, slugify(p.name, 'project')));
+      walk(p.id, folder.get(p.id)!);
+    }
+  };
+  walk(null, 'projects');
+  // Order lists only where the order differs from the alphabetical one (as dodo reads them).
+  const orderList = (list: ImportedProject[]) => {
+    const ordered = [...list].sort((a, b) => a.order - b.order || a.name.localeCompare(b.name));
+    const alpha = [...list].sort((a, b) => a.name.localeCompare(b.name));
+    return ordered.every((p, i) => p === alpha[i]) ? [] : ordered.map(p => folder.get(p.id)!.slice(folder.get(p.id)!.lastIndexOf('/') + 1));
+  };
+
+  const sectionName = new Map<string, string>();
+  for (const p of projects) {
+    const secs = sections.filter(s => s.projectId === p.id).sort(byOrder);
+    const used = new Set<string>();
+    for (const s of secs) {
+      const name = uniqueSlug(s.name.trim() || 'Section', n => used.has(n)).replace(/-(\d+)$/, ' ($1)');
+      used.add(name);
+      sectionName.set(s.id, name);
+    }
+    const isInbox = p === inbox;
+    const description = (p.description || '').trim();
+    if (isInbox && !secs.length && !description && !p.favorite) continue; // the Inbox needs no project.yaml
+    const dir = folder.get(p.id)!;
+    const file: ProjectFile = {
+      path: dir, extra: {}, title: isInbox ? (p.name === 'Inbox' ? 'Inbox' : p.name) : p.name, color: p.color || 'charcoal',
+      favorite: p.favorite, collapsed: p.collapsed, sections: secs.map(s => sectionName.get(s.id)!),
+      collapsed_sections: secs.filter(s => s.collapsed).map(s => sectionName.get(s.id)!),
+      order: isInbox ? [] : orderList(kids.get(p.id) || []), deleted: null, description, _readme: '',
+    };
+    if (description) files.push({ path: dir + '/README.md', text: description + '\n' });
+    files.push({ path: dir + '/project.yaml', text: serializeProject(file) });
+  }
+
+  // Tasks: parents before children, siblings by order.
+  const taskPath = new Map<string, string>();
+  const byParent = Map.groupBy(tasks, t => (t.parentId && tasks.some(x => x.id === t.parentId) ? t.parentId : null));
+  const writeTasks = (parentId: string | null) => {
+    for (const t of (byParent.get(parentId) || []).sort(byOrder)) {
+      const p = take(parentId ? taskPath.get(parentId)! : folder.get(t.projectId) || 'inbox', slugify(t.content)); // parents are written first
+      taskPath.set(t.id, p);
+      files.push({
+        path: p + '.yaml',
+        text: serializeTask({
+          path: p, extra: {}, title: t.content.replace(/\s*\n\s*/g, ' ').trim(), description: t.description.trim(),
+          due: t.due?.date ?? null, repeat: t.due?.recurring ? t.due.string : null,
+          priority: ([1, 2, 3, 4].includes(t.priority) ? t.priority : 4) as 1 | 2 | 3 | 4,
+          section: !parentId && t.sectionId ? sectionName.get(t.sectionId) ?? null : null,
+          deadline: t.deadline, assignee: [], source: 'Todoist', done: null,
+          createdFile: older(t.createdAt), updatedFile: older(t.updatedAt),
+          comments: t.comments.map(c => ({ at: localStamp(tz, new Date(c.postedAt)), author: c.author || '', text: c.text.trim() })),
+        }),
+      });
+      writeTasks(t.id);
+    }
+  };
+  writeTasks(null);
+  return { files, order: orderList(kids.get(null) || []) };
 }
 
 function fmtShort(date: string) {
@@ -244,9 +365,12 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const r = importTodoist({ csvFiles, tree: read('todoist-projects-tree.json') as TodoistTree | null, delta: deltaFile ? read(deltaFile) as TodoistDelta | null : undefined, exportAt });
   const space = parseSpace(fs.readFileSync(path.join(dir, 'space.yaml'), 'utf8'));
   for (const d of ['inbox', 'projects']) fs.rmSync(path.join(dir, d), { recursive: true, force: true });
-  const v3 = v2ToV3(v1ToFiles({ space, projects: r.projects, sections: r.sections, tasks: r.tasks }).files, { space });
-  writeFiles(dir, v3.files);
-  fs.writeFileSync(path.join(dir, 'space.yaml'), serializeSpace({ ...space, order: v3.order }));
+  const out = todoistToFiles(r, { space });
+  for (const f of out.files) {
+    fs.mkdirSync(path.dirname(path.join(dir, f.path)), { recursive: true });
+    fs.writeFileSync(path.join(dir, f.path), f.text);
+  }
+  fs.writeFileSync(path.join(dir, 'space.yaml'), serializeSpace({ ...space, order: out.order }));
   for (const w of r.warnings) console.warn('! ' + w);
   console.log(`Imported ${r.projects.length} projects, ${r.sections.length} sections, ${r.tasks.length} tasks (${r.tasks.reduce((n, t) => n + t.comments.length, 0)} comments) from ${zip}${deltaFile ? ' + ' + deltaFile : ''}`);
   const errors = validateSpace(dir).filter(e => !e.warning);

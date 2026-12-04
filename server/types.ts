@@ -1,7 +1,9 @@
 // The in-memory model of a Space, as the server holds it after parsing the files (format.ts).
 // Paths are repo-relative with "/": a task is its file path without ".yaml", a project its folder.
-// The API shapes (public/lib/types.ts) are built from these in server.ts.
-import type { Priority, Role } from '../public/lib/types.ts';
+// The API shapes (shared/types.ts) are built from these in api/shape.ts.
+import type { Priority, Role } from '../shared/types.ts';
+import type { Space } from './store.ts';
+import type { OAuth } from './oauth.ts';
 
 /** A value parsed from YAML. */
 export type Yaml = string | number | boolean | null | Yaml[] | { [key: string]: Yaml };
@@ -130,4 +132,24 @@ export interface Config {
   github?: { appId: number | string; privateKeyPath: string };
   auth?: { mode?: 'cloudflare' | 'dev'; teamDomain?: string; aud?: string; devEmail?: string };
   apiTokens?: { name?: string; client?: string; email: string; sha256: string }[];
+}
+
+/** Who sent a request: the person, and the agent acting for them (null for a person in the browser). */
+export interface Who { email: string; client: string | null }
+
+/** A signed-in member: their name in the first Space they see, and the Spaces they see with their role. */
+export interface User { email: string; name: string; client: string | null; visible: { s: Space; role: Role }[] }
+
+/** A parsed JSON request body: unchecked, every route checks the fields it reads. */
+export type Body = { [key: string]: unknown };
+
+/** The running server's state, passed to everything that needs it (no module-level globals). */
+export interface App {
+  config: Config;
+  /** the config file: oauth.json and custom.css live next to it */
+  configPath: string;
+  spaces: Space[];
+  oauth: OAuth;
+  /** API tokens for local tools by their sha256: config.apiTokens */
+  apiTokens: Map<string, Who>;
 }

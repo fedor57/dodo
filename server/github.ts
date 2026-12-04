@@ -4,8 +4,10 @@
 //   GITHUB_TOKEN                                 -> fallback (bot account / fine-grained PAT)
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import type { Issue, IssueLabel, IssueState } from '../public/lib/types.ts';
+import { ISSUE_LABELS } from '../shared/types.ts';
+import type { Issue, IssueLabel, IssueState } from '../shared/types.ts';
 import type { Post } from './requests.ts';
+import { fail } from './errors.ts';
 
 // The fields of GitHub's REST responses read here (cast once where a response is read).
 interface GhUser { login?: string; type?: string }
@@ -60,19 +62,24 @@ export async function tokenFor(repo: string): Promise<string | null> {
 // T: the shape of the response (GitHub's JSON, cast here once).
 async function gh<T>(repo: string, method: string, url: string, body?: object): Promise<T> {
   const token = await tokenFor(repo);
-  if (!token) throw Object.assign(new Error('GitHub is not configured (set GITHUB_TOKEN or GITHUB_APP_ID + GITHUB_APP_PRIVATE_KEY_PATH)'), { status: 503 });
+  if (!token) fail(503, 'GitHub is not configured (set GITHUB_TOKEN or GITHUB_APP_ID + GITHUB_APP_PRIVATE_KEY_PATH)');
   const res = await fetch(API + url, {
     method,
     headers: { authorization: `Bearer ${token}`, accept: 'application/vnd.github+json', 'content-type': 'application/json' },
     body: body ? JSON.stringify(body) : undefined,
   });
   const json: unknown = await res.json().catch(() => ({}));
-  if (!res.ok) throw Object.assign(new Error(`GitHub ${res.status}: ${(json as GhError).message || res.statusText}`), { status: 502 });
+  if (!res.ok) fail(502, `GitHub ${res.status}: ${(json as GhError).message || res.statusText}`);
   return json as T;
 }
 
-export const STATES: IssueLabel[] = ['new', 'in-progress', 'needs-you'];
-export const isIssueLabel = (s: unknown): s is IssueLabel => STATES.some(x => x === s);
+export const isIssueLabel = (s: unknown): s is IssueLabel => ISSUE_LABELS.some(x => x === s);
+/** A state label a client sent, checked (400 otherwise). */
+export const issueLabel = (s: unknown): IssueLabel => (isIssueLabel(s) ? s : fail(400, `state must be one of ${ISSUE_LABELS.join(', ')}`));
+
+/** Links to GitHub: a repo's issue, or any page of the repo (`commit/<sha>`, `blob/HEAD/<path>`). */
+export const repoUrl = (repo: string, page: string): string => `https://github.com/${repo}/${page}`;
+export const issueUrl = (repo: string, n: number): string => repoUrl(repo, `issues/${n}`);
 const LABELS: Record<IssueLabel, [string, string]> = { 'new': ['0e8a16', 'Just captured, not yet seen by the secretary'], 'in-progress': ['fbca04', 'The secretary is working on it'], 'needs-you': ['d93f0b', 'The secretary asked a question and waits for an answer'] };
 
 // The login the bot posts as: "<app-slug>[bot]" for a GitHub App, the account's login for a token.
@@ -102,7 +109,7 @@ export async function createIssue(repo: string, { title, body, labels = ['new'] 
 
 const shape = (i: GhIssue): IssueItem => ({
   number: i.number, title: i.title, url: i.html_url, createdAt: i.created_at, updatedAt: i.updated_at,
-  state: STATES.find(s => i.labels.some(l => (l.name || l) === s)) || 'open', comments: i.comments,
+  state: ISSUE_LABELS.find(s => i.labels.some(l => (l.name || l) === s)) || 'open', comments: i.comments,
 });
 
 // Open issues per repo. Re-checked at most every maxAge with a conditional request (ETag): an
@@ -140,13 +147,13 @@ async function fetchIssues(repo: string, maxAge: number): Promise<IssueItem[]> {
   const c = issueCache.get(repo);
   if (c && Date.now() - c.at < maxAge) return c.list;
   const token = await tokenFor(repo);
-  if (!token) throw Object.assign(new Error('GitHub is not configured'), { status: 503 });
+  if (!token) fail(503, 'GitHub is not configured');
   const res = await fetch(`${API}/repos/${repo}/issues?state=open&per_page=50`, {
     headers: { authorization: `Bearer ${token}`, accept: 'application/vnd.github+json', ...(c?.etag ? { 'if-none-match': c.etag } : {}) },
   });
   if (res.status === 304 && c) { c.at = Date.now(); return c.list; }
   const items: unknown = await res.json().catch(() => ({}));
-  if (!res.ok) throw Object.assign(new Error(`GitHub ${res.status}: ${(items as GhError).message || res.statusText}`), { status: 502 });
+  if (!res.ok) fail(502, `GitHub ${res.status}: ${(items as GhError).message || res.statusText}`);
   const list = (items as GhIssue[]).filter(i => !i.pull_request).map(shape);
   issueCache.set(repo, { at: Date.now(), list, etag: res.headers.get('etag') });
   return list;
@@ -157,7 +164,7 @@ export function forgetIssues(repo: string): void { issueCache.delete(repo); comm
 // One issue with all its comments, raw (attribution happens in the server, which knows the members).
 export async function getIssue(repo: string, number: number): Promise<RawIssue> {
   const i = await gh<GhIssue>(repo, 'GET', `/repos/${repo}/issues/${number}`);
-  if (i.pull_request) throw Object.assign(new Error(`#${number} is a pull request`), { status: 404 });
+  if (i.pull_request) fail(404, `#${number} is a pull request`);
   const comments: GhComment[] = [];
   for (let page = 1; ; page++) {
     const batch = await gh<GhComment[]>(repo, 'GET', `/repos/${repo}/issues/${number}/comments?per_page=100&page=${page}`);
@@ -167,7 +174,7 @@ export async function getIssue(repo: string, number: number): Promise<RawIssue> 
   const post = (x: GhIssue | GhComment): Post => ({ login: x.user?.login, type: x.user?.type, body: x.body || '', at: x.created_at, url: x.html_url });
   return {
     number: i.number, title: i.title, url: i.html_url, open: i.state === 'open', createdAt: i.created_at, updatedAt: i.updated_at,
-    state: i.state === 'open' ? STATES.find(s => i.labels.some(l => l.name === s)) || 'open' : 'closed',
+    state: i.state === 'open' ? ISSUE_LABELS.find(s => i.labels.some(l => l.name === s)) || 'open' : 'closed',
     post: post(i), comments: comments.map(post),
   };
 }
@@ -210,7 +217,7 @@ async function ensureLabels(repo: string): Promise<void> {
 // Lifecycle: exactly one of the state labels (or none, for state null), the issue open or closed.
 // state is checked here (callers may pass what a client sent).
 export async function setIssueState(repo: string, number: number, state: string | null, { close = false, reopen = false } = {}): Promise<void> {
-  if (state && !isIssueLabel(state)) throw Object.assign(new Error(`state must be one of ${STATES.join(', ')}`), { status: 400 });
+  if (state) issueLabel(state);
   await ensureLabels(repo);
   const i = await gh<GhIssue>(repo, 'GET', `/repos/${repo}/issues/${number}`);
   const labels = i.labels.map(l => l.name).filter(n => !isIssueLabel(n));

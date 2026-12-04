@@ -1,0 +1,169 @@
+// Tasks: list, read, create (fields or quick-add text), change, complete, reopen, comment, move to
+// another Space, delete, and several changes as one commit (dodo_apply).
+import { byUrgency, isMemberNamed } from '../../shared/model.ts';
+import { q } from '../context.ts';
+import { BATCH_OP, REF, REQUEST, S, TASK_FIELDS } from '../schema.ts';
+import { dateIn, errorMessage, fail, prune, taskOut } from '../shapes.ts';
+import type { Task, TaskFields } from '../../shared/types.ts';
+import type { McpContext } from '../context.ts';
+import type { OperationArgs, RefArgs, RequestArg, TaskFieldArgs, Tool } from '../schema.ts';
+
+export function taskTools({ api, taskUrl, withRequest, spaces, spaceFor, resolveProject, fieldsIn }: McpContext): Tool[] {
+  return [
+    {
+      name: 'dodo_list_tasks',
+      description: 'Open tasks, most urgent first (priority, then closeness of deadline/due, then name). Notes are shortened; use dodo_get_task for everything.',
+      inputSchema: {
+        type: 'object', properties: {
+          space: S('string', 'Only this Space.'),
+          project: S('string', 'Only this project (id or name), including its sub-projects.'),
+          search: S('string', 'Words that must all appear in the title or notes (case-insensitive).'),
+          assignee: S('string', 'Member name or email: tasks they take part in.'),
+          due_by: S('string', 'Only tasks with a due date or deadline on or before YYYY-MM-DD (overdue included).'),
+          limit: S('number', 'Default 100.'),
+        },
+      },
+      annotations: { readOnlyHint: true },
+      async run(a: { space?: string; project?: string; search?: string; assignee?: string; due_by?: string; limit?: number }) {
+        const space = a.space ? (await spaceFor(a.space)).id : null;
+        let list = await api('GET /api/tasks', space ? `/api/tasks?space=${q(space)}` : '/api/tasks');
+        if (a.project) {
+          const p = await resolveProject(space || (await spaceFor()).id, a.project);
+          list = list.filter(t => t.space === p.space && (t.projectId === p.id || t.projectId.startsWith(p.id + '/')));
+        }
+        if (a.search) {
+          const words = a.search.toLowerCase().split(/\s+/).filter(Boolean);
+          list = list.filter(t => words.every(w => `${t.title}\n${t.description}`.toLowerCase().includes(w)));
+        }
+        if (a.assignee) { // by email or member name
+          const who = a.assignee.toLowerCase();
+          const emails = new Set((await spaces()).flatMap(s => s.members).filter(m => isMemberNamed(m, who)).map(m => m.email.toLowerCase()));
+          list = list.filter(t => (t.assignee || []).some(e => emails.has(e.toLowerCase()) || e.toLowerCase() === who));
+        }
+        if (a.due_by) {
+          const to = dateIn(a.due_by, 'due_by').slice(0, 10);
+          list = list.filter(t => (t.due && t.due.date.slice(0, 10) <= to) || (t.deadline && t.deadline <= to));
+        }
+        list.sort(byUrgency(new Date().toLocaleDateString('sv')));
+        const n = a.limit || 100;
+        return { count: list.length, tasks: list.slice(0, n).map(t => taskOut(t)), ...(list.length > n ? { more: list.length - n } : {}) };
+      },
+    },
+    {
+      name: 'dodo_get_task',
+      description: 'One task with its full notes, comments and dates, plus its open sub-tasks.',
+      inputSchema: { type: 'object', properties: REF, required: ['space', 'id'] },
+      annotations: { readOnlyHint: true },
+      async run(a: RefArgs) {
+        const t = await api('GET /api/tasks/:space/:id', taskUrl(a.space, a.id));
+        const subs = (await api('GET /api/tasks', `/api/tasks?space=${q(a.space)}`)).filter(x => x.parentId === t.id);
+        return { ...taskOut(t, { full: true }), subtasks: subs.length ? subs.map(x => taskOut(x)) : undefined };
+      },
+    },
+    {
+      name: 'dodo_create_task',
+      description: 'Create a task. Only title is required; it goes to the Inbox of your first writable Space unless space/project say otherwise.',
+      inputSchema: { type: 'object', properties: { space: S('string', 'Space id; default: your first writable Space.'), ...TASK_FIELDS, ...REQUEST }, required: ['title'] },
+      async run(a: { space?: string } & TaskFieldArgs & RequestArg) {
+        const space = (await spaceFor(a.space)).id;
+        const { space: _, ...rest } = a;
+        return taskOut(await api('POST /api/tasks', '/api/tasks', { space, ...(await fieldsIn(space, rest)) }), { full: true });
+      },
+    },
+    {
+      name: 'dodo_quick_add',
+      description: 'Create a task from one line in the app\'s quick-add syntax: dates in words ("tomorrow 10am", "every 25th"), #Project, /Section, p1-p3, "{deadline date}". Good for natural input; use dodo_create_task for exact fields.',
+      inputSchema: { type: 'object', properties: { text: S('string', 'e.g. "Pay rent every 25th #Money p2"'), space: S('string', 'Space when no #Project names one.'), ...REQUEST }, required: ['text'] },
+      async run(a: { text: string; space?: string } & RequestArg) {
+        return taskOut(await api('POST /api/quick-add', '/api/quick-add', withRequest(a, { text: a.text, ...(a.space ? { space: (await spaceFor(a.space)).id } : {}) })), { full: true });
+      },
+    },
+    {
+      name: 'dodo_update_task',
+      description: 'Change fields of a task; only the given fields change, null clears one. A title change renames the file and rewrites links (the result shows the new id). Moving to another project or making it a sub-task works here too.',
+      inputSchema: { type: 'object', properties: { ...REF, ...TASK_FIELDS, ...REQUEST }, required: ['space', 'id'] },
+      async run(a: RefArgs & TaskFieldArgs) {
+        const { space, id, ...rest } = a;
+        const current = await api('GET /api/tasks/:space/:id', taskUrl(space, id));
+        return taskOut(await api('PATCH /api/tasks/:space/:id', taskUrl(space, id), await fieldsIn(space, rest, current)), { full: true });
+      },
+    },
+    {
+      name: 'dodo_complete_task',
+      description: 'Complete a task (and its open sub-tasks). A recurring task moves to its next occurrence instead and the completion is logged.',
+      inputSchema: { type: 'object', properties: { ...REF, ...REQUEST }, required: ['space', 'id'] },
+      async run(a: RefArgs) { return taskOut(await api('POST /api/tasks/:space/:id/complete', `${taskUrl(a.space, a.id)}/complete`, withRequest(a, {}))); },
+    },
+    {
+      name: 'dodo_reopen_task',
+      description: 'Mark a completed task as not done.',
+      inputSchema: { type: 'object', properties: { ...REF, ...REQUEST }, required: ['space', 'id'] },
+      async run(a: RefArgs) { return taskOut(await api('POST /api/tasks/:space/:id/reopen', `${taskUrl(a.space, a.id)}/reopen`, withRequest(a, {}))); },
+    },
+    {
+      name: 'dodo_comment',
+      description: 'Add a comment to a task, signed with the token owner\'s name. (To answer a request, use dodo_request_reply.)',
+      inputSchema: { type: 'object', properties: { ...REF, text: S('string', 'Markdown.'), ...REQUEST }, required: ['space', 'id', 'text'] },
+      async run(a: RefArgs & { text: string }) { const t = await api('POST /api/tasks/:space/:id/comments', `${taskUrl(a.space, a.id)}/comments`, withRequest(a, { text: a.text })) as Task; /* a comment never moves the task */ return { space: t.space, id: t.id, comments: t.comments.length }; },
+    },
+    {
+      name: 'dodo_move_task_to_space',
+      description: 'Move a task with its sub-tasks to another Space (within a Space use dodo_update_task with project).',
+      inputSchema: { type: 'object', properties: { ...REF, to_space: S('string', 'Target Space id.'), project: S('string', 'Target project id or name; default its Inbox.'), ...REQUEST }, required: ['space', 'id', 'to_space'] },
+      async run(a: RefArgs & { to_space: string; project?: string }) {
+        const to = (await spaceFor(a.to_space)).id;
+        const projectId = a.project ? (await resolveProject(to, a.project)).id : 'inbox';
+        return taskOut(await api('POST /api/tasks/:space/:id/move', `${taskUrl(a.space, a.id)}/move`, withRequest(a, { space: to, projectId })));
+      },
+    },
+    {
+      name: 'dodo_delete_task',
+      description: 'Delete a task and its sub-tasks (the files are removed in a commit, so git history still has them). Prefer completing tasks that were done.',
+      inputSchema: { type: 'object', properties: { ...REF, ...REQUEST }, required: ['space', 'id'] },
+      annotations: { destructiveHint: true },
+      async run(a: RefArgs) { return api('DELETE /api/tasks/:space/:id', taskUrl(a.space, a.id), withRequest(a, {})); },
+    },
+    {
+      name: 'dodo_apply',
+      description: 'Several task changes at once, checked together and saved as ONE commit: all of them or none. Use it for a request that leads to several changes, and for cleanups. Operations run in order; name a created task with "as" and refer to it later as "$name" (e.g. as parent). dry_run checks everything without saving.',
+      inputSchema: {
+        type: 'object', properties: {
+          space: S('string', 'Space id.'),
+          message: S('string', 'Commit message, e.g. "Plan the school trip".'),
+          operations: {
+            type: 'array', description: 'In order. create: task fields (title required), optional as. update: id plus the fields to change. complete / reopen / delete: id. comment: id and text.',
+            items: {
+              type: 'object', properties: {
+                op: BATCH_OP,
+                id: S('string', 'Task id, or "$name" of a task created earlier in this list.'),
+                as: S('string', 'For create: a name for later operations.'),
+                text: S('string', 'For comment.'),
+                ...TASK_FIELDS,
+              }, required: ['op'],
+            },
+          },
+          dry_run: S('boolean', 'Check only; nothing is saved.'),
+          ...REQUEST,
+        }, required: ['space', 'operations'],
+      },
+      async run(a: { space: string; message?: string; operations?: OperationArgs[]; dry_run?: boolean } & RequestArg) {
+        const space = (await spaceFor(a.space)).id;
+        const ops = [];
+        for (const [i, o] of (a.operations || []).entries()) {
+          const { op, id, as, text, request: _r, ...rest } = o;
+          try {
+            const current = op === 'update' && id && !id.startsWith('$') ? await api('GET /api/tasks/:space/:id', taskUrl(space, id)) : null;
+            const all: TaskFields & RequestArg = ['create', 'update'].includes(op) ? await fieldsIn(space, rest, current) : {};
+            const { request: _x, ...fields } = all;
+            ops.push(prune({ op, id, as, text, fields: Object.keys(fields).length ? fields : undefined }));
+          } catch (e) { fail(`operation ${i + 1} (${op}): ${errorMessage(e)}`); }
+        }
+        const r = await api('POST /api/batch', '/api/batch', withRequest(a, { space, message: a.message, ops, dry_run: !!a.dry_run }));
+        return r.dry_run ? r : { ok: true, results: r.results.map(x => prune({
+          op: x.op, id: x.id, from: 'from' in x && x.from !== x.id ? x.from : undefined, deleted: 'deleted' in x ? x.deleted : undefined,
+          title: 'task' in x && x.task && 'title' in x.task ? x.task.title : undefined,
+        })) };
+      },
+    },
+  ];
+}

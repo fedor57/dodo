@@ -8,7 +8,7 @@ serves a web app, a JSON API and an MCP server for agents. See README.md and doc
 Strict TypeScript everywhere. Node (>= 23.6) runs the `.ts` files directly; the server bundles the
 web UI with esbuild into `public/dist/` on start. Imports name the `.ts` extension.
 
-- Types first: the JSON API shapes are in `public/lib/types.ts` (shared by UI, server and MCP), the
+- Types first: the JSON API shapes are in `shared/types.ts` (shared by UI, server and MCP), the
   in-memory model of a Space in `server/types.ts`. Change them there, not with local copies.
 - Erasable syntax only (no `enum`, `namespace`, constructor parameter properties); `import type`
   for types. No `any`, no `@ts-ignore`: data from outside (request bodies, files, GitHub) is

@@ -6,8 +6,8 @@ import { promisify } from 'node:util';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { parseTask, parseProject, parseSpace, rewriteLinks, uniqueSlug, stampToIso } from './format.ts';
-import { nowIso } from '../public/lib/model.ts';
-import type { Problem, Role, SyncState } from '../public/lib/types.ts';
+import { nowIso } from '../shared/model.ts';
+import type { Problem, Role, SyncState } from '../shared/types.ts';
 import type { Actor, Config, Project, SpaceConfig, SpaceData, SpaceFile, Task } from './types.ts';
 
 export type TokenFor = (repo: string) => Promise<string | null>;
@@ -80,14 +80,9 @@ export class Space {
 
   async load(): Promise<this> {
     const exists = (f: string): Promise<boolean> => fs.access(this.abs(f)).then(() => true, () => false);
-    if (!(await exists('space.yaml'))) {
-      throw new Error(await exists('space.json') ? 'storage v1 (space.json): run scripts/migrate-v2.ts, then scripts/migrate-v3.ts' : 'no space.yaml');
-    }
+    if (!(await exists('space.yaml'))) throw new Error('no space.yaml');
     const readText = async (rel: string): Promise<string> => fs.readFile(this.abs(rel), 'utf8');
     const list = async (rel: string): Promise<Dirent[]> => fs.readdir(this.abs(rel), { withFileTypes: true }).catch(() => []);
-    if ((await readText('inbox/README.md').catch(() => '')).startsWith('---\n') || (await list('inbox')).some(e => e.isFile() && e.name.endsWith('.md') && e.name !== 'README.md')) {
-      throw new Error('storage v2 (Markdown tasks): run scripts/migrate-v3.ts');
-    }
     const projects: Project[] = [], tasks: Task[] = [], problems: Problem[] = [];
     let space: SpaceFile;
     try { space = parseSpace(await readText('space.yaml')); } catch (err) {

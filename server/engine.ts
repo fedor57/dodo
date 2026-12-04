@@ -2,17 +2,12 @@
 // path without ".yaml", a project its folder. Every function works inside one change (tx) and
 // returns the new path of the item it changed. Files hold content only: no ids, no order
 // numbers, no bookkeeping dates (git has those).
+import { fail } from './errors.ts';
 import { serializeTask, serializeProject, serializeSpace, projectReadme, slugify, localStamp } from './format.ts';
-import { nextDueDate, fromYmd, ymd } from '../public/lib/dates.ts';
-import type { Priority } from '../public/lib/types.ts';
+import { nextDueDate, fromYmd, ymd } from '../shared/dates.ts';
+import type { Priority } from '../shared/types.ts';
 import type { Tx } from './store.ts';
 import type { Project, ProjectFile, SpaceData, Task, TaskFile } from './types.ts';
-
-export class HttpError extends Error {
-  status: number;
-  constructor(status: number, msg: string) { super(msg); this.status = status; }
-}
-export function fail(status: number, msg: string): never { throw new HttpError(status, msg); }
 
 const dirOf = (p: string): string => p.slice(0, p.lastIndexOf('/'));
 const baseOf = (p: string): string => p.slice(p.lastIndexOf('/') + 1);

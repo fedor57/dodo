@@ -28,14 +28,18 @@ For local use set `"auth": {"mode": "dev", "devEmail": "you@example.com"}` in `d
 
 | Path | What |
 |---|---|
-| `server/server.ts` | HTTP server: static UI + JSON API (§7 of the requirements), auth, roles |
+| `server/server.ts` | Starts the server: config, Spaces, routes, UI build, HTTP, the background sync timer |
+| `server/config.ts`, `server/identity.ts`, `server/errors.ts` | Loading the config; who is asking (API tokens, OAuth, Cloudflare Access) and which Spaces they see; `HttpError` / `fail` |
+| `server/api/` | The JSON API (§7 of the requirements): `router.ts`, `input.ts` (checks of what clients send), `shape.ts` (the API's view of a Space), `routes/` (one file per group of routes) |
+| `server/http/` | Static files and CSP (`static.ts`), request bodies and JSON answers (`io.ts`), the remote MCP and its OAuth endpoints (`mcp.ts`) |
 | `server/store.ts` | A Space = git working copy in [storage v3](docs/storage-format.md) (one YAML file per task, content only; created / updated from git); in-memory model, one commit per change (writes, moves, link rewrites), pull --rebase / push, newest file wins on conflicts |
 | `server/engine.ts` | Task / project / section operations on paths: create, rename and move (with sub-tasks and `[[links]]`), complete (recurring → next date + log), sparse ordering, archive |
 | `server/format.ts` | The file format: YAML subset, slugs, local dates, task / `project.yaml` / `space.yaml` files, links |
 | `server/github.ts` | Bot access to GitHub: GitHub App installation tokens or `GITHUB_TOKEN`; issues for the capture box |
-| `public/` | The web app (vanilla ES modules, no build step); design tokens in `app.css`, see [docs/design.md](docs/design.md) |
-| `public/lib/` | Shared by browser, server and scripts: dates + EN/RU parsing + recurrence, quick-add parser, data model |
-| `scripts/` | `init-space.ts`, `import-todoist.ts`, `migrate-v3.ts` (v1 JSON or v2 Markdown → v3 YAML), `validate.ts` (schemas, folders, sections, file names, links; `--fix`) |
+| `ui/` | The web app (TypeScript, vanilla DOM), bundled by esbuild into `public/dist/` |
+| `public/` | What the browser loads: `index.html`, `app.css` (design tokens, see [docs/design.md](docs/design.md)), icons, the bundle |
+| `shared/` | Shared by the UI, server, MCP and scripts: the API types, dates + EN/RU parsing + recurrence, quick-add parser, ordering |
+| `scripts/` | `init-space.ts`, `import-todoist.ts` (a Todoist backup → Space files), `validate.ts` (schemas, folders, sections, file names, links; `--fix`) |
 | `schemas/` | JSON Schemas for the frontmatter of tasks and project READMEs, and for `space.yaml` |
 | `examples/space-template/` | What a new Space repo starts with: `AGENTS.md`, issue templates |
 | `skills/dodo-space/` | Claude Code skill for editing a Space repo directly (format, renames, links, validation) |

@@ -17,5 +17,5 @@
     "resolveJsonModule": true,
     "skipLibCheck": true
   },
-  "include": ["server", "mcp", "scripts", "test", "public/app.ts", "public/js", "public/lib"]
+  "include": ["server", "mcp", "scripts", "test", "ui", "shared"]
 }

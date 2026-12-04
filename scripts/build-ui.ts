@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Bundle the web UI (public/app.ts and what it imports) into public/dist/app.js.
+// Bundle the web UI (ui/app.ts and what it imports) into public/dist/app.js.
 // The server runs this on start (and keeps watching in dev mode); `npm run build` runs it alone.
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -8,7 +8,7 @@ import * as esbuild from 'esbuild';
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 
 const options: esbuild.BuildOptions = {
-  entryPoints: [path.join(ROOT, 'public/app.ts')],
+  entryPoints: [path.join(ROOT, 'ui/app.ts')],
   outfile: path.join(ROOT, 'public/dist/app.js'),
   bundle: true,
   format: 'esm',

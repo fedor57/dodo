@@ -1,12 +1,19 @@
 // dodo web app: bootstrap, routing, event delegation, keyboard shortcuts, refresh.
-import { S, hooks, loadState, taskByKey, splitKey, currentKey, homeSpace, inboxOf, projectOf, spaceOf, icon, writable, esc } from './js/core.ts';
-import { renderSidebar, viewToday, viewUpcoming, viewProject, viewSearch, viewOverview, viewSecretary, viewProblems, problemCount, loadIssues, sendCapture, openIssue, replyIssue, rescheduleOverdue, enableDrag, toggleCollapsed } from './js/views.ts';
-import { openQuickAdd } from './js/quickadd-ui.ts';
-import { openDetail, refreshDetail, projectDialog, projectMenu, sectionDialog, sectionMenu } from './js/detail.ts';
-import { completeTask, reopenTask, scheduleTask, taskMenu, moveTask } from './js/actions.ts';
-import { closeTop, hasLayers, toast } from './js/pickers.ts';
-import { ymd, addDays, fromYmd } from './lib/dates.ts';
-import type { View, Filter, ApiError } from './js/core.ts';
+import { S, hooks, taskByKey, splitKey, currentKey, homeSpace, inboxOf, projectOf, spaceOf, writable, problemCount } from './core.ts';
+import { loadState } from './api.ts';
+import { esc } from './markup.ts';
+import { icon } from './icons.ts';
+import { viewToday, viewUpcoming, viewProject, viewSearch, viewOverview, viewProblems, rescheduleOverdue, toggleCollapsed } from './views.ts';
+import { renderSidebar } from './sidebar.ts';
+import { viewSecretary, loadIssues, sendCapture, openIssue, replyIssue } from './secretary.ts';
+import { enableDrag } from './drag.ts';
+import { openQuickAdd } from './quickadd-ui.ts';
+import { openDetail, refreshDetail, projectDialog, projectMenu, sectionDialog, sectionMenu } from './detail.ts';
+import { completeTask, reopenTask, scheduleTask, taskMenu, moveTask } from './actions.ts';
+import { closeTop, hasLayers, toast } from './pickers.ts';
+import { ymd, addDays, fromYmd } from '../shared/dates.ts';
+import type { View, Filter } from './core.ts';
+import type { ApiError } from './api.ts';
 
 // Elements by id; the static ones (index.html) are always there.
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T | null;

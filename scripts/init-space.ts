@@ -21,7 +21,7 @@ export interface InitSpaceOptions {
 }
 
 export function initSpace(dir: string, { name, owner, ownerName, timezone = 'Europe/London', color = 'red', remote }: InitSpaceOptions) {
-  for (const f of ['space.yaml', 'space.json']) if (fs.existsSync(path.join(dir, f))) throw new Error(`${dir} already has a ${f}`);
+  for (const f of ['space.yaml']) if (fs.existsSync(path.join(dir, f))) throw new Error(`${dir} already has a ${f}`);
   fs.mkdirSync(dir, { recursive: true });
   fs.cpSync(TEMPLATE, dir, { recursive: true });
   const space: SpaceFile = { name, color, timezone, members: [{ email: owner, name: ownerName || owner.split('@')[0], role: 'owner' }], order: [], extra: {} };

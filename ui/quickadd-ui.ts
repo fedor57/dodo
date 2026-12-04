@@ -1,12 +1,14 @@
 // Quick add: one text field with live EN/RU parsing, highlighted tokens and chips.
-import { S, esc, icon, writable, homeSpace, inboxOf, fmtDate, dateTone, PRIORITY_NAMES, priorityColor, spaceOf } from './core.ts';
-import { parseQuickAdd } from '../lib/quickadd.ts';
+import { S, writable, homeSpace, inboxOf, fmtDate, dateTone, spaceOf } from './core.ts';
+import { esc, priorityColor } from './markup.ts';
+import { icon } from './icons.ts';
+import { parseQuickAdd } from '../shared/quickadd.ts';
 import { openLayer, el, datePicker, priorityMenu, projectPicker, confirmDialog, toast, locationLabel } from './pickers.ts';
 import { addTask } from './actions.ts';
 import type { Layer, Loc } from './pickers.ts';
 import type { NewTask } from './actions.ts';
-import type { Due, Ymd } from '../lib/types.ts';
-import type { QuickAdd, TokenType } from '../lib/quickadd.ts';
+import type { Due, Ymd } from '../shared/types.ts';
+import type { QuickAdd, TokenType } from '../shared/quickadd.ts';
 
 export interface QuickAddDefaults { space?: string; projectId?: string; sectionId?: string; parentId?: string; date?: string }
 // Values picked by hand (chips, project button); they win over the parsed text.

@@ -16,7 +16,6 @@
     "init-space": "node scripts/init-space.ts",
     "import-todoist": "node scripts/import-todoist.ts",
     "validate": "node scripts/validate.ts",
-    "migrate-v3": "node scripts/migrate-v3.ts",
     "create-token": "node scripts/create-token.ts",
     "mcp": "node mcp/dodo-mcp.ts",
     "prepare": "git config core.hooksPath .githooks"

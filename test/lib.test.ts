@@ -1,14 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { findDue, parseDue, nextDueDate } from '../public/lib/dates.ts';
-import { parseQuickAdd } from '../public/lib/quickadd.ts';
-import { byOrder, byUrgency, effectivePriority } from '../public/lib/model.ts';
+import { findDue, parseDue, nextDueDate } from '../shared/dates.ts';
+import { parseQuickAdd } from '../shared/quickadd.ts';
+import { byOrder, byUrgency, effectivePriority } from '../shared/model.ts';
 import { slugify, parseYaml, dumpYaml, parseTask, serializeTask, rewriteLinks, stampToIso, normStamp } from '../server/format.ts';
-import { v1ToFiles } from '../scripts/migrate-v2.ts';
-import { v2ToV3 } from '../scripts/migrate-v3.ts';
-import { parseCsv, importTodoist } from '../scripts/import-todoist.ts';
+import { parseCsv, importTodoist, todoistToFiles } from '../scripts/import-todoist.ts';
 import { check } from '../scripts/validate.ts';
-import type { Rankable } from '../public/lib/model.ts';
+import type { Rankable } from '../shared/model.ts';
 import type { TaskFile } from '../server/types.ts';
 
 const FRI = new Date(2026, 10, 27); // Friday 27 Nov 2026
@@ -153,8 +151,7 @@ test('csv + import mapping', () => {
   assert.deepEqual(sub.comments[0], { text: 'multi\nline', author: 'Alex', postedAt: '2026-11-02T13:49:30Z' });
   // ... written as v3 files: sub-task in a folder next to its parent, section by name, no dates
   // from the import (a backup has none worth keeping)
-  const space = { name: 'T', timezone: 'Europe/London', members: [] };
-  const { files } = v2ToV3(v1ToFiles({ space, ...r }).files, { space, now: new Date('2026-11-24T00:00:00Z') });
+  const { files } = todoistToFiles(r, { space: { timezone: 'Europe/London' }, now: new Date('2026-11-24T00:00:00Z') });
   const byPath = Object.fromEntries(files.map(f => [f.path, f.text]));
   assert.deepEqual(Object.keys(byPath).sort(), ['projects/home/pay-now.yaml', 'projects/home/pay-now/sub.yaml', 'projects/home/project.yaml']);
   assert.equal(byPath['projects/home/project.yaml'], 'title: Home\ncolor: teal\nsections: [S1]\ncollapsed_sections: [S1]\n');

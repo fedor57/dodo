@@ -3,6 +3,10 @@ import type { Project } from './types.ts';
 
 export const nowIso = (): string => new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
 
+/** A member named by `who`: their email or their name, either case-insensitive. */
+export const isMemberNamed = (m: { email?: string; name?: string }, who: string): boolean =>
+  m.email?.toLowerCase() === who.toLowerCase() || m.name?.toLowerCase() === who.toLowerCase();
+
 // Project colors. Names are stable ids (they're stored in project READMEs and match common
 // task-manager exports); the shades are dodo's own.
 export const COLORS: Record<string, string> = {

@@ -1,81 +1,21 @@
-// Sidebar and main views.
+// The main views: task rows and the task lists (Today, Upcoming, project, search, overview, problems).
 import {
-  S, esc, enc, splitKey, icon, hash, md, mdInline, firstLine, tkey, childrenOf, openTasks, treeOf, projectOf, sectionOf, spaceOf, writable,
-  multiSpace, homeSpace, inboxOf, filterTasks, todayStr, dateTone, fmtDate, dayDiff, memberName, assignees, saveCollapsed, api, rerender, mutate,
+  S, enc, splitKey, tkey, childrenOf, openTasks, projectOf, sectionOf, spaceOf, writable,
+  multiSpace, filterTasks, todayStr, dateTone, fmtDate, dayDiff, memberName, assignees, saveCollapsed, rerender, problemCount,
 } from './core.ts';
-import { byOrder, byUrgency } from '../lib/model.ts';
-import { ymd, fromYmd, addDays, WD_LONG, WD_SHORT, MON_SHORT } from '../lib/dates.ts';
+import { api, mutate } from './api.ts';
+import { esc, hash, mdInline, firstLine } from './markup.ts';
+import { icon } from './icons.ts';
+import { projectItem } from './sidebar.ts';
+import { byOrder, byUrgency } from '../shared/model.ts';
+import { ymd, fromYmd, addDays, WD_LONG, WD_SHORT, MON_SHORT } from '../shared/dates.ts';
 import { datePicker, toast } from './pickers.ts';
-import { updateTask } from './actions.ts';
-import type { Task, Project, Due, Ymd, Issue, IssueDetail, IssueState, Message } from '../lib/types.ts';
+import type { Dated } from './core.ts';
+import type { Task, Ymd } from '../shared/types.ts';
 
-/** A task with a due date. */
-type Dated = Task & { due: Due };
 export interface RowOptions { showProject?: boolean; depth?: number; drag?: boolean; showDate?: boolean }
-// A sidebar count: a number, '' for none, or one that can be highlighted.
-type Count = number | string | { n: number | string; alert: boolean };
 
 const MONTHS_LONG = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-
-// ---------- sidebar ----------
-export function renderSidebar() {
-  const v = S.view;
-  const open = openTasks();
-  const t0 = todayStr();
-  const dueToday = filterTasks(open).filter((t): t is Dated => !!t.due && t.due.date.slice(0, 10) <= t0);
-  const overdue = dueToday.some(t => t.due.date.slice(0, 10) < t0);
-  const count = (space: string, pid: string) => open.filter(t => t.space === space && t.projectId === pid).length || '';
-  const home = homeSpace();
-  const inbox = home && inboxOf(home);
-  const active = (name: string, params: Record<string, string> = {}) => v.name === name && Object.entries(params).every(([k, x]) => v.params[k] === x) ? ' active' : '';
-  const nav = (href: string, ic: string, label: string, cnt: Count = '', cls = '') => `<a class="nav-item${cls}" href="${href}"><span class="ic">${ic}</span><span class="label">${label}</span><span class="count${typeof cnt === 'object' && cnt.alert ? ' alert' : ''}">${typeof cnt === 'object' ? cnt.n : cnt}</span></a>`;
-  const favs = S.projects.filter(p => p.favorite);
-
-  let html = `
-    <div class="sb-user"><span class="avatar">${esc((S.user?.name || '?')[0].toUpperCase())}</span><span class="name">${esc(S.user?.name || '')}</span>
-      <button class="icon-btn" data-action="theme" title="Theme">${document.documentElement.dataset.theme === 'dark' ? icon.moon(16) : icon.sun(16)}</button>
-      ${S.auth === 'cloudflare' ? `<a class="icon-btn" href="/cdn-cgi/access/logout" title="Sign out">${icon.logout(16)}</a>` : ''}</div>
-    <button class="nav-item add" data-action="quick-add" style="width:100%"><span class="ic">${icon.plus(20)}</span><span class="label">Add task</span></button>
-    ${nav('#/search', icon.search(), 'Search', '', active('search'))}
-    ${inbox ? nav('#/inbox', icon.inbox(), 'Inbox', count(home, inbox.id), active('inbox')) : ''}
-    ${nav('#/today', icon.today(), 'Today', { n: dueToday.length || '', alert: overdue }, active('today'))}
-    ${nav('#/upcoming', icon.upcoming(), 'Upcoming', '', active('upcoming'))}
-    ${problemCount() ? nav('#/problems', icon.warn(), 'Data problems', { n: problemCount(), alert: true }, active('problems')) : ''}
-    ${nav('#/secretary', icon.message(), 'Secretary', S.issues.filter(i => i.next === 'you').length ? { n: S.issues.filter(i => i.next === 'you').length, alert: true } : '', active('secretary'))}`;
-
-  if (favs.length) {
-    html += `<div class="sb-group"><div class="sb-head"><span class="label">Favorites</span></div>
-      ${favs.map(p => projectItem(p, 0, false, count(p.space, p.id), active('project', { space: p.space, id: p.id }))).join('')}</div>`;
-  }
-  for (const sp of S.spaces) {
-    const key = 'space:' + sp.id;
-    const collapsed = S.collapsed[key];
-    html += `<div class="sb-group"><div class="sb-head">
-        <a class="label" href="#/space/${sp.id}" title="Overview of ${esc(sp.name)}" style="text-decoration:none">${multiSpace() ? esc(sp.name) : 'My Projects'}</a>
-        ${writable(sp.id) ? `<button class="hover-btn" data-action="add-project" data-space="${sp.id}" title="Add project">${icon.plus(16)}</button>` : ''}
-        <button class="hover-btn chev${collapsed ? ' collapsed' : ''}" data-action="toggle" data-key="${key}" title="Collapse">${icon.chevron(16)}</button></div>`;
-    if (!collapsed) {
-      if (sp.members.length > 1) html += nav(`#/space/${sp.id}`, icon.people(), 'Overview', '', active('space', { space: sp.id }));
-      let hideBelow = null;
-      for (const { p, depth, hasChildren } of treeOf(sp.id)) {
-        if (p.inbox && sp.id === home) continue;
-        if (hideBelow !== null && depth > hideBelow) continue;
-        hideBelow = null;
-        const pc = S.collapsed['p:' + sp.id + '/' + p.id];
-        if (pc) hideBelow = depth;
-        html += projectItem(p, depth, hasChildren, count(sp.id, p.id), active('project', { space: sp.id, id: p.id }), pc);
-      }
-    }
-    html += '</div>';
-  }
-  document.getElementById('sidebar')!.innerHTML = html;
-}
-
-function projectItem(p: Project, depth: number, hasChildren: boolean, cnt: number | string, activeCls: string, collapsed?: boolean): string {
-  return `<a class="nav-item proj-item${activeCls}" href="#/project/${p.space}/${p.id}" style="--indent:${depth * 25}px" data-drop-project="${p.space}/${p.id}">
-    ${hasChildren ? `<button class="chev${collapsed ? ' collapsed' : ''}" data-action="toggle" data-key="p:${p.space}/${p.id}">${icon.chevron(14)}</button>` : ''}
-    <span class="ic">${p.inbox ? icon.inbox() : hash(p.color, 17)}</span><span class="label">${esc(p.name)}</span><span class="count">${cnt}</span></a>`;
-}
 
 // ---------- task row ----------
 export function taskRow(t: Task, { showProject = false, depth = 0, drag = false, showDate = true }: RowOptions = {}): string {
@@ -125,7 +65,7 @@ function withSubtasks(list: Task[], depth = 0, opts: RowOptions = {}): string {
 
 const addRow = (attrs: string, label = 'Add task') => `<button class="add-row" data-action="quick-add" ${attrs}><span class="plus">${icon.plus(16)}</span>${label}</button>`;
 
-function group(key: string, title: string, body: string, { action = '', count = '', collapsible = true }: { action?: string; count?: number | string; collapsible?: boolean } = {}): string {
+export function group(key: string, title: string, body: string, { action = '', count = '', collapsible = true }: { action?: string; count?: number | string; collapsible?: boolean } = {}): string {
   const collapsed = S.collapsed[key];
   return `<section class="group">
     <div class="group-head">${collapsible ? `<button class="chev${collapsed ? ' collapsed' : ''}" data-action="toggle" data-key="${esc(key)}">${icon.chevron(16)}</button>` : ''}
@@ -268,7 +208,6 @@ export function viewOverview(space: string): string {
   return html;
 }
 
-export const problemCount = () => S.spaces.reduce((n, s) => n + (s.problems?.length || 0), 0);
 
 // Files the server could not load: they are skipped (not shown, not changed) until fixed in the repo.
 export function viewProblems() {
@@ -283,94 +222,6 @@ export function viewProblems() {
     }).join(''), { collapsible: false, count: s.problems.length });
   }
   return html;
-}
-
-export function viewSecretary() {
-  const targets = S.spaces.filter(s => s.repo && writable(s.id));
-  let html = `<div class="view-head"><h1>Tell the secretary</h1></div>
-    <div class="view-sub">Anything that isn't a ready task: notes, plans, a forwarded letter. It becomes a GitHub issue that the agent sorts out.</div>`;
-  if (!S.github) html += `<div class="capture faint">GitHub isn't configured on the server (set <code>GITHUB_TOKEN</code> or a GitHub App), so the capture box is off.</div>`;
-  else if (!targets.length) html += `<div class="capture faint">No Space has a GitHub repo configured.</div>`;
-  else html += `<div class="capture"><textarea id="capture-text" placeholder="e.g. Pay the council tax next week, and remind me to book the dentist for the kids"></textarea>
-    <div class="bar">${targets.length > 1 ? `<select class="plain" id="capture-space">${targets.map(s => `<option value="${s.id}">${esc(s.name)}</option>`).join('')}</select>` : `<input type="hidden" id="capture-space" value="${targets[0].id}"><span class="muted">${esc(targets[0].name)}</span>`}
-      <span class="grow"></span><button class="btn primary" data-action="capture">Send</button></div></div>`;
-  const key = (i: Issue) => `${i.space}/${i.number}`;
-  html += group('g:issues', 'Open requests', S.issues.length
-    ? S.issues.map(i => `<div class="issue${S.thread?.key === key(i) ? ' open' : ''}" data-action="open-issue" data-key="${esc(key(i))}">${badge(i)}<span class="i-title">${esc(i.title)}</span>${multiSpace() ? `<span class="faint">${esc(spaceOf(i.space)?.name)}</span>` : ''}<a class="faint" href="${esc(i.url)}" target="_blank" rel="noopener" title="Open on GitHub">#${i.number}</a></div>${S.thread?.key === key(i) ? viewThread(i) : ''}`).join('')
-    : '<div class="empty">Nothing waiting.</div>', { collapsible: false, action: `<button class="action" data-action="load-issues">Refresh</button>` });
-  return html;
-}
-
-const STATE_LABEL: Record<IssueState, string> = { new: 'New', 'in-progress': 'In progress', 'needs-you': 'Needs you', open: 'Open', closed: 'Done' };
-const badge = (i: Issue) => (i.answered ? '<span class="badge answered">Answered</span>' : `<span class="badge ${esc(i.state)}">${STATE_LABEL[i.state] || esc(i.state)}</span>`);
-
-// The conversation of one request, and a reply box (posted by the bot, signed with your name).
-function viewThread(i: Issue): string {
-  const t = S.thread;
-  if (!t) throw new Error('no open request');
-  if (t.error) return `<div class="thread"><div class="faint">${esc(t.error)}</div></div>`;
-  if (!t.data) return '<div class="thread"><div class="faint">Loading…</div></div>';
-  const fmt = (at: string) => new Date(at).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
-  const who = (m: Message) => m.as === 'secretary' ? 'Secretary' : esc(m.from.name || m.from.login || m.from.email || 'Someone') + (m.as === 'person' && !m.trusted ? ' <span class="faint">(not an editor)</span>' : '');
-  const msgs = t.data.messages.map(m => `<div class="msg ${m.as}"><div class="msg-head"><b>${who(m)}</b> <span class="faint">${fmt(m.at)}</span></div><div class="msg-body">${md(m.text)}</div></div>`).join('');
-  const tasks = t.data.tasks.length ? `<div class="faint msg-tasks">Tasks: ${t.data.tasks.map(x => `<a href="#/task/${enc(i.space)}/${x.id.split('/').map(enc).join('/')}">${esc(x.title)}</a>`).join(', ')}</div>` : '';
-  const canReply = writable(i.space);
-  return `<div class="thread">${msgs}${tasks}${canReply ? `<div class="capture reply"><textarea id="reply-text" placeholder="${i.next === 'you' ? 'Answer the secretary…' : 'Add to this request…'}"></textarea>
-    <div class="bar"><span class="faint">Posted by dodo as you</span><span class="grow"></span><button class="btn primary" data-action="reply-issue" data-key="${esc(t.key)}">Reply</button></div></div>` : ''}</div>`;
-}
-
-export async function openIssue(key: string): Promise<void> {
-  if (S.thread?.key === key) { S.thread = null; return rerender(); }
-  S.thread = { key, data: null };
-  rerender();
-  await loadThread(key);
-}
-
-async function loadThread(key: string): Promise<void> {
-  const [space, number] = [key.slice(0, key.lastIndexOf('/')), key.slice(key.lastIndexOf('/') + 1)];
-  try {
-    const data = await api<IssueDetail>('GET', `/api/issues/${encodeURIComponent(space)}/${number}`);
-    if (S.thread?.key === key) { S.thread.data = data; rerender(); }
-  } catch (e) { if (S.thread?.key === key) { S.thread.error = (e as Error).message; rerender(); } }
-}
-
-export async function replyIssue(key: string): Promise<void> {
-  const el = document.getElementById('reply-text') as HTMLTextAreaElement | null;
-  const text = el?.value.trim();
-  if (!text) return;
-  const [space, number] = [key.slice(0, key.lastIndexOf('/')), key.slice(key.lastIndexOf('/') + 1)];
-  try {
-    await api('POST', `/api/issues/${encodeURIComponent(space)}/${number}/comments`, { text });
-    el!.value = ''; // text came from it
-    toast('Reply sent: the secretary will pick it up');
-    await Promise.all([loadThread(key), loadIssues()]);
-  } catch (e) { toast((e as Error).message, { error: true }); }
-}
-
-// quiet: a background poll (no error toasts). The open thread reloads when its request changed.
-export async function loadIssues({ quiet = false }: { quiet?: boolean } = {}): Promise<void> {
-  if (!S.github) return;
-  try {
-    const before = S.thread && S.issues.find(i => `${i.space}/${i.number}` === S.thread?.key);
-    S.issues = await api<Issue[]>('GET', '/api/issues');
-    const after = S.thread && S.issues.find(i => `${i.space}/${i.number}` === S.thread?.key);
-    rerender();
-    if (before && after && S.thread && (before.updatedAt !== after.updatedAt || before.comments !== after.comments)) loadThread(S.thread.key);
-  } catch (e) { if (!quiet) toast((e as Error).message, { error: true }); }
-}
-
-// The capture box is on the page whenever this runs (its Send button or ⌘Enter in it).
-export async function sendCapture(): Promise<void> {
-  const text = (document.getElementById('capture-text') as HTMLTextAreaElement).value.trim();
-  const space = (document.getElementById('capture-space') as HTMLInputElement | HTMLSelectElement).value;
-  if (!text) return;
-  try {
-    const issue = await api<Issue>('POST', '/api/capture', { space, text });
-    (document.getElementById('capture-text') as HTMLTextAreaElement).value = '';
-    S.issues = [{ comments: 0, ...issue }, ...S.issues.filter(i => !(i.space === issue.space && i.number === issue.number))];
-    rerender();
-    toast(`Sent as #${issue.number}`, { action: 'Open', onAction: () => window.open(issue.url, '_blank') });
-  } catch (e) { toast((e as Error).message, { error: true }); }
 }
 
 export function rescheduleOverdue(anchor: Element): void {
@@ -388,42 +239,6 @@ export function rescheduleOverdue(anchor: Element): void {
   });
 }
 
-// ---------- drag and drop (project view) ----------
-// Dragging moves a task to another section (or out of its parent). There is no manual order:
-// lists sort by priority, closeness of the date, and name.
-export function enableDrag(container: HTMLElement): void {
-  let dragKey: string | null = null;
-  container.addEventListener('dragstart', e => {
-    const li = (e.target as Element).closest<HTMLElement>('.task[draggable]');
-    if (!li) return;
-    dragKey = li.dataset.key!; // task rows carry their key
-    li.classList.add('dragging');
-    if (e.dataTransfer) { // always set on drag events
-      e.dataTransfer.effectAllowed = 'move';
-      e.dataTransfer.setData('text/plain', dragKey);
-    }
-  });
-  container.addEventListener('dragend', () => { dragKey = null; container.querySelectorAll('.dragging,.drop-target').forEach(x => x.classList.remove('dragging', 'drop-target')); });
-  container.addEventListener('dragover', e => {
-    if (!dragKey) return;
-    const ul = (e.target as Element).closest<HTMLElement>('ul.tasks[data-project]');
-    if (!ul) return;
-    e.preventDefault();
-    container.querySelectorAll('.drop-target').forEach(x => x !== ul && x.classList.remove('drop-target'));
-    ul.classList.add('drop-target');
-  });
-  container.addEventListener('drop', e => {
-    const ul = (e.target as Element).closest<HTMLElement>('ul.tasks[data-project]');
-    if (!dragKey || !ul) return;
-    e.preventDefault();
-    const [space, id] = splitKey(dragKey);
-    if (space !== ul.dataset.space) return;
-    const t = S.tasks.find(x => x.space === space && x.id === id);
-    const sectionId = ul.dataset.list || null;
-    if (t && ((t.sectionId || null) !== sectionId || t.parentId)) updateTask(t, { sectionId, parentId: null });
-  });
-}
-
 export function toggleCollapsed(key: string): void {
   S.collapsed[key] = !S.collapsed[key];
   if (!S.collapsed[key]) delete S.collapsed[key];
@@ -435,3 +250,4 @@ export function toggleCollapsed(key: string): void {
   }
   rerender();
 }
+

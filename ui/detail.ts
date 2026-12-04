@@ -1,14 +1,16 @@
 // Task detail (modal on desktop, full screen on mobile) and project / section dialogs.
 import {
-  S, esc, enc, currentKey, icon, md, mdInline, tkey, taskByKey, childrenOf, projectOf, sectionOf, spaceOf, writable, fmtDate, dateTone,
-  PRIORITY_NAMES, priorityColor, memberName, assignees, hash, api, mutate, rerender, colorOf, treeOf, inboxOf,
+  S, enc, currentKey, tkey, taskByKey, childrenOf, projectOf, sectionOf, spaceOf, writable, fmtDate, dateTone, assignees, treeOf,
 } from './core.ts';
-import { COLORS, byOrder } from '../lib/model.ts';
-import { openLayer, el, datePicker, priorityMenu, projectPicker, menu, toast, confirmDialog, locationLabel } from './pickers.ts';
+import { api, mutate } from './api.ts';
+import { esc, md, mdInline, priorityColor, colorOf } from './markup.ts';
+import { icon } from './icons.ts';
+import { COLORS, byOrder } from '../shared/model.ts';
+import { openLayer, el, datePicker, priorityMenu, projectPicker, menu, confirmDialog, locationLabel } from './pickers.ts';
 import { updateTask, completeTask, reopenTask, deleteTask, moveTask, duplicateTask, copyLink, addTask } from './actions.ts';
 import { taskRow } from './views.ts';
 import type { Layer } from './pickers.ts';
-import type { Task, Project, Section, Renamed } from '../lib/types.ts';
+import type { Task, Project, Section, Renamed } from '../shared/types.ts';
 
 let current: { key: string; layer: Layer; box: HTMLElement; draw: () => void } | null = null;
 

@@ -1,7 +1,7 @@
 // dodo Space storage v3: plain YAML files with content only (docs/storage-format.md).
 // Shared by the server and the scripts. No dependencies: a small YAML subset that covers
 // what dodo writes and what people usually type by hand.
-import type { Priority } from '../public/lib/types.ts';
+import type { Priority } from '../shared/types.ts';
 import type { Yaml, YamlMap, TaskFile, TaskComment, ProjectFile, SpaceFile, SpaceMember } from './types.ts';
 
 // ---------- YAML subset ----------

@@ -58,7 +58,7 @@ Semantics: **p1** urgent (red), **p2** high (orange), **p3** medium (blue), **p4
 The deadline chip uses only overdue (red) or neutral.
 
 ### Project palette
-Projects store a color **name** (`teal`, `salmon`, …); `public/lib/model.ts` maps names to dodo's shades. Twenty names: berry_red, red, orange, yellow, olive_green, lime_green, green, mint_green, teal, sky_blue, light_blue, blue, grape, violet, lavender, magenta, salmon, charcoal, grey, taupe.
+Projects store a color **name** (`teal`, `salmon`, …); `shared/model.ts` maps names to dodo's shades. Twenty names: berry_red, red, orange, yellow, olive_green, lime_green, green, mint_green, teal, sky_blue, light_blue, blue, grape, violet, lavender, magenta, salmon, charcoal, grey, taupe.
 
 ## 3. Type, spacing, shape
 

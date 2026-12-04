@@ -1,6 +1,6 @@
 # dodo Space storage format (v3: plain YAML, content only)
 
-Status: agreed with the owner and implemented on 2026-11-27. Replaces v2 (Markdown files with frontmatter) and v1 (`projects.json`, `sections.json`, `tasks.json`). Decided along the way: no stored task order (sort by effective priority, then file name), priority as `p1`–`p3`, keep the `projects/` folder.
+Status: agreed with the owner and implemented on 2026-11-27. Decided along the way: no stored task order (sort by effective priority, then file name), priority as `p1`–`p3`, keep the `projects/` folder.
 
 ## Goals
 
@@ -146,7 +146,7 @@ Projects have no priority or date, so their order is the one thing kept by hand:
 
 ## File names (slugs)
 
-As in v2: from the title when created, rebuilt when the title changes. Cyrillic transliterated (а a … ё e … я ya), other scripts NFKD without accents, lowercase, punctuation dropped, spaces and `_ / -` → `-`, max 60 characters at a word boundary, `task` / `project` when empty, `-2`, `-3` … when taken in the folder. Reserved: `project`, `readme`, `index` → `-1`. Example: `Купить молоко!` → `kupit-moloko.yaml`.
+From the title when created, rebuilt when the title changes. Cyrillic transliterated (а a … ё e … я ya), other scripts NFKD without accents, lowercase, punctuation dropped, spaces and `_ / -` → `-`, max 60 characters at a word boundary, `task` / `project` when empty, `-2`, `-3` … when taken in the folder. Reserved: `project`, `readme`, `index` → `-1`. Example: `Купить молоко!` → `kupit-moloko.yaml`.
 
 ## Identity and links
 
@@ -182,15 +182,9 @@ order: [week, month, year, personal, money]
 - Sync: rebase; on conflict the version from the newer commit wins per file.
 - The YAML subset (no dependencies) supports scalars, block scalars `|`, block and flow lists, block maps one level deep, comments. A file it cannot read is reported by the validator and skipped by the server.
 
-## Migration
+## Importing from Todoist
 
-`scripts/migrate-v3.ts <space-dir>` converts v2 (`.md` with frontmatter) or v1 (JSON) to v3 in two commits: the renames first (`git mv`, so history follows every file), then the contents (`Migrate to storage v3`):
-- `README.md` frontmatter → `project.yaml` (body stays in `README.md` if not empty); task `.md` → `.yaml` with the body as `notes` and `## Comments` as `comments`.
-- ISO timestamps → local `YYYY-MM-DD HH:MM`; task `order` numbers dropped, project `order` numbers → `order:` lists; `source: {type: todoist}` → `source: Todoist`; priority `1`/`2`/`3` → `p1`/`p2`/`p3`; assignee email → member name.
-- `created` / `updated` are kept only when they are more than 30 days older than git's dates. (A Todoist backup has no creation dates, so imported tasks carry none.)
-- Links `[[…]]` keep working: paths don't change.
-
-The Todoist importer writes v3 directly. `done: true` (completed, time unknown) is accepted; dodo reads its time from git.
+`scripts/import-todoist.ts` writes these files directly from a Todoist backup (docs/todoist-backup-format.md). A backup has no creation dates, so imported tasks carry none; `created` / `updated` are written only when the backup is more than 30 days old. `done: true` (completed, time unknown) is accepted; dodo reads its time from git.
 
 ## Validation (`dodo-validate`, before committing direct edits)
 

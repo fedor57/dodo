@@ -1,7 +1,9 @@
 // Overlays: modal stack, popovers, menus, toasts, confirm dialog, date / project / priority pickers.
-import { S, esc, icon, hash, treeOf, writable, spaceOf, multiSpace, todayStr, dateTone, fmtDate, PRIORITY_NAMES, priorityColor, openTasks, hooks, sectionOf } from './core.ts';
-import { parseDue, ymd, fromYmd, addDays, addMonths, startOfDay, WD_SHORT, MON_SHORT } from '../lib/dates.ts';
-import type { Due, Ymd, Priority } from '../lib/types.ts';
+import { S, treeOf, writable, spaceOf, multiSpace, todayStr, dateTone, fmtDate, openTasks, hooks, sectionOf } from './core.ts';
+import { esc, hash, PRIORITY_NAMES, priorityColor } from './markup.ts';
+import { icon } from './icons.ts';
+import { parseDue, ymd, fromYmd, addDays, addMonths, startOfDay, WD_SHORT, MON_SHORT } from '../shared/dates.ts';
+import type { Due, Ymd, Priority } from '../shared/types.ts';
 
 // Return false to keep the layer open (veto).
 export type OnClose = (reason?: string) => boolean | void;

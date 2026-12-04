@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import {
   parseYaml, parseTask, parseProject, parseSpace, serializeTask, serializeProject, serializeSpace, slugify, LINK_RE,
 } from '../server/format.ts';
-import { parseRecurrence } from '../public/lib/dates.ts';
+import { parseRecurrence } from '../shared/dates.ts';
 import { SAFE_NAME } from '../server/store.ts';
 import type { Dirent } from 'node:fs';
 import type { ProjectFile, TaskFile } from '../server/types.ts';
@@ -82,7 +82,7 @@ export function validateSpace(dir: string, { fix = false }: { fix?: boolean } = 
 
   // space.yaml
   let members = new Set<string>();
-  if (!exists('space.yaml')) error(exists('space.json') ? 'space.json: storage v1, run scripts/migrate-v3.ts' : 'space.yaml: missing');
+  if (!exists('space.yaml')) error('space.yaml: missing');
   else {
     try {
       const text = read('space.yaml');
@@ -127,7 +127,7 @@ export function validateSpace(dir: string, { fix = false }: { fix?: boolean } = 
     const tasks = new Set(entries.filter(e => e.isFile() && e.name.endsWith('.yaml') && e.name !== 'project.yaml').map(e => e.name.slice(0, -5)));
     for (const t of tasks) { targets.add(`${rel}/${t}`); checkTask(`${rel}/${t}`, project); }
     for (const e of entries) {
-      if (e.isFile() && e.name.endsWith('.md') && e.name !== 'README.md' && /^---\n/.test(read(`${rel}/${e.name}`))) error(`${rel}/${e.name}: a storage v2 task (Markdown with frontmatter); tasks are .yaml files now`);
+      if (e.isFile() && e.name.endsWith('.md') && e.name !== 'README.md' && /^---\n/.test(read(`${rel}/${e.name}`))) error(`${rel}/${e.name}: Markdown with frontmatter is not a task: tasks are .yaml files`);
       if (!e.isDirectory()) continue;
       const sub = `${rel}/${e.name}`;
       if (tasks.has(e.name)) {

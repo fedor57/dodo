@@ -1,8 +1,11 @@
 // Task / project operations with optimistic updates.
-import { S, api, mutate, tkey, esc, icon, childrenOf, inboxOf } from './core.ts';
+import { S, tkey, childrenOf, inboxOf } from './core.ts';
+import { api, mutate } from './api.ts';
+import { esc } from './markup.ts';
+import { icon } from './icons.ts';
 import { toast, confirmDialog, datePicker, projectPicker, menu } from './pickers.ts';
-import { nextDueDate } from '../lib/dates.ts';
-import type { Task, TaskFields, TaskResult, Due, DueDate } from '../lib/types.ts';
+import { nextDueDate } from '../shared/dates.ts';
+import type { Task, TaskFields, TaskResult, Due, DueDate } from '../shared/types.ts';
 
 /** A new task as sent to POST /api/tasks. */
 export type NewTask = TaskFields & { space: string };

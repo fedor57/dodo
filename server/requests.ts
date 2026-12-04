@@ -5,7 +5,7 @@
 //   <!-- dodo {"as":"secretary","email":"...","client":"Claude Code"} -->  for an agent acting for that person
 // Markers typed by users are removed before posting, so the last marker of a bot post is always ours.
 // Posts by GitHub users are matched to members by `githubLogin` in space.yaml.
-import type { IsoTime, IssueState, Message, MessageAuthor, Next, Role } from '../public/lib/types.ts';
+import type { IsoTime, IssueState, Message, MessageAuthor, Next, Role } from '../shared/types.ts';
 import type { SpaceMember } from './types.ts';
 
 const MARKER = /<!--\s*dodo\b[\s\S]*?-->/g;

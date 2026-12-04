@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { attribute, nextFor, personFooter, secretaryFooter, footerFor, stripMarkers, spaceConventions } from '../server/requests.ts';
 import type { Post, WithMembers } from '../server/requests.ts';
-import type { Message } from '../public/lib/types.ts';
+import type { Message } from '../shared/types.ts';
 
 const space: WithMembers = { data: { space: { members: [
   { email: 'alex@example.com', name: 'Alex', role: 'owner', githubLogin: 'alex-gh' },
