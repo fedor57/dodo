@@ -1,5 +1,5 @@
 // Messages (docs/items-and-plan.md §8): short notes for the family board ("Cutlets in the fridge",
-// "Katie, your pass"), one file each in messages/. Not tasks: "done" means no longer relevant.
+// "Ella, your pass"), one file each in messages/. Not tasks: "done" means no longer relevant.
 //
 //   at:     when it is shown: a date or a recurrence phrase (as a task's `at`), with an optional
 //           time window "HH:MM" or "HH:MM-HH:MM": "2026-12-04 18:05", "every sat 07:00-10:00"
@@ -7,7 +7,7 @@
 //           after that date (like a routine's `until`)
 //
 // A one-off is removed when dismissed (and when it has expired, at the next change). A repeating
-// one is dismissed for one day by a `done` plan line ("messages/katie-pass done 07:42"); the planner
+// one is dismissed for one day by a `done` plan line ("messages/ella-pass done 07:42"); the planner
 // cancels a day with a `skipped` line and adds one with a line on another day, as for any `at`.
 // Pure functions, no I/O: the server (board, MCP) and the UI decide what shows now the same way.
 import { parseAt, atOn, weekOf, weekdayOf, isRecurringAt, type At } from './rhythm.ts';

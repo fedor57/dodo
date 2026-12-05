@@ -307,7 +307,7 @@ export interface PlanOp {
 /** A message for the board (messages/<name>.yaml, docs/items-and-plan.md §8). */
 export interface BoardMessage {
   space: string;
-  /** its path without ".yaml": "messages/katie-pass" */
+  /** its path without ".yaml": "messages/ella-pass" */
   id: string;
   title: string;
   /** emails, 'all', or null = everyone */
