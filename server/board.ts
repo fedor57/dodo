@@ -404,23 +404,32 @@ function page(body: string, c: Ctx, css: string, opts: { refresh: number; idleHo
   const nonce = crypto.randomBytes(12).toString('base64');
   return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
-<meta http-equiv="refresh" content="${opts.refresh};url=${esc(opts.refreshTo)}">
+<noscript><meta http-equiv="refresh" content="${opts.refresh};url=${esc(opts.refreshTo)}"></noscript>
 <title>dodo board</title><style nonce="${nonce}">${CSS}${css}</style></head><body>
 ${body}
 <dialog id="dlg"></dialog>
 ${c.details.map((h, i) => `<template id="d${i}">${h}</template>`).join('')}
-<script nonce="${nonce}">${SCRIPT.replace('IDLE', String(opts.idleHome ?? 0))}</script>
+<script nonce="${nonce}">${SCRIPT.replace('IDLE', () => String(opts.idleHome ?? 0)).replace('REFRESH', () => String(opts.refresh))
+    .replace('TO', () => JSON.stringify(opts.refreshTo).replace(/</g, '\\u003c'))}</script>
 </body></html>`;
 }
+
+/** A response header that only a rendered board page carries: what an automatic load checks for. */
+export const BOARD_HEADER = 'x-dodo-board';
 
 /** The content security policy of a board page (its style and script carry the nonce). */
 export const boardCsp = (html: string): string => {
   const nonce = /nonce="([^"]+)"/.exec(html)?.[1] ?? '';
-  return `default-src 'none'; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'`;
+  return `default-src 'none'; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'`;
 };
 
 // Taps: a box or line opens its details (closed after a minute); a person's week goes back to the
-// family view after IDLE seconds without a touch; forms post and the server redirects back.
+// family view after IDLE seconds without a touch; forms post and the server redirects back. Every
+// touch (at most every 30 s) tells the server (POST /board/touch), whoever listens there.
+// Automatic loads (every REFRESH seconds to TO, and the idle return) first ask the server with a
+// HEAD request and go only when it answers as the board (BOARD_HEADER); otherwise the page stays
+// as it is, marked offline, and asks again every minute. A load that ends on a network or proxy
+// error page would have no script left to bring the board back.
 const SCRIPT = `(function(){
 var dlg=document.getElementById('dlg'),timer=null;
 function close(){if(dlg.open)dlg.close();clearTimeout(timer);}
@@ -433,8 +442,22 @@ document.addEventListener('click',function(ev){
   if(t===dlg)close();
 });
 var idle=IDLE;
-if(idle){var it=setTimeout(go,idle*1000);document.addEventListener('pointerdown',function(){clearTimeout(it);it=setTimeout(go,idle*1000);});}
-function go(){location.href='/board?auto=1';}
+var target=null;
+function go(u){var first=target===null;target=u;if(first)probe();}
+function probe(){
+  if(!window.fetch){location.replace(target);return;}
+  var ctl=window.AbortController?new AbortController():null,t=setTimeout(function(){if(ctl)ctl.abort();},20000);
+  fetch(target,{method:'HEAD',cache:'no-store',credentials:'same-origin',signal:ctl?ctl.signal:null}).then(function(r){
+    clearTimeout(t);
+    if(r.status===200&&r.headers.get('${BOARD_HEADER}'))location.replace(target);else retry();
+  },function(){clearTimeout(t);retry();});
+}
+function retry(){document.body.classList.add('offline');setTimeout(probe,60000);}
+setTimeout(function(){go(TO);},REFRESH*1000);
+if(idle){var it=setTimeout(home,idle*1000);document.addEventListener('pointerdown',function(){clearTimeout(it);it=setTimeout(home,idle*1000);});}
+function home(){go('/board?auto=1');}
+var lit=0;
+document.addEventListener('pointerdown',function(){var n=Date.now();if(n-lit<30000||!window.fetch)return;lit=n;fetch('/board/touch',{method:'POST',keepalive:true}).catch(function(){});});
 document.addEventListener('submit',function(ev){var b=ev.target.querySelector('button');if(b)b.classList.add('busy');});
 })();`;
 
@@ -535,4 +558,6 @@ dialog .notes{font-size:3.4rem;line-height:1.4;margin-top:2.4rem;white-space:pre
 .nline .ltime{display:inline-block;width:20rem;font-weight:900}
 .nwho{font-size:4rem;margin-left:3rem}
 .nopen{display:inline-block;margin-top:8rem;font-size:4rem;border:.5rem solid #000;border-radius:1.6rem;padding:1.6rem 3rem}
+.offline::after{content:"Offline, retrying";position:fixed;left:50%;bottom:0;transform:translateX(-50%);background:#000;color:#fff;font-size:3.6rem;font-weight:900;padding:.8rem 3rem;border-radius:1.6rem 1.6rem 0 0}
 `;
+

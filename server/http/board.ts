@@ -7,11 +7,12 @@
 //   GET  /board/week?person=e   a person's week (no person: everyone's)
 //   POST /board/done            key=<entry key>: done / undo one of today's entries
 //   POST /board/dismiss         space, index, text: remove a message
+//   POST /board/touch           any touch (at most every 30 s): emits boardTouch (server/events.ts)
 import crypto from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import * as engine from '../engine.ts';
 import { applyPlanOps, nowStamp, unannounce } from '../plans.ts';
-import { WAKE_MS, boardDay, boardCsp, boardSpaces, findEntry, isNight, nightState, renderFamily, renderNight, renderWeek } from '../board.ts';
+import { BOARD_HEADER, WAKE_MS, boardDay, boardCsp, boardSpaces, findEntry, isNight, nightState, renderFamily, renderNight, renderWeek } from '../board.ts';
 import { readForm, sameOrigin } from './io.ts';
 import { short } from '../api/input.ts';
 import type { Actor, App, BoardConfig } from '../types.ts';
@@ -28,8 +29,8 @@ function boardOf(app: App, token: string | null | undefined): BoardConfig | null
 }
 const cookieToken = (req: IncomingMessage): string | null => new RegExp(`(?:^|;\\s*)${COOKIE}=([^;]+)`).exec(req.headers.cookie || '')?.[1] ?? null;
 
-function send(res: ServerResponse, status: number, html: string, csp = "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'"): void {
-  res.writeHead(status, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'content-security-policy': csp });
+function send(res: ServerResponse, status: number, html: string, csp = "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'", extra: Record<string, string> = {}): void {
+  res.writeHead(status, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'content-security-policy': csp, ...extra });
   res.end(html);
 }
 const redirect = (res: ServerResponse, to: string, headers: Record<string, string> = {}): void => {
@@ -59,6 +60,7 @@ export async function serveBoard(app: App, req: IncomingMessage, res: ServerResp
     const form = await readForm(req);
     if (url.pathname === '/board/done') await markDone(app, b, String(form.key || ''));
     else if (url.pathname === '/board/dismiss') await dismiss(app, b, form);
+    else if (url.pathname === '/board/touch') { app.events.emit('boardTouch', { board: b.name }); return send(res, 204, ''); }
     else return send(res, 404, '<p>Not found</p>');
     return redirect(res, backTo(form.back));
   }
@@ -76,7 +78,7 @@ export async function serveBoard(app: App, req: IncomingMessage, res: ServerResp
     html = url.pathname === '/board/week' ? renderWeek(d, url.searchParams.get('person') || null, { refresh: night.refresh, weather: w })
       : renderFamily(d, w, { refresh: night.refresh });
   }
-  send(res, 200, html, boardCsp(html));
+  send(res, 200, html, boardCsp(html), { [BOARD_HEADER]: '1' });
 }
 
 /** Commits from the board: no person (a tap could be anyone's), "Via: Board <name>". */

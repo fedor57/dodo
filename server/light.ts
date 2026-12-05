@@ -1,0 +1,77 @@
+// The wall boards' frontlights (docs/board.md §1): a touch on a board (the boardTouch event) turns
+// its light on, and it goes off some minutes after the last touch. Configured on its own (config
+// `lights`) and reached only through the event: the board code does not know about it, and its
+// failures (the device away, ADB off) only reach the log. A web page cannot reach a Boox frontlight, and SELinux
+// keeps apps (Fully Kiosk included) from its sysfs files, so this server sets them over ADB:
+// wireless debugging, paired once with this machine. Two files, both 0-32:
+//   onyx_bl_br   brightness (0: off)
+//   onyx_bl_ct   colour temperature (0: cold, blue; 32: warm, red)
+import { execFile } from 'node:child_process';
+import type { Events } from './events.ts';
+import type { LightConfig } from './types.ts';
+
+const DIR = '/sys/class/backlight';
+const level = (v: number | undefined, dflt: number): number =>
+  (typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.min(32, Math.round(v))) : dflt);
+
+function adb(args: string[]): Promise<string> {
+  return new Promise((resolve, reject) => execFile('adb', args, { timeout: 15000 }, (err, out, errOut) =>
+    (err ? reject(new Error(String(errOut || err.message).trim())) : resolve(String(out)))));
+}
+
+interface State { timer: NodeJS.Timeout | null; queue: Promise<void>; failing: boolean }
+
+/** The frontlights of the boards, by board name; their state is kept in memory only. */
+export class Lights {
+  private states = new Map<string, State>();
+  private readonly configs: LightConfig[];
+  constructor(configs: LightConfig[]) { this.configs = configs; }
+
+  /** Follow the touches of the boards that have a light. */
+  listen(events: Events): void {
+    events.on('boardTouch', ({ board }) => {
+      const cfg = this.configs.find(c => c.board === board);
+      if (cfg) this.tap(board, cfg);
+    });
+  }
+
+  /** A tap on a board: light on until `minutes` after this tap. Set again even when it should be on
+   * already: it may have been turned off on the device meanwhile. */
+  tap(board: string, cfg: LightConfig): void {
+    let s = this.states.get(board);
+    if (!s) this.states.set(board, s = { timer: null, queue: Promise.resolve(), failing: false });
+    const st = s;
+    if (st.timer) clearTimeout(st.timer);
+    st.timer = setTimeout(() => { st.timer = null; this.set(board, st, cfg, false); }, (cfg.minutes ?? 5) * 60_000);
+    this.set(board, st, cfg, true);
+  }
+
+  /** Writes run one after another; a failure is logged once, until a write works again. */
+  private set(board: string, s: State, cfg: LightConfig, on: boolean): void {
+    const br = `${DIR}/onyx_bl_br/brightness`, ct = `${DIR}/onyx_bl_ct/brightness`;
+    const cmd = on ? `echo ${level(cfg.warmth, 22)} > ${ct}; echo ${level(cfg.brightness, 20)} > ${br}` : `echo 0 > ${br}`;
+    s.queue = s.queue.then(() => shell(cfg.device, cmd)).then(() => {
+      if (s.failing) console.log(`board ${board} light: ADB works again`);
+      s.failing = false;
+    }, (e: unknown) => {
+      if (!s.failing) console.error(`board ${board} light: ${e instanceof Error ? e.message : String(e)}`);
+      s.failing = true;
+    });
+  }
+}
+
+/** Runs a shell command on the device (its mDNS name, as `adb devices` lists it); when that fails,
+ * connects to the address the name has now (wireless debugging changes the port) and runs it there. */
+async function shell(device: string, cmd: string): Promise<void> {
+  try {
+    await adb(['-s', device, 'shell', cmd]);
+    return;
+  } catch (e) {
+    const instance = device.split('.')[0];
+    const line = (await adb(['mdns', 'services']).catch(() => '')).split('\n').find(l => l.startsWith(`${instance}\t`) && l.includes('_adb-tls-connect'));
+    const addr = line?.trim().split(/\s+/).pop();
+    if (!addr) throw e;
+    await adb(['connect', addr]);
+    await adb(['-s', addr, 'shell', cmd]);
+  }
+}

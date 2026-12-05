@@ -14,6 +14,8 @@ import { syncCalendars } from './calendar.ts';
 import { serveGoogle } from './http/google.ts';
 import { serveBoard } from './http/board.ts';
 import { Weather } from './weather.ts';
+import { Events } from './events.ts';
+import { Lights } from './light.ts';
 import { authenticate, tokenTable, userFor } from './identity.ts';
 import { errorReply, fail } from './errors.ts';
 import * as engine from './engine.ts';
@@ -36,8 +38,10 @@ import type { App } from './types.ts';
 // Start in this order: config, Spaces, routes, UI build, listen.
 const { config, configPath } = await loadConfig();
 const spaces = await openSpaces(config, { gitAuthor: config.gitAuthor, tokenFor: githubConfigured() ? tokenFor : null });
-const app: App = { config, configPath, spaces, weather: new Weather(), oauth: new OAuth(path.join(path.dirname(configPath), 'oauth.json')), apiTokens: tokenTable(config),
+const app: App = { config, configPath, spaces, weather: new Weather(), events: new Events(), oauth: new OAuth(path.join(path.dirname(configPath), 'oauth.json')), apiTokens: tokenTable(config),
   google: new Google(path.join(path.dirname(configPath), 'google-tokens.json'), config.google?.clientFile ? path.resolve(path.dirname(configPath), config.google.clientFile.replace(/^~(?=\/)/, process.env.HOME || '~')) : null) };
+// The boards' frontlights: only a listener; without config.lights it never acts.
+new Lights(config.lights ?? []).listen(app.events);
 
 const router = createRouter();
 for (const routes of [stateRoutes, taskRoutes, batchRoutes, planRoutes, eventRoutes, projectRoutes, sectionRoutes, dueRoutes, issueRoutes]) routes(router, app);

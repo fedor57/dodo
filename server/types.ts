@@ -8,6 +8,7 @@ import type { Space } from './store.ts';
 import type { OAuth } from './oauth.ts';
 import type { Google } from './google.ts';
 import type { Weather } from './weather.ts';
+import type { Events } from './events.ts';
 
 /** A value parsed from YAML. */
 export type Yaml = string | number | boolean | null | Yaml[] | { [key: string]: Yaml };
@@ -234,6 +235,8 @@ export interface Config {
   google?: { clientFile: string };
   /** wall boards (docs/board.md): each opened with its own device token */
   boards?: BoardConfig[];
+  /** the boards' frontlights, set over ADB on the local network (server/light.ts) */
+  lights?: LightConfig[];
 }
 
 /** A wall board: a family Space (and the Spaces shown on its Board), for a device with a token. */
@@ -255,6 +258,20 @@ export interface BoardConfig {
   layout?: BoardLayout;
   /** "split": how much larger the cells' text is (default 1.33; 1-1.6) */
   scale?: number;
+}
+/** A Boox frontlight (server/light.ts): on at a touch on its board, off a few minutes after the
+ * last. Levels are 0-32. */
+export interface LightConfig {
+  /** the board's name (boards[].name) */
+  board: string;
+  /** the device for `adb -s`: its wireless-debugging mDNS name, e.g. "adb-XXXX-yyyy._adb-tls-connect._tcp" */
+  device: string;
+  /** default 20 */
+  brightness?: number;
+  /** colour temperature, 0 cold to 32 warm; default 22 */
+  warmth?: number;
+  /** how long after the last touch it stays on; default 5 */
+  minutes?: number;
 }
 export type BoardLayout = 'columns' | 'split';
 export type BoardKind = 'home' | 'school' | 'personal';
@@ -281,4 +298,6 @@ export interface App {
   apiTokens: Map<string, Who>;
   /** weather for the wall boards */
   weather: Weather;
+  /** events between parts of the server that do not import each other (server/events.ts) */
+  events: Events;
 }
