@@ -12,7 +12,9 @@ import { taskRow, group } from './views.ts';
 import { assembleDay, boardWho, concernsMember, forAll, detailOf, dueNow, type DaySpace, type DayEntry } from '../shared/day.ts';
 import { addDays, fromYmd, ymd, WD_SHORT, WD_LONG, MON_SHORT } from '../shared/dates.ts';
 import { effectivePriority } from '../shared/model.ts';
-import type { AnnouncementOut, Task } from '../shared/types.ts';
+import { currentMessages, messageFor, parseShow, type Showing } from '../shared/messages.ts';
+import type { BoardMessage, Task } from '../shared/types.ts';
+import type { SpaceMeta } from './core.ts';
 
 // ---------- data ----------
 const daySpaces = (ids?: string[]): DaySpace[] => S.spaces.filter(s => !ids || ids.includes(s.id)).map(s => ({
@@ -70,10 +72,17 @@ function listLine(e: DayEntry, { day = true, time = true, who = false as boolean
     <span class="dl-title" title="${esc(e.title)}">${lockMark(e)}${esc(e.name || e.title)}</span>${who && whoLabel(e, who === 'always') ? `<span class="dl-who">${esc(whoLabel(e, who === 'always'))}</span>` : ''}</div>`;
 }
 
-function messageBox(a: AnnouncementOut): string {
-  return `<div class="box fit-item message" data-space="${esc(a.space)}" data-index="${a.index}" data-text="${esc(a.text)}">
-    <div class="b-main" data-action="message-open"><div class="b-title">${esc(a.text)}</div>${a.author ? `<div class="b-detail">— ${esc(a.author)}</div>` : ''}</div></div>`;
+const msgData = (m: BoardMessage, date?: string) => `data-space="${esc(m.space)}" data-id="${esc(m.id)}"${date ? ` data-date="${esc(date)}"` : ''}`;
+function messageBox(x: Showing): string {
+  const m = x.message;
+  return `<div class="box fit-item message" ${msgData(m, x.date)}>
+    <div class="b-main" data-action="message-open"><div class="b-title">${esc(m.title)}</div>${m.by ? `<div class="b-detail">— ${esc(m.by)}</div>` : ''}</div></div>`;
 }
+
+/** Local "YYYY-MM-DD HH:MM" now. */
+const nowLocal = () => { const d = new Date(); return `${todayStr()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+/** The messages of a Space on show now. */
+export const showingNow = (sp: SpaceMeta): Showing[] => currentMessages(sp.messages, sp.plans, nowLocal());
 
 
 // ---------- personal dashboard ----------
@@ -111,7 +120,7 @@ export function viewDashboard(space?: string): string {
   const today = assembleDay(sps, t0, t0, { carry: true }).filter(mine);
   const next = Array.from({ length: 6 }, (_, i) => shift(t0, i + 1));
   const later = next.flatMap(d => assembleDay(sps, d, t0).filter(mine)).filter(e => e.band === 'schedule' || e.date <= sundayOf(t0));
-  const messages = S.spaces.filter(s => !space || s.id === space).flatMap(s => s.announcements).filter(a => !a.for.length || a.for.includes(me));
+  const messages = S.spaces.filter(s => !space || s.id === space).flatMap(showingNow).filter(x => !Array.isArray(x.message.who) || messageFor(x.message, me));
   const shownTasks = new Set(today.flatMap(e => (e.task ? [tkey(e.task)] : [])));
   const overdue = overdueOf(me, shownTasks).filter(t => !space || t.space === space);
   const d = new Date();
@@ -145,7 +154,7 @@ export function viewFamily(space: string): string {
     .filter(e => e.band === 'schedule' || e.date <= sundayOf(t0));
   const cols: { email: string | null; name: string }[] = [{ email: null, name: 'All' }, ...sp.members.map(m => ({ email: m.email, name: m.name }))];
   const inCol = (c: { email: string | null }) => (e: DayEntry) => (c.email ? Array.isArray(e.who) && e.who.includes(c.email) : forAll(e));
-  const msgs = (c: { email: string | null }) => sp.announcements.filter(a => (c.email ? a.for.includes(c.email) : !a.for.length));
+  const msgs = (c: { email: string | null }) => showingNow(sp).filter(x => messageFor(x.message, c.email));
   const d = new Date();
   const col = (c: { email: string | null; name: string }) => {
     const mine = today.filter(inCol(c));
@@ -327,42 +336,63 @@ function eventDialog(e: DayEntry, elt: HTMLElement): void {
   };
 }
 
-/** A tap on a message: its menu (removing it is behind the tap, like done on a box). */
+/** A tap on a message: its menu (dismissing it is behind the tap, like done on a box). */
 export function openMessage(elt: HTMLElement): void {
   const b = elt.closest<HTMLElement>('.message')!;
   if (!writable(b.dataset.space!)) return;
-  menu(elt, [{ label: 'No longer relevant', icon: icon.check(16), onClick: () => dismissMessage(elt) }]);
+  const m = messageOf(b);
+  menu(elt, [
+    { label: m?.repeating ? 'Done for today' : 'No longer relevant', icon: icon.check(16), onClick: () => dismissMessage(elt) },
+    { label: 'Edit', icon: icon.edit(16), onClick: () => messageDialog(b.dataset.space, b.dataset.id) },
+  ]);
 }
+
+const messageOf = (b: HTMLElement): BoardMessage | undefined => spaceOf(b.dataset.space!)?.messages.find(m => m.id === b.dataset.id);
 
 export async function dismissMessage(elt: HTMLElement): Promise<void> {
   const b = elt.closest<HTMLElement>('.message')!;
-  await mutate(null, () => api('DELETE', `/api/announcements/${enc(b.dataset.space!)}/${b.dataset.index}`, { text: b.dataset.text }));
+  await mutate(null, () => api('POST', `/api/messages/${enc(b.dataset.space!)}/dismiss`, { id: b.dataset.id, ...(b.dataset.date ? { date: b.dataset.date } : {}) }));
 }
 
 // ---------- messages ----------
 /** The Spaces messages can be posted to: shared ones the user can change. */
 export const messageSpaces = () => S.spaces.filter(s => s.members.length > 1 && writable(s.id));
 
-/** Current messages of every shared Space: what each says, for whom, until when. */
+const WEEKDAY_KEYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] as const;
+const WEEKDAY_NAMES: Record<string, string> = { mon: 'Mon', tue: 'Tue', wed: 'Wed', thu: 'Thu', fri: 'Fri', sat: 'Sat', sun: 'Sun' };
+const fmtDate = (d: string) => { const x = fromYmd(d.slice(0, 10)); return `${WD_SHORT[x.getDay()]} ${x.getDate()} ${MON_SHORT[x.getMonth()]}${d.length > 10 ? ' ' + d.slice(11) : ''}`; };
+
+/** When a message shows, in words: "every sat 07:00–10:00 · ends 15 Jul", "until Sun 7 Dec". */
+function whenText(m: BoardMessage, x?: Showing): string {
+  if (m.repeating) return [m.at!.replace(/(\d)-(\d)/, '$1–$2'), m.until && `ends ${fmtDate(m.until)}`].filter(Boolean).join(' · ');
+  const to = x?.to ?? (m.until ? m.until : null);
+  if (!to) return 'until removed';
+  if (to.slice(0, 10) === todayStr()) return to.slice(11) === '23:59' || to.length === 10 ? 'until tonight' : `until ${to.slice(11)}`;
+  return `until ${fmtDate(to.slice(11) === '23:59' ? to.slice(0, 10) : to)}`;
+}
+
+/** Every message of the shared Spaces: on the board now, coming, repeating. */
 export function viewMessages(): string {
   shown.clear();
   const spaces = S.spaces.filter(s => s.members.length > 1);
   const canPost = messageSpaces().length > 0;
-  const until = (a: AnnouncementOut) => {
-    if (!a.expires) return 'until removed';
-    const d = fromYmd(a.expires.slice(0, 10));
-    return a.expires.slice(0, 10) === todayStr() ? 'until tonight' : `until ${WD_LONG[d.getDay()]}, ${d.getDate()} ${MON_SHORT[d.getMonth()]}`;
-  };
-  const row = (a: AnnouncementOut) => `<div class="msg-row message" data-space="${esc(a.space)}" data-index="${a.index}" data-text="${esc(a.text)}">
-      <div class="msg-main"><div class="msg-text">${esc(a.text)}</div>
-        <div class="faint msg-meta">${esc([a.for.length ? 'for ' + a.for.map(e => memberName(a.space, e)).join(', ') : 'for everyone', until(a), a.author ? 'from ' + a.author : ''].filter(Boolean).join(' · '))}</div></div>
-      ${writable(a.space) ? `<button class="btn small secondary" data-action="message-done">Remove</button>` : ''}</div>`;
+  const now = nowLocal();
+  const row = (m: BoardMessage, x?: Showing) => `<div class="msg-row message" ${msgData(m, x?.date)}>
+      <div class="msg-main" data-action="message-edit"><div class="msg-text">${m.repeating ? `<span class="msg-rep" title="Repeats">${icon.repeat(13)}</span>` : ''}${esc(m.title)}</div>
+        <div class="faint msg-meta">${esc([Array.isArray(m.who) ? 'for ' + m.who.map(e => memberName(m.space, e)).join(', ') : 'for everyone', whenText(m, x), m.by ? 'from ' + m.by : ''].filter(Boolean).join(' · '))}</div></div>
+      ${x && writable(m.space) ? `<button class="btn small secondary" data-action="message-done">${m.repeating ? 'Done today' : 'Remove'}</button>` : ''}</div>`;
   let html = `<div class="view-head"><h1>Messages</h1>${canPost ? `<button class="btn small primary" data-action="announce">${icon.plus(14)} New message</button>` : ''}</div>
-    <div class="view-sub">Shown on the Board for the days you choose, to everyone or to the people you pick.</div>`;
+    <div class="view-sub">Shown on the Board for the days you choose, or on a schedule, to everyone or to the people you pick.</div>`;
   for (const sp of spaces) {
-    const list = sp.announcements;
-    const body = list.length ? list.map(row).join('') : '<div class="faint" style="padding:8px 0">No messages</div>';
-    html += spaces.length > 1 ? group(`g:msg-${sp.id}`, esc(sp.name), body, { count: list.length || '', collapsible: false }) : `<div class="msg-list">${body}</div>`;
+    const on = showingNow(sp);
+    const onIds = new Set(on.map(x => x.message.id));
+    const coming = sp.messages.filter(m => !m.repeating && !onIds.has(m.id) && (!m.at || m.at > now));
+    const repeating = sp.messages.filter(m => m.repeating && !onIds.has(m.id));
+    const part = (title: string, rows: string[]) => (rows.length ? `<div class="msg-part"><div class="msg-part-title">${title}</div>${rows.join('')}</div>` : '');
+    const body = (on.length + coming.length + repeating.length)
+      ? part('On the board now', on.map(x => row(x.message, x))) + part('Coming', coming.map(m => row(m))) + part('Repeating', repeating.map(m => row(m)))
+      : '<div class="faint" style="padding:8px 0">No messages</div>';
+    html += spaces.length > 1 ? group(`g:msg-${sp.id}`, esc(sp.name), body, { count: on.length || '', collapsible: false }) : `<div class="msg-list">${body}</div>`;
   }
   if (!spaces.length) html += `<div class="empty"><div class="big">Messages are for shared Spaces</div></div>`;
   return html;
@@ -372,21 +402,46 @@ export function viewMessages(): string {
 const EMOJI_FACES = ['😘', '🥰', '😍', '😊', '😂', '😅', '😉', '😎', '🤗', '🥳', '😢', '😭', '😮', '🤔', '😴', '🙏', '👍', '👏', '💪', '❤️', '💕', '💋'];
 const EMOJI_THINGS = ['🍽️', '🛒', '🧺', '🧹', '🗑️', '🎂', '🎉', '⚠️', '⏰', '🚗', '🏫', '🎒', '⚽', '🎾', '🏊', '🎹', '💊', '🌧️'];
 
-export function announceDialog(first?: string): void {
+/** A rule the weekday picker can show: "every sat, sun 07:00-10:00" -> days and times. */
+function weekdayRule(at: string | null): { days: string[]; from: string; to: string } | null {
+  const s = parseShow(at);
+  if (!s || !('rule' in s.at) || s.at.rule.unit !== 'weekdays' || (s.at.rule.n ?? 1) !== 1) return null;
+  const days = s.at.rule.days.map(d => WEEKDAY_KEYS[(d + 6) % 7]!);
+  return { days: WEEKDAY_KEYS.filter(k => days.includes(k)), from: s.from ?? '', to: s.to ?? '' };
+}
+
+/** New message, or edit one (`id`): text, for whom, and when: for some days from now, or on a
+ * schedule (weekdays and a time window). */
+export function messageDialog(first?: string, id?: string): void {
   const targets = messageSpaces();
   let space = first && targets.some(s => s.id === first) ? first : targets[0]?.id;
   if (!space) return;
-  const box = el(`<div class="modal dialog"><h2>Message to the family</h2>
-    ${targets.length > 1 ? `<label class="field"><span>Space</span><select data-r="space">${targets.map(s => `<option value="${esc(s.id)}"${s.id === space ? ' selected' : ''}>${esc(s.name)}</option>`).join('')}</select></label>` : ''}
-    <label class="field"><span>Text</span><input type="text" name="text" maxlength="120" placeholder="Cutlets in the fridge"></label>
+  const old = id ? spaceOf(space)?.messages.find(m => m.id === id) : undefined;
+  if (id && !old) return;
+  const rule = old?.repeating ? weekdayRule(old.at) : null;
+  const rawRule = old?.repeating && !rule ? old.at : null; // a rule the picker cannot show: edited as text
+  let mode: 'days' | 'repeat' = old?.repeating ? 'repeat' : 'days';
+  const box = el(`<div class="modal dialog"><h2>${old ? 'Message' : 'Message to the family'}</h2>
+    ${!old && targets.length > 1 ? `<label class="field"><span>Space</span><select data-r="space">${targets.map(s => `<option value="${esc(s.id)}"${s.id === space ? ' selected' : ''}>${esc(s.name)}</option>`).join('')}</select></label>` : ''}
+    <label class="field"><span>Text</span><input type="text" name="text" maxlength="120" placeholder="Cutlets in the fridge" value="${esc(old?.title ?? '')}"></label>
     ${[EMOJI_FACES, EMOJI_THINGS].map(row => `<div class="emoji-row">${row.map(x => `<button type="button" class="emoji" data-emoji="${x}">${x}</button>`).join('')}</div>`).join('')}
     <div class="field"><span>For</span><div class="people" data-r="people"></div>
       <span class="faint">Nobody selected: everyone</span></div>
-    <div class="field"><span>For how long</span><div class="people">${[1, 2, 3, 7].map(n => `<button class="person-toggle${n === 3 ? ' on' : ''}" data-days="${n}">${n}d</button>`).join('')}</div>
+    <div class="field"><span>When</span><div class="people"><button class="person-toggle" data-mode="days">From now</button><button class="person-toggle" data-mode="repeat">Repeats</button></div></div>
+    <div data-r="days" class="field"><div class="people">${[1, 2, 3, 7].map(n => `<button class="person-toggle" data-days="${n}">${n}d</button>`).join('')}</div>
       <span class="faint" data-r="until"></span></div>
-    <div class="dialog-foot"><button class="btn secondary" data-r="cancel">Cancel</button><button class="btn primary" data-r="ok">Post</button></div></div>`);
+    <div data-r="repeat">
+      ${rawRule !== null ? `<label class="field"><span>Rule</span><input type="text" name="rule" value="${esc(rawRule)}"></label>`
+        : `<div class="field"><div class="people">${WEEKDAY_KEYS.map(k => `<button class="person-toggle${rule?.days.includes(k) ? ' on' : ''}" data-wd="${k}">${WEEKDAY_NAMES[k]}</button>`).join('')}</div></div>
+      <div class="field msg-times"><label><span>From</span><input type="time" name="from" value="${esc(rule?.from ?? '07:00')}"></label><label><span>To</span><input type="time" name="to" value="${esc(rule?.to ?? '')}"></label></div>`}
+      <label class="field"><span>Ends (optional)</span><input type="date" name="ends" value="${esc(old?.repeating ? old.until ?? '' : '')}"></label>
+      <label class="field"><span>Notes for the planner</span><textarea name="notes" rows="2" placeholder="Only on music school Saturdays: see context/…">${esc(old?.notes ?? '')}</textarea></label>
+      <div class="faint">The planner skips days from the Space's context; a day is also skipped by tapping it done.</div>
+    </div>
+    <div class="dialog-foot">${old ? '<button class="btn danger" data-r="delete">Delete</button><span style="flex:1"></span>' : ''}<button class="btn secondary" data-r="cancel">Cancel</button><button class="btn primary" data-r="ok">${old ? 'Save' : 'Post'}</button></div></div>`);
   const layer = openLayer(box);
-  const input = box.querySelector('input')!;
+  const $ = <T extends HTMLElement>(sel: string) => box.querySelector<T>(sel)!;
+  const input = $<HTMLInputElement>('input[name=text]');
   input.focus();
   // an emoji goes in at the cursor (or replaces the selection), the cursor after it
   box.querySelectorAll<HTMLElement>('[data-emoji]').forEach(b => {
@@ -399,31 +454,57 @@ export function announceDialog(first?: string): void {
     };
   });
   const people = () => {
-    box.querySelector<HTMLElement>('[data-r=people]')!.innerHTML = spaceOf(space!)!.members.map(m => `<button class="person-toggle" data-name="${esc(m.name)}">${esc(m.name)}</button>`).join('');
-    box.querySelectorAll<HTMLElement>('.person-toggle[data-name]').forEach(b => { b.onclick = () => b.classList.toggle('on'); });
+    const sel = new Set(Array.isArray(old?.who) ? old.who : []);
+    $('[data-r=people]').innerHTML = spaceOf(space!)!.members.map(m => `<button class="person-toggle${sel.has(m.email) ? ' on' : ''}" data-email="${esc(m.email)}">${esc(m.name)}</button>`).join('');
+    box.querySelectorAll<HTMLElement>('.person-toggle[data-email]').forEach(b => { b.onclick = () => b.classList.toggle('on'); });
   };
   people();
   const pick = box.querySelector<HTMLSelectElement>('[data-r=space]');
   if (pick) pick.onchange = () => { space = pick.value; people(); };
-  // 1d = to the end of today, 3d = to the end of the day after tomorrow
-  let days = 3;
-  const lastDay = () => shift(todayStr(), days - 1);
-  const showUntil = () => { const d = fromYmd(lastDay()); box.querySelector<HTMLElement>('[data-r=until]')!.textContent = `Shown until the end of ${days === 1 ? 'today' : `${WD_LONG[d.getDay()]}, ${d.getDate()} ${MON_SHORT[d.getMonth()]}`}`; };
-  box.querySelectorAll<HTMLElement>('[data-days]').forEach(b => { b.onclick = () => {
-    days = Number(b.dataset.days);
-    box.querySelectorAll<HTMLElement>('[data-days]').forEach(x => x.classList.toggle('on', x === b));
-    showUntil();
-  }; });
-  showUntil();
-  const save = async () => {
-    const text = input.value.trim();
-    if (!text) return input.focus();
-    const who = [...box.querySelectorAll<HTMLElement>('.person-toggle.on[data-name]')].map(b => b.dataset.name!);
-    layer.close();
-    await mutate(null, () => api('POST', `/api/announcements/${enc(space!)}`, { text, who, until: lastDay() }));
+  box.querySelectorAll<HTMLElement>('[data-wd]').forEach(b => { b.onclick = () => b.classList.toggle('on'); });
+  // From now: 1d = to the end of today, 3d = to the end of the day after tomorrow; an edited
+  // one-off keeps its end until a length is picked
+  let until: string | null = old && !old.repeating ? old.until : shift(todayStr(), 2);
+  const showUntil = () => {
+    box.querySelectorAll<HTMLElement>('[data-days]').forEach(x => x.classList.toggle('on', !!until && shift(todayStr(), Number(x.dataset.days) - 1) === until));
+    $('[data-r=until]').textContent = !until ? 'Shown until removed' : until.slice(0, 10) === todayStr() && until.length === 10 ? 'Shown until the end of today' : `Shown until ${until.length > 10 ? fmtDate(until) : `the end of ${fmtDate(until)}`}`;
   };
-  box.querySelector<HTMLElement>('[data-r=ok]')!.onclick = save;
-  box.querySelector<HTMLElement>('[data-r=cancel]')!.onclick = () => layer.close();
+  box.querySelectorAll<HTMLElement>('[data-days]').forEach(b => { b.onclick = () => { until = shift(todayStr(), Number(b.dataset.days) - 1); showUntil(); }; });
+  showUntil();
+  const setMode = (m: typeof mode) => {
+    mode = m;
+    box.querySelectorAll<HTMLElement>('[data-mode]').forEach(x => x.classList.toggle('on', x.dataset.mode === m));
+    $('[data-r=days]').hidden = m !== 'days';
+    $('[data-r=repeat]').hidden = m !== 'repeat';
+  };
+  box.querySelectorAll<HTMLElement>('[data-mode]').forEach(b => { b.onclick = () => setMode(b.dataset.mode as typeof mode); });
+  setMode(mode);
+  const val = (name: string) => box.querySelector<HTMLInputElement | HTMLTextAreaElement>(`[name=${name}]`)?.value.trim() ?? '';
+  const save = async () => {
+    const title = input.value.trim();
+    if (!title) return input.focus();
+    const who = [...box.querySelectorAll<HTMLElement>('.person-toggle.on[data-email]')].map(b => b.dataset.email!);
+    let fields: Record<string, unknown>;
+    if (mode === 'repeat') {
+      let at = val('rule');
+      if (rawRule === null) {
+        const days = [...box.querySelectorAll<HTMLElement>('[data-wd].on')].map(b => b.dataset.wd!);
+        if (!days.length) return toast('Pick the days it repeats on');
+        const from = val('from'), to = val('to');
+        at = `every ${days.join(', ')}${from ? ` ${from}${to ? `-${to}` : ''}` : ''}`;
+      }
+      fields = { at, until: val('ends') || null, notes: val('notes') || null };
+    } else {
+      fields = old && !old.repeating ? { until } : { at: null, until, notes: val('notes') || null }; // a new one-off shows from now
+      if (!old || old.repeating) fields.at = nowLocal();
+    }
+    layer.close();
+    if (old) await mutate(null, () => api('PATCH', `/api/messages/${enc(space!)}`, { id: old.id, title, who, ...fields }));
+    else await mutate(null, () => api('POST', `/api/messages/${enc(space!)}`, { title, who, ...fields }));
+  };
+  $('[data-r=ok]').onclick = save;
+  $('[data-r=cancel]').onclick = () => layer.close();
+  const del = box.querySelector<HTMLElement>('[data-r=delete]');
+  if (del && old) del.onclick = async () => { layer.close(); await mutate(null, () => api('DELETE', `/api/messages/${enc(space!)}`, { id: old.id })); };
   input.onkeydown = ev => { if (ev.key === 'Enter') save(); };
 }
-

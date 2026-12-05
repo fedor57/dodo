@@ -5,7 +5,7 @@ import { esc } from './markup.ts';
 import { icon } from './icons.ts';
 import { viewUpcoming, viewProject, viewSearch, viewProblems, rescheduleOverdue, toggleCollapsed } from './views.ts';
 import { viewPlan } from './plan.ts';
-import { viewDashboard, viewFamily, viewWeek, viewReview, viewMessages, openEntry, openMessage, dismissMessage, announceDialog, fitDashboard, showAll } from './dashboard.ts';
+import { viewDashboard, viewFamily, viewWeek, viewReview, viewMessages, openEntry, openMessage, dismissMessage, messageDialog, fitDashboard, showAll } from './dashboard.ts';
 import { renderSidebar } from './sidebar.ts';
 import { viewSecretary, loadIssues, sendCapture, openIssue, replyIssue } from './secretary.ts';
 import { enableDrag } from './drag.ts';
@@ -151,7 +151,8 @@ document.addEventListener('click', e => {
     case 'entry-open': openEntry(a); break;
     case 'message-done': e.stopPropagation(); dismissMessage(a); break;
     case 'message-open': openMessage(a); break;
-    case 'announce': announceDialog(a.dataset.space); break;
+    case 'announce': messageDialog(a.dataset.space); break;
+    case 'message-edit': { const r = a.closest<HTMLElement>('.message')!; if (writable(r.dataset.space!)) messageDialog(r.dataset.space, r.dataset.id); break; }
     case 'fit-more': showAll(a); break;
     case 'theme': cycleTheme(); break;
     case 'open-drawer': document.body.classList.add('drawer'); break;

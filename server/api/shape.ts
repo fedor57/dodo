@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { stampToIso, localStamp } from '../format.ts';
 import { doneStamp, projectAt, taskAt, todayIn } from '../engine.ts';
-import { currentAnnouncements, nowStamp } from '../plans.ts';
+import { asMessage } from '../messages.ts';
 import { periodKind, weekOf } from '../../shared/rhythm.ts';
 import { addDays, ymd } from '../../shared/dates.ts';
 import { spaceConventions } from '../requests.ts';
@@ -12,7 +12,7 @@ import { secId } from '../../shared/ids.ts';
 import { isMemberNamed } from '../../shared/model.ts';
 import type * as ApiT from '../../shared/types.ts';
 import type { Space } from '../store.ts';
-import type { EventFile, People, PlanFile, Project, Task } from '../types.ts';
+import type { EventFile, MessageFile, People, PlanFile, Project, Task } from '../types.ts';
 
 // The file names people by member name (or email); the API uses emails.
 export const memberEmail = (s: Space, who: string | null | undefined): string | null => {
@@ -72,8 +72,9 @@ export const apiEvent = (s: Space, e: EventFile): ApiT.CalEvent => ({
   repeat: e.repeat, except: e.except, location: e.location, url: e.url,
 });
 
-export const announcementsOut = (s: Space): ApiT.AnnouncementOut[] => currentAnnouncements(s.data, nowStamp(s.data))
-  .map(({ a, index, expires }) => ({ ...a, space: s.id, index, expires, for: a.who.map(w => memberEmail(s, w)!) }));
+/** A message: who as emails, like tasks. */
+export const apiMessage = (s: Space, m: MessageFile): ApiT.BoardMessage => ({ ...asMessage(s.id, m), who: apiPeople(s, m.who) });
+export const messagesOut = (s: Space): ApiT.BoardMessage[] => [...s.data.messages.values()].map(m => apiMessage(s, m));
 
 /** Everything the app shows of a Space; done tasks only from the last 14 days. */
 export function stateOf(s: Space, role: ApiT.Role): ApiT.SpaceState {
@@ -88,7 +89,7 @@ export function stateOf(s: Space, role: ApiT.Role): ApiT.SpaceState {
     sections: d.projects.flatMap(p => apiSections(s, p)),
     tasks: d.tasks.filter(t => !t.done || doneStamp(d, t)! > cutoff).map(t => apiTask(s, t)),
     plans: [-7, 0, 7].map(n => weekOf(ymd(addDays(todayIn(d.space.timezone), n)))).flatMap(w => (d.plans.has(w) ? [apiPlan(s, d.plans.get(w)!)] : [])),
-    announcements: announcementsOut(s),
+    messages: messagesOut(s),
     events: [...d.events.values()].map(e => apiEvent(s, e)),
     sync: { error: s.sync.error, pending: s.sync.pending, lastPull: s.sync.lastPull },
     problems: s.problems,

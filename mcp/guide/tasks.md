@@ -21,3 +21,10 @@ A task is a small file. Most of the value comes from a clear title and the right
 - **source**: where it came from (a URL). While processing a request it is set to the issue for you.
 - **Sub-tasks** (`parent`): for steps of one thing ("Plan the trip" → "Book flights", "Book hotel"). Don't nest more than two levels.
 - **Done** means `dodo_complete_task`, not deleting. Delete only mistakes and duplicates.
+
+## Messages for the board (not tasks)
+
+"Tell Ella to take her pass", "cutlets in the fridge": a message (`dodo_messages`), not a task. Short, the person it is for in `who`.
+
+- Once: `add` with only a title shows it from now to the end of the day after tomorrow; give `until` for a different end, or `at` with a window ("2026-12-11 07:00-09:00") for a later day.
+- Repeating ("every Saturday before music school"): `at` like a routine's, with a window ("every sat 07:00-10:00"). When the days are irregular (term dates, a timetable with holidays), keep the rule simple and say in `notes` which `context/` file decides; when planning a week, skip the days that file excludes with a plan line (`messages/<name> skipped: half term`), like the lesson it belongs to.

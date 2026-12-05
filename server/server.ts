@@ -24,6 +24,7 @@ import { stateRoutes } from './api/routes/state.ts';
 import { taskRoutes } from './api/routes/tasks.ts';
 import { batchRoutes } from './api/routes/batch.ts';
 import { planRoutes } from './api/routes/plans.ts';
+import { messageRoutes } from './api/routes/messages.ts';
 import { eventRoutes } from './api/routes/events.ts';
 import { projectRoutes } from './api/routes/projects.ts';
 import { sectionRoutes } from './api/routes/sections.ts';
@@ -44,7 +45,7 @@ const app: App = { config, configPath, spaces, weather: new Weather(), events: n
 new Lights(config.lights ?? []).listen(app.events);
 
 const router = createRouter();
-for (const routes of [stateRoutes, taskRoutes, batchRoutes, planRoutes, eventRoutes, projectRoutes, sectionRoutes, dueRoutes, issueRoutes]) routes(router, app);
+for (const routes of [stateRoutes, taskRoutes, batchRoutes, planRoutes, messageRoutes, eventRoutes, projectRoutes, sectionRoutes, dueRoutes, issueRoutes]) routes(router, app);
 
 await buildUiOnStart(app);
 

@@ -8,13 +8,13 @@ import path from 'node:path';
 import { parseProject, parseSpace, rewriteLinks, uniqueSlug, stampToIso } from './format.ts';
 import { parseTask } from './kinds/task.ts';
 import { parsePlan, lineContext } from './kinds/plan.ts';
-import { parseAnnouncements, ANNOUNCEMENTS } from './kinds/announcements.ts';
+import { parseMessage, MESSAGES } from './kinds/message.ts';
 import { parseEvent, EVENTS } from './kinds/event.ts';
 import { linkName } from '../shared/lines.ts';
 import { PERIOD_RE } from '../shared/rhythm.ts';
 import { nowIso } from '../shared/model.ts';
 import type { Problem, Role, SyncState } from '../shared/types.ts';
-import type { Actor, AnnouncementsFile, Config, EventFile, PlanFile, Project, SpaceConfig, SpaceData, SpaceFile, Task } from './types.ts';
+import type { Actor, Config, EventFile, MessageFile, PlanFile, Project, SpaceConfig, SpaceData, SpaceFile, Task } from './types.ts';
 
 export type TokenFor = (repo: string) => Promise<string | null>;
 export interface SpaceOptions { gitAuthor?: { name: string; email: string } | undefined; tokenFor?: TokenFor | null | undefined }
@@ -150,7 +150,7 @@ export class Space {
       t.created = (t.createdFile && stampToIso(t.createdFile, tz)) || g.created;
       t.updated = (t.updatedFile && stampToIso(t.updatedFile, tz)) || g.updated;
     }
-    // Plan files (plan/<period>.yaml) and announcements.
+    // Plan files (plan/<period>.yaml).
     const plans = new Map<string, PlanFile>();
     const ctx = lineContext(space);
     for (const e of await list('plan')) {
@@ -158,13 +158,12 @@ export class Space {
       if (!e.isFile() || !e.name.endsWith('.yaml') || !PERIOD_RE.test(period)) continue;
       try { plans.set(period, parsePlan(await readText(`plan/${e.name}`), period, ctx)); } catch (err) { problems.push({ file: `plan/${e.name}`, message: (err as Error).message }); }
     }
-    let announcements: AnnouncementsFile = { announcements: [], extra: {} };
-    const ann = await readText(ANNOUNCEMENTS).catch(() => null);
-    if (ann !== null) {
-      try { announcements = parseAnnouncements(ann); } catch (err) {
-        problems.push({ file: ANNOUNCEMENTS, message: (err as Error).message });
-        if (this.data) announcements = this.data.announcements;
-      }
+    // Messages: messages/<name>.yaml.
+    const messages = new Map<string, MessageFile>();
+    for (const e of await list(MESSAGES)) {
+      if (!e.isFile() || !e.name.endsWith('.yaml')) continue;
+      const p = `${MESSAGES}/${e.name.slice(0, -5)}`;
+      try { messages.set(p, parseMessage(await readText(p + '.yaml'), p)); } catch (err) { problems.push({ file: p + '.yaml', message: (err as Error).message }); }
     }
     // Calendar events: sources/calendar/<calendar>/<name>.yaml (written by the calendar sync).
     const events = new Map<string, EventFile>();
@@ -176,7 +175,7 @@ export class Space {
         try { events.set(p, parseEvent(await readText(p + '.yaml'), p)); } catch (err) { problems.push({ file: p + '.yaml', message: (err as Error).message }); }
       }
     }
-    this.data = { space, projects, tasks, plans, announcements, events };
+    this.data = { space, projects, tasks, plans, messages, events };
     this.problems = problems;
     for (const x of problems) console.error(`[${this.id}] ${x.file}: ${x.message}`);
     this.version++;

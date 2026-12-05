@@ -2,7 +2,6 @@
 // Paths are repo-relative with "/": a task is its file path without ".yaml", a project its folder.
 // The API shapes (shared/types.ts) are built from these in api/shape.ts.
 import type { Priority, Role, PlanEntry } from '../shared/types.ts';
-import type { Announcement } from '../shared/lines.ts';
 import type { Weekday } from '../shared/rhythm.ts';
 import type { Space } from './store.ts';
 import type { OAuth } from './oauth.ts';
@@ -119,9 +118,16 @@ export interface CalendarConfig {
   who?: string | string[];
 }
 
-/** announcements.yaml */
-export interface AnnouncementsFile {
-  announcements: Announcement[];
+/** messages/<name>.yaml: a message for the board (shared/messages.ts) */
+export interface MessageFile {
+  /** repo-relative without ".yaml" */
+  path: string;
+  title: string;
+  who: People | null;
+  at: string | null;
+  until: string | null;
+  by: string | null;
+  notes: string | null;
   extra: YamlMap;
 }
 
@@ -199,7 +205,8 @@ export interface SpaceData {
   tasks: Task[];
   /** plan files by period */
   plans: Map<string, PlanFile>;
-  announcements: AnnouncementsFile;
+  /** messages by path */
+  messages: Map<string, MessageFile>;
   /** calendar events by path */
   events: Map<string, EventFile>;
 }

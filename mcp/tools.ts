@@ -44,7 +44,7 @@ export const ANNOTATE: Record<string, ToolAnnotations> = {
   dodo_plan_apply: { title: 'Change a plan', ...WRITE },
   dodo_list_events: { title: 'List calendar events', ...READ },
   dodo_update_event: { title: 'Set who an event is for', ...WRITE, idempotentHint: true },
-  dodo_announce: { title: 'Board announcements', ...WRITE },
+  dodo_messages: { title: 'Messages on the board', ...WRITE },
   dodo_create_project: { title: 'Create a project', ...WRITE },
   dodo_update_project: { title: 'Update a project', ...WRITE, idempotentHint: true },
   dodo_requests: { title: 'Open requests', ...READ, openWorldHint: true },

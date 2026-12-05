@@ -11,7 +11,8 @@
 import crypto from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import * as engine from '../engine.ts';
-import { applyPlanOps, nowStamp, unannounce } from '../plans.ts';
+import { applyPlanOps, nowStamp } from '../plans.ts';
+import { dismissMessage } from '../messages.ts';
 import { BOARD_HEADER, WAKE_MS, boardDay, boardCsp, boardSpaces, findEntry, isNight, nightState, renderFamily, renderNight, renderWeek } from '../board.ts';
 import { readForm, sameOrigin } from './io.ts';
 import { short } from '../api/input.ts';
@@ -104,8 +105,9 @@ async function markDone(app: App, b: BoardConfig, key: string): Promise<void> {
 
 async function dismiss(app: App, b: BoardConfig, form: Record<string, unknown>): Promise<void> {
   const s = boardSpaces(app, b).find(x => x.id === form.space);
-  const index = Number(form.index);
-  if (!s || !Number.isInteger(index) || !s.data.announcements.announcements[index]) return;
-  const text = typeof form.text === 'string' ? form.text : null;
-  await s.change(`Remove announcement: ${short(text)}`, boardActor(b), (tx, data) => unannounce(tx, data, index, text, nowStamp(data)));
+  const m = s?.data.messages.get(String(form.id ?? ''));
+  if (!s || !m) return; // gone meanwhile
+  const now = nowStamp(s.data);
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(String(form.date)) ? String(form.date) : now.slice(0, 10);
+  await s.change(`Dismiss message: ${short(m.title)}`, boardActor(b), (tx, data) => dismissMessage(tx, data, m.path, date, now));
 }

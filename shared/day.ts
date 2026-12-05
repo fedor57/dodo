@@ -22,6 +22,7 @@ import { isMemberNamed, effectivePriority } from './model.ts';
 import { isBad, linkName, linkTarget, type PlanLine } from './lines.ts';
 import { weekDates as weekDatesOf, atOn, fmtEffort, isRecurringAt, isRoutine, parseEffort, pressureOf, rhythmOf, weekOf, weekdayOf, WEEKDAYS, type Pressure, type Rhythm, type Weekday } from './rhythm.ts';
 import { startsOn } from './recur.ts';
+import { MESSAGES } from './messages.ts';
 import type { CalEvent, Member, People, Plan, Task } from './types.ts';
 
 /** What the assembly needs of a Space: its settings, tasks (open and recently done) and the plans
@@ -97,6 +98,7 @@ const localDate = (iso: string, tz: string): string => {
 };
 const shift = (date: string, n: number): string => ymd(addDays(fromYmd(date), n));
 const daysBetween = (a: string, b: string): number => Math.round((fromYmd(b).getTime() - fromYmd(a).getTime()) / 864e5);
+const isMessageLine = (l: PlanLine): boolean => l.link && linkTarget(l.what).startsWith(`${MESSAGES}/`);
 const isTime = (s: string | null): s is string => !!s && /^\d{2}:\d{2}$/.test(s);
 /** The end of an event's occurrence that starts on `date` (its end moved by as many days). */
 const occurrenceEnd = (ev: CalEvent, date: string): string | null =>
@@ -198,9 +200,9 @@ function baseDay(S: SpaceDays, date: string): DayEntry[] {
     return e;
   };
 
-  // 3. plan lines
+  // 3. plan lines (a message's lines say on which days it shows: not entries)
   for (const { l, ref } of lines) {
-    if (l.skipped !== null) continue;
+    if (l.skipped !== null || isMessageLine(l)) continue;
     const ev = S.eventOf(l);
     if (ev) {
       out.push(entry(null, {

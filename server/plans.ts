@@ -1,12 +1,11 @@
-// Changes to plan files and announcements, inside one change (tx) like engine.ts. Done is stored
+// Changes to plan files, inside one change (tx) like engine.ts. Done is stored
 // once: completing a line that points to a one-off task completes the task; the line itself gets
 // `done` only for routines, sources and free text (docs/items-and-plan.md §6.1).
 import { fail } from './errors.ts';
 import { localStamp } from './format.ts';
 import { completeTask, reopenTask, taskAt } from './engine.ts';
 import { serializePlan, emptyPlan, planPath, lineContext } from './kinds/plan.ts';
-import { serializeAnnouncements, expiresAt, ANNOUNCEMENTS } from './kinds/announcements.ts';
-import { parsePlanLine, isBad, linkName, linkTarget, planLine, type Announcement, type PlanLine } from '../shared/lines.ts';
+import { parsePlanLine, isBad, linkName, linkTarget, planLine, type PlanLine } from '../shared/lines.ts';
 import { WEEKDAYS, periodKind, rhythmOf, isRoutine } from '../shared/rhythm.ts';
 import { GOAL_COLUMNS, PLAN_OPS, type PlanList, type PlanOp } from '../shared/types.ts';
 import type { Tx } from './store.ts';
@@ -113,27 +112,5 @@ export async function applyPlanOps(tx: Tx, data: SpaceData, period: string, ops:
 
 /** The plan line text of an item path or free text (as a person would write it). */
 export const lineFor = (what: string, fields: Partial<PlanLine> = {}): PlanLine => planLine(what.startsWith('projects/') ? linkName(what) : what, fields);
-
-// ---------- announcements ----------
-/** The announcements still current at `now` (local "YYYY-MM-DD HH:MM"), with their places in the file. */
-export function currentAnnouncements(data: SpaceData, now: string): { a: Announcement; index: number; expires: string | null }[] {
-  return data.announcements.announcements.map((a, index) => ({ a, index, expires: expiresAt(a, now.slice(0, 10)) }))
-    .filter(x => !x.expires || x.expires >= now);
-}
-
-/** Add one (expired ones are dropped from the file at the same time). */
-export async function announce(tx: Tx, data: SpaceData, a: Announcement, now: string): Promise<void> {
-  const keep = currentAnnouncements(data, now).map(x => x.a);
-  await tx.write(ANNOUNCEMENTS, serializeAnnouncements({ ...data.announcements, announcements: [...keep, a] }));
-}
-
-/** Remove one by its place (and text, when given, to be sure); expired ones go too. */
-export async function unannounce(tx: Tx, data: SpaceData, index: number, text: string | null, now: string): Promise<void> {
-  const list = data.announcements.announcements;
-  const a = list[index] ?? fail(404, 'No such announcement');
-  if (text !== null && a.text !== text) fail(409, 'The announcements changed: reload and try again');
-  const current = new Set(currentAnnouncements(data, now).map(x => x.index));
-  await tx.write(ANNOUNCEMENTS, serializeAnnouncements({ ...data.announcements, announcements: list.filter((_, i) => i !== index && current.has(i)) }));
-}
 
 export const nowStamp = (data: SpaceData): string => localStamp(data.space.timezone);

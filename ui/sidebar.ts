@@ -2,7 +2,7 @@
 import { S, openTasks, treeOf, writable, multiSpace, problemCount } from './core.ts';
 import { esc, hash } from './markup.ts';
 import { icon } from './icons.ts';
-import { reviewItems } from './dashboard.ts';
+import { reviewItems, showingNow } from './dashboard.ts';
 import type { Project } from '../shared/types.ts';
 
 // A sidebar count: a number, '' for none, or one that can be highlighted.
@@ -26,7 +26,7 @@ export function renderSidebar() {
     ${nav('#/board', icon.today(), 'Board', '', active('today'))}
     ${nav('#/review', icon.inbox(), 'Review', { n: rv.inbox.length + rv.overdue.length + rv.ending.length || '', alert: rv.overdue.length > 0 }, active('review') || active('inbox'))}
     ${nav('#/upcoming', icon.upcoming(), 'Upcoming', '', active('upcoming'))}
-    ${S.spaces.some(s => s.members.length > 1) ? nav('#/messages', icon.megaphone(), 'Messages', S.spaces.reduce((n, s) => n + (s.members.length > 1 ? s.announcements.length : 0), 0) || '', active('messages')) : ''}
+    ${S.spaces.some(s => s.members.length > 1) ? nav('#/messages', icon.megaphone(), 'Messages', S.spaces.reduce((n, s) => n + (s.members.length > 1 ? showingNow(s).length : 0), 0) || '', active('messages')) : ''}
     ${problemCount() ? nav('#/problems', icon.warn(), 'Data problems', { n: problemCount(), alert: true }, active('problems')) : ''}
     ${nav('#/secretary', icon.message(), 'Secretary', S.issues.filter(i => i.next === 'you').length ? { n: S.issues.filter(i => i.next === 'you').length, alert: true } : '', active('secretary'))}`;
 

@@ -1,12 +1,11 @@
-// One-line records (docs/items-and-plan.md §6.1, §8): plan lines (day lines and goals) and
-// announcements. A line is short text that a person or an agent writes without a form:
+// Plan lines (docs/items-and-plan.md §6.1): day lines and goals. A line is short text that a
+// person or an agent writes without a form:
 //
-//   plan line:     <what> [@slot | @HH:MM] [+person ...] [effort] [!] [done <stamp> | skipped [reason]] [-- note]
-//   announcement:  [+person ...] <text> [until <date>] [-- author, <stamp>]
+//   <what> [@slot | @HH:MM] [+person ...] [effort] [!] [done <stamp> | skipped [reason]] [-- note]
 //
 // <what> is a path (relative to the Space root without "projects/": "music/piano-practice",
 // "inbox/x", "sources/...") or free text. Stamps: "HH:MM" (days), "MM-DD" or "YYYY-MM-DD"
-// (goals, announcements). Parsing never loses text: a line that clearly tries the syntax and gets
+// (goals). Parsing never loses text: a line that clearly tries the syntax and gets
 // it wrong is reported as bad and kept raw by the caller.
 import { parseEffort } from './rhythm.ts';
 
@@ -105,55 +104,8 @@ export function formatPlanLine(l: PlanLine): string {
 export const planLine = (what: string, fields: Partial<Omit<PlanLine, 'what' | 'link'>> = {}): PlanLine =>
   ({ what, link: isPath(what), at: null, who: [], effort: null, key: false, done: null, skipped: null, note: null, ...fields });
 
-// ---------- announcements ----------
-export interface Announcement {
-  text: string;
-  /** people named with +, as written; [] = everyone */
-  who: string[];
-  /** "MM-DD", "YYYY-MM-DD", optionally with " HH:MM": shown until then */
-  until: string | null;
-  author: string | null;
-  /** when it was posted, as written ("MM-DD HH:MM") */
-  at: string | null;
-}
-
-const UNTIL = /\s+until\s+((?:\d{4}-)?\d{2}-\d{2}(?:\s+\d{1,2}:\d{2})?)$/;
-const BYLINE = /^(.*?)(?:,\s*((?:\d{4}-)?\d{2}-\d{2}(?:\s+\d{1,2}:\d{2})?))?$/;
-
-/** An announcement line; any text is one (there are no bad announcements). */
-export function parseAnnouncement(text: string): Announcement {
-  let rest = text.replace(/\s+/g, ' ').trim();
-  let author: string | null = null, at: string | null = null, until: string | null = null;
-  const n = rest.lastIndexOf(' -- ');
-  if (n >= 0) {
-    const m = BYLINE.exec(rest.slice(n + 4).trim())!;
-    author = m[1]!.trim() || null;
-    at = m[2] || null;
-    rest = rest.slice(0, n).trim();
-  }
-  const u = UNTIL.exec(rest);
-  if (u) { until = u[1]!; rest = rest.slice(0, u.index).trim(); }
-  const who: string[] = [];
-  for (let m = /^\+(\S+)\s+/.exec(rest); m; m = /^\+(\S+)\s+/.exec(rest)) { who.push(m[1]!); rest = rest.slice(m[0].length); }
-  return { text: rest, who, until, author, at };
-}
-
-export function formatAnnouncement(a: Announcement): string {
-  const by = [a.author, a.at].filter(Boolean).join(', ');
-  return [...a.who.map(w => '+' + w), a.text, a.until && `until ${a.until}`, by && `-- ${by}`].filter(Boolean).join(' ');
-}
-
-/** A short stamp ("MM-DD", "YYYY-MM-DD", either with " HH:MM") -> "YYYY-MM-DD[ HH:MM]": the year
- * that puts it nearest to `today` ("YYYY-MM-DD"). */
-export function fullStamp(s: string, today: string): string {
-  if (/^\d{4}-/.test(s)) return s;
-  const y = +today.slice(0, 4);
-  const best = [y - 1, y, y + 1].map(x => `${x}-${s}`).sort((a, b) => Math.abs(Date.parse(a.slice(0, 10)) - Date.parse(today)) - Math.abs(Date.parse(b.slice(0, 10)) - Date.parse(today)));
-  return best[0]!;
-}
-
 // ---------- link targets ----------
-const ROOTS = ['inbox', 'sources', 'archive', 'plan', 'projects'];
+const ROOTS = ['inbox', 'sources', 'archive', 'plan', 'projects', 'messages'];
 /** A plan line's path -> the item's path in the repo ("music/piano" -> "projects/music/piano"). */
 export const linkTarget = (what: string): string => (ROOTS.includes(what.slice(0, what.indexOf('/'))) ? what : `projects/${what}`);
 /** An item's path -> how a plan line names it (without "projects/"). */

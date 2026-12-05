@@ -1,5 +1,5 @@
 // The dodo JSON API: what the server sends and the UI and the MCP read. Shared by all three.
-import type { PlanLine, BadLine, Announcement } from './lines.ts';
+import type { PlanLine, BadLine } from './lines.ts';
 import type { Weekday, PeriodKind } from './rhythm.ts';
 // Ids are repo paths: a task is its file path without ".yaml" ("projects/home/fix-the-sink"), a
 // project its folder ("projects/home", "inbox"), a section "<project path>#<section name>".
@@ -141,8 +141,8 @@ export interface SpaceState {
   tasks: Task[];
   /** week plans around today: the previous, this and the next week (those that exist) */
   plans: Plan[];
-  /** current announcements */
-  announcements: AnnouncementOut[];
+  /** messages for the board (messages/): all of them; shared/messages.ts says which show now */
+  messages: BoardMessage[];
   /** calendar events (sources/calendar/) that have an occurrence around today */
   events: CalEvent[];
   sync: SyncState;
@@ -253,7 +253,7 @@ export interface BatchResponse {
   results: BatchResult[];
 }
 
-// ---------- plans and announcements ----------
+// ---------- plans and messages ----------
 /** A list in a plan file: a day of a week, or a goal column. */
 export const GOAL_COLUMNS = ['todo', 'doing', 'done'] as const;
 export type GoalColumn = typeof GOAL_COLUMNS[number];
@@ -304,14 +304,32 @@ export interface PlanOp {
   review?: string | null;
 }
 
-/** An announcement with its place in announcements.yaml (to remove it) and when it ends. */
-export interface AnnouncementOut extends Announcement {
+/** A message for the board (messages/<name>.yaml, docs/items-and-plan.md §8). */
+export interface BoardMessage {
   space: string;
-  index: number;
-  /** local "YYYY-MM-DD HH:MM", null = until removed */
-  expires: string | null;
-  /** names of the members it is for, emails; [] = everyone */
-  for: string[];
+  /** its path without ".yaml": "messages/katie-pass" */
+  id: string;
+  title: string;
+  /** emails, 'all', or null = everyone */
+  who: People | null;
+  /** when it shows: "2026-12-04 18:05", "every sat 07:00-10:00" (null: from now) */
+  at: string | null;
+  /** a one-off: shown until then; a repeating one: the rule ends after that date */
+  until: string | null;
+  /** who posted it (a member's name) */
+  by: string | null;
+  notes: string | null;
+  /** `at` is a recurrence */
+  repeating: boolean;
+}
+
+/** The fields of a message a client sets. */
+export interface MessageFields {
+  title?: string;
+  who?: People | string | null;
+  at?: string | null;
+  until?: string | null;
+  notes?: string | null;
 }
 
 // ---------- requests (GitHub issues of a Space) ----------
@@ -436,7 +454,7 @@ export interface Endpoints {
   'DELETE /api/sections/:space/:id': { body: RequestRef; response: { deleted: string[] } };
   // several changes as one commit
   'POST /api/batch': { body: RequestRef & { space: string; message?: string; ops: BatchOp[]; dry_run?: boolean }; response: BatchResponse };
-  // plans and announcements
+  // plans and messages
   'GET /api/plan/:space/:period': { response: Plan };
   'POST /api/plan/:space/:period': { body: RequestRef & { ops: PlanOp[]; message?: string; dry_run?: boolean }; response: Plan & { dry_run?: true } };
   /** the Space's calendar events, by start */
@@ -444,12 +462,16 @@ export interface Endpoints {
   /** set an event's (a whole series') who and/or short name; the calendar sync keeps them.
    * who: 'all', emails, or null for not decided; name: null or '' to clear */
   'PATCH /api/events/:space': { body: RequestRef & { path: string; who?: People | string | null; name?: string | null }; response: CalEvent };
-  /** expired ones are left out */
-  'GET /api/announcements/:space': { response: AnnouncementOut[] };
-  /** who: member names or emails; until: "YYYY-MM-DD[ HH:MM]" (default: the end of tomorrow) */
-  'POST /api/announcements/:space': { body: RequestRef & { text: string; who?: string | string[]; until?: string }; response: AnnouncementOut[] };
-  /** text: the announcement's text, to be sure the right one goes */
-  'DELETE /api/announcements/:space/:index': { body: RequestRef & { text?: string }; response: AnnouncementOut[] };
+  'GET /api/messages/:space': { response: BoardMessage[] };
+  /** who: 'all', emails or member names (none = everyone); at: default now; until: a one-off's end
+   * (default: the end of the day after tomorrow) or a repeating one's last date */
+  'POST /api/messages/:space': { body: RequestRef & MessageFields & { title: string }; response: BoardMessage };
+  /** id: the message's path; fields given are changed (null clears) */
+  'PATCH /api/messages/:space': { body: RequestRef & MessageFields & { id: string }; response: BoardMessage };
+  /** removes the file: a repeating message stops for good */
+  'DELETE /api/messages/:space': { body: RequestRef & { id: string }; response: { deleted: string } };
+  /** no longer relevant: a one-off is removed, a repeating one is dismissed for `date` (default today) */
+  'POST /api/messages/:space/dismiss': { body: RequestRef & { id: string; date?: string }; response: { ok: true } };
   // requests
   'POST /api/capture': { body: { space: string; text: string; title?: string }; response: Issue };
   /** ?space */

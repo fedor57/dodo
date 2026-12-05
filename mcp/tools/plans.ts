@@ -1,10 +1,10 @@
-// Plans (week day lines, goals) and announcements.
+// Plans (week day lines, goals) and messages for the board.
 import { enc, q } from '../context.ts';
 import { REQUEST, S } from '../schema.ts';
 import { fail, prune } from '../shapes.ts';
 import { formatPlanLine, isBad } from '../../shared/lines.ts';
 import { weekOf, periodKind } from '../../shared/rhythm.ts';
-import { PLAN_OPS, type AnnouncementOut, type Plan, type PlanEntry, type PlanOp } from '../../shared/types.ts';
+import { PLAN_OPS, type BoardMessage, type Plan, type PlanEntry, type PlanOp } from '../../shared/types.ts';
 import type { McpContext } from '../context.ts';
 import type { Tool } from '../schema.ts';
 
@@ -68,28 +68,41 @@ export function planTools({ api, spaceFor, withRequest }: McpContext): Tool[] {
       },
     },
     {
-      name: 'dodo_announce',
-      description: 'Announcements: short messages on the family board ("Cutlets in the fridge", "Ella, take your music school pass"), not tasks. list: the current ones with their index; add: text (up to ~60 characters), who (members it is for; none = everyone), until (default 3 days: to the end of the day after tomorrow; 1 day = the end of today); remove: index and its text.',
+      name: 'dodo_messages',
+      description: 'Messages: short notes on the family board ("Cutlets in the fridge", "Ella, your music school pass"), not tasks; one file each in messages/. '
+        + 'list: all of them; add: title (up to ~60 characters), who (members; none = everyone), at and until (see below); update: id and the fields to change (null clears); '
+        + 'remove: id (a repeating one stops for good); dismiss: id, date (default today): no longer relevant: a one-off is removed, a repeating one is hidden that day only. '
+        + 'at: when it shows: a date with an optional time window ("2026-12-11 07:00-09:00"), or a recurrence like a task\'s at ("every sat 07:00-10:00": a repeating message). '
+        + 'Without at and until it shows from now to the end of the day after tomorrow. until: a one-off ends then (YYYY-MM-DD[ HH:MM]); a repeating one stops after that date. '
+        + 'Days of a repeating one are planned like an `at` routine: skip a day with dodo_plan_apply (op skip, what: its id, e.g. "messages/ella-pass"); a line on another day adds that day.',
       inputSchema: {
         type: 'object', properties: {
-          space: S('string', 'Space id (the one with the board).'), action: S('string', 'list | add | remove', { enum: ['list', 'add', 'remove'] }),
-          text: S('string', 'add: the message; remove: the text of the one to remove.'),
-          who: { type: ['string', 'array'], items: { type: 'string' }, description: 'add: member name(s) it is for.' },
-          until: S('string', 'add: YYYY-MM-DD or YYYY-MM-DD HH:MM.'), index: S('number', 'remove: its index from list.'),
+          space: S('string', 'Space id (the one with the board).'),
+          action: S('string', 'list | add | update | remove | dismiss', { enum: ['list', 'add', 'update', 'remove', 'dismiss'] }),
+          id: S('string', 'update, remove, dismiss: the message id (messages/<name>).'),
+          title: S('string', 'add, update: the text.'),
+          who: { type: ['string', 'array', 'null'], items: { type: 'string' }, description: 'add, update: member name(s) or email(s) it is for; none = everyone.' },
+          at: S('string', 'add, update: "YYYY-MM-DD[ HH:MM[-HH:MM]]" or "every sat 07:00-10:00".'),
+          until: S('string', 'add, update: YYYY-MM-DD or YYYY-MM-DD HH:MM.'),
+          notes: S('string', 'add, update: context, e.g. which context/ file says on which days it applies.'),
+          date: S('string', 'dismiss: YYYY-MM-DD, default today.'),
           ...REQUEST,
         }, required: ['space', 'action'],
       },
-      async run(a: { space: string; action: string; text?: string; who?: string | string[]; until?: string; index?: number; request?: number }) {
+      async run(a: { space: string; action: string; id?: string; title?: string; who?: string | string[] | null; at?: string | null; until?: string | null; notes?: string | null; date?: string; request?: number }) {
         const s = await spaceFor(a.space);
-        const url = `/api/announcements/${q(s.id)}` as const;
-        const out = (list: AnnouncementOut[]) => list.map(x => prune({ index: x.index, text: x.text, for: x.who.length ? x.who : undefined, until: x.until, by: x.author, at: x.at }));
-        if (a.action === 'list') return out(await api('GET /api/announcements/:space', url));
-        if (a.action === 'add') return out(await api('POST /api/announcements/:space', url, withRequest(a, { text: a.text || fail('text is required'), ...(a.who ? { who: a.who } : {}), ...(a.until ? { until: a.until } : {}) })));
-        if (a.action === 'remove') {
-          if (typeof a.index !== 'number') fail('index is required (see list)');
-          return out(await api('DELETE /api/announcements/:space/:index', `${url}/${a.index}`, withRequest(a, a.text ? { text: a.text } : {})));
+        const url = `/api/messages/${q(s.id)}` as const;
+        const out = (m: BoardMessage) => prune({ id: m.id, title: m.title, for: m.who ?? undefined, at: m.at, until: m.until, repeating: m.repeating || undefined, by: m.by, notes: m.notes });
+        const fields = Object.fromEntries((['title', 'who', 'at', 'until', 'notes'] as const).filter(k => a[k] !== undefined).map(k => [k, a[k]]));
+        const id = () => a.id || fail('id is required (see list)');
+        switch (a.action) {
+          case 'list': return (await api('GET /api/messages/:space', url)).map(out);
+          case 'add': return out(await api('POST /api/messages/:space', url, withRequest(a, { ...fields, title: a.title || fail('title is required') })));
+          case 'update': return out(await api('PATCH /api/messages/:space', url, withRequest(a, { ...fields, id: id() })));
+          case 'remove': return api('DELETE /api/messages/:space', url, withRequest(a, { id: id() }));
+          case 'dismiss': return api('POST /api/messages/:space/dismiss', `${url}/dismiss`, withRequest(a, { id: id(), ...(a.date ? { date: a.date } : {}) }));
         }
-        return fail('action must be list, add or remove');
+        return fail('action must be list, add, update, remove or dismiss');
       },
     },
   ];

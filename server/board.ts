@@ -11,7 +11,7 @@ import { addDays, fromYmd, ymd, WD_SHORT, WD_LONG } from '../shared/dates.ts';
 import type { WeatherNow } from './weather.ts';
 import type { Space } from './store.ts';
 import type { App, BoardConfig, BoardKind, BoardLayout } from './types.ts';
-import type { AnnouncementOut } from '../shared/types.ts';
+import { currentMessages, messageFor, type Showing } from '../shared/messages.ts';
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const esc = (s: unknown): string => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -32,7 +32,8 @@ export interface BoardDay {
   now: string;
   /** columns: All, then the family Space's members in space.yaml order */
   columns: { email: string | null; name: string }[];
-  announcements: AnnouncementOut[];
+  /** messages of the family Space on show now */
+  messages: Showing[];
   names: Map<string, string>;
 }
 
@@ -53,7 +54,7 @@ export function boardDay(app: App, b: BoardConfig): BoardDay | null {
   return {
     board: b, home, spaces, today: now.slice(0, 10), now,
     columns: [{ email: null, name: 'All' }, ...home.data.space.members.map(m => ({ email: m.email, name: m.name }))],
-    announcements: states[0]!.announcements, names,
+    messages: currentMessages(states[0]!.messages, states[0]!.plans, now), names,
   };
 }
 
@@ -193,16 +194,17 @@ function listLine(c: Ctx, e: DayEntry, o: { day?: boolean; time?: boolean; who?:
   return `<div class="line${e.done ? ' done' : ''}" data-d="${details(c, e)}">${o.day ?? true ? `<span class="day">${esc(wd(e.date))}</span>` : ''}${(o.time ?? true) && e.time ? `<span class="ltime">${esc(e.time)}</span>` : ''}<span class="lt">${esc(e.name || e.title)}</span>${who ? `<span class="lwho">${esc(who)}</span>` : ''}</div>`;
 }
 
-function message(c: Ctx, a: AnnouncementOut): string {
-  c.details.push(`<div class="dhead"><form method="post" action="/board/dismiss"><input type="hidden" name="space" value="${esc(a.space)}"><input type="hidden" name="index" value="${a.index}"><input type="hidden" name="text" value="${esc(a.text)}"><input type="hidden" name="back" value="${esc(c.back)}"><button class="check" aria-label="No longer relevant"></button></form><h2>${esc(a.text)}</h2></div>${a.author ? `<p class="facts">— ${esc(a.author)}</p>` : ''}
+function message(c: Ctx, x: Showing): string {
+  const m = x.message;
+  c.details.push(`<div class="dhead"><form method="post" action="/board/dismiss"><input type="hidden" name="space" value="${esc(m.space)}"><input type="hidden" name="id" value="${esc(m.id)}"><input type="hidden" name="date" value="${esc(x.date)}"><input type="hidden" name="back" value="${esc(c.back)}"><button class="check" aria-label="No longer relevant"></button></form><h2>${esc(m.title)}</h2></div>${m.by ? `<p class="facts">— ${esc(m.by)}</p>` : ''}
     <div class="dlg-foot"><button class="btn" data-close autofocus>Close</button></div>`);
-  return `<div class="box msg s-half"><div class="main" data-d="${c.details.length - 1}"><div class="title"><span class="tt">${esc(a.text)}</span></div>${a.author ? `<div class="detail">— ${esc(a.author)}</div>` : ''}</div></div>`;
+  return `<div class="box msg s-half"><div class="main" data-d="${c.details.length - 1}"><div class="title"><span class="tt">${esc(m.title)}</span></div>${m.by ? `<div class="detail">— ${esc(m.by)}</div>` : ''}</div></div>`;
 }
 
 /** A message box's height in a column of `width` design px: one or two lines of 44 px text (about
  * 25 px a character), and the author's line. */
-const msgHeight = (a: AnnouncementOut, width: number): number =>
-  3 + 5.2 * Math.min(2, Math.ceil([...a.text].length / Math.max(6, Math.floor((width - 50) / 25)))) + (a.author ? 3.6 : 0);
+const msgHeight = (x: Showing, width: number): number =>
+  3 + 5.2 * Math.min(2, Math.ceil([...x.message.title].length / Math.max(6, Math.floor((width - 50) / 25)))) + (x.message.by ? 3.6 : 0);
 
 const more = (n: number, what: string): string => (n ? `<div class="more">+${n} ${what}</div>` : '');
 const bandHtml = (c: Ctx, f: Fit, withWho: WithWho, compact = false, withDay = true): string =>
@@ -215,10 +217,30 @@ function dayBoxes(t0: string, w: WeatherNow | null): string {
   return `<div class="dayrow"><div class="datebox"><div class="dday">${esc(WD_LONG[d.getDay()])}</div><div class="ddate">${d.getDate()} ${esc(MONTHS[d.getMonth()])}</div></div>${weatherBox(w)}</div>`;
 }
 
+// The sky as black line drawings: colour emoji (white clouds, a pale sun) turn light grey on the
+// E Ink screen and nearly vanish. Keyed by the emoji weather.ts gives.
+const CLOUD = '<path d="M7 18.5h10.5a4 4 0 0 0 .3-8 6 6 0 0 0-11.5 1.3A3.4 3.4 0 0 0 7 18.5z"/>';
+const SMALL_CLOUD = '<path d="M6.5 15h9.5a3.4 3.4 0 0 0 .3-6.8 5.2 5.2 0 0 0-10 1.2A2.9 2.9 0 0 0 6.5 15z"/>';
+const SKY_SVG: Record<string, string> = {
+  '☀️': '<circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.6M12 18.9v2.6M2.5 12h2.6M18.9 12h2.6M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8"/>',
+  '🌙': '<path d="M19.5 14.5A8 8 0 0 1 9.5 4.5a8 8 0 1 0 10 10z"/>',
+  '⛅': '<circle cx="8.5" cy="8.5" r="3.2"/><path d="M8.5 2.3v1.6M2.3 8.5h1.6M4.1 4.1l1.1 1.1M12.9 4.1l-1.1 1.1"/><path d="M9 20h9.5a3.4 3.4 0 0 0 .3-6.8 5.2 5.2 0 0 0-10 1.2A2.9 2.9 0 0 0 9 20z" fill="#fff"/>',
+  '☁️': CLOUD,
+  '🌫️': '<path d="M3.5 8h17M5.5 12h13M3.5 16h17M7.5 20h9"/>',
+  '🌦️': SMALL_CLOUD + '<path d="M9 18.2v1.6M13 18.2v1.6"/>',
+  '🌧️': SMALL_CLOUD + '<path d="M8.5 17.5l-1.2 3.5M12.5 17.5l-1.2 3.5M16.5 17.5l-1.2 3.5"/>',
+  '🌨️': SMALL_CLOUD + '<path d="M8 19h.01M12 18h.01M16 19h.01M10 21.5h.01M14 21.5h.01" stroke-width="2.6"/>',
+  '⛈️': SMALL_CLOUD + '<path d="M12.5 15.5l-2.5 4h3.5l-2 3.5" />',
+};
+const skyIcon = (sky: string | null): string => {
+  const svg = sky ? SKY_SVG[sky] : undefined;
+  return svg ? `<svg class="sky" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-label="${esc(sky)}">${svg}</svg>` : sky ? `<span class="sky">${esc(sky)}</span>` : '';
+};
+
 /** The weather in a box: the sky and the temperature now, the day's range, the first rain. */
 function weatherBox(w: WeatherNow | null): string {
   if (!w) return '';
-  return `<div class="wbox"><div class="wtemp">${w.sky ? `<span class="sky">${esc(w.sky)}</span>` : ''}${w.temp}°</div><div class="wline">${w.max}°/${w.min}°</div>${w.rainFrom ? `<div class="wline">☂ ${esc(w.rainFrom)}</div>` : ''}</div>`;
+  return `<div class="wbox"><div class="wtemp">${skyIcon(w.sky)}${w.temp}°</div><div class="wline">${w.max}°/${w.min}°</div>${w.rainFrom ? `<div class="wline">☂ ${esc(w.rainFrom)}</div>` : ''}</div>`;
 }
 
 function weatherHtml(w: WeatherNow | null): string {
@@ -230,7 +252,7 @@ function weatherHtml(w: WeatherNow | null): string {
  * Schedule boxes, today's To do boxes, then Tomorrow (lines with times) and Coming up (the days
  * after, lines with the weekday, no times), cut to the height. */
 interface Lines { lines: DayEntry[]; more: number }
-interface Flow { msgs: AnnouncementOut[]; moreMsgs: number; boxes: { e: DayEntry; shrunk: boolean }[]; moreBoxes: number; tomorrow: Lines; coming: Lines }
+interface Flow { msgs: Showing[]; moreMsgs: number; boxes: { e: DayEntry; shrunk: boolean }[]; moreBoxes: number; tomorrow: Lines; coming: Lines }
 
 const LIST = { head: 4.4, pad: 1.6 }; // a Tomorrow / Coming up box: its label, and its border and padding
 const listsHeight = (l: Lines): number => (l.lines.length ? LIST.head + LIST.pad + (l.lines.length + (l.more ? 1 : 0)) * H.line + H.gap : 0);
@@ -238,7 +260,7 @@ const take = (lines: DayEntry[], n: number): Lines => ({ lines: lines.slice(0, n
 
 /** tight (the split layout): boxes as tall as their text, and today's boxes before the lines of
  * the next days. */
-function fitFlow(msgs: AnnouncementOut[], boxes: DayEntry[], tomorrow: DayEntry[], coming: DayEntry[], width: number, max: number, tight = false): Flow {
+function fitFlow(msgs: Showing[], boxes: DayEntry[], tomorrow: DayEntry[], coming: DayEntry[], width: number, max: number, tight = false): Flow {
   const f: Flow = { msgs: msgs.slice(0, 2), moreMsgs: Math.max(0, msgs.length - 2), boxes: boxes.map(e => ({ e, shrunk: false })), moreBoxes: 0, tomorrow: take(tomorrow, 6), coming: take(coming, 8) };
   const height = (): number =>
     f.msgs.reduce((n, a) => n + msgHeight(a, width) + H.gap, 0) + (f.moreMsgs ? H.line : 0)
@@ -312,7 +334,7 @@ export function renderFamily(d: BoardDay, weather: WeatherNow | null, opts: { re
     // carried over: at most 3 per person, the latest first; the rest are left out
     const tooMany = mine.filter(e => e.from && e.date === t0 && !e.done && e.from < t0).sort((a, b) => b.from!.localeCompare(a.from!)).slice(3);
     const shown = mine.filter(e => !tooMany.includes(e));
-    const msgs = d.announcements.filter(a => (col.email ? a.for.some(f => f.toLowerCase() === col.email!.toLowerCase()) : !a.for.length));
+    const msgs = d.messages.filter(x => messageFor(x.message, col.email));
     const next = later.filter(inColumn(col.email)), t1 = shift(t0, 1);
     const f = fitFlow(msgs, [...shown.filter(e => e.band === 'schedule'), ...shown.filter(e => e.band === 'todo')], next.filter(e => e.date === t1), next.filter(e => e.date > t1), p.width, p.height, p.zoom !== 1);
     const cls = [p.c === lastCol && 'last', p.r > 1 && 'lower', p.zoom !== 1 && 'zoomed'].filter(Boolean).map(x => ` ${x}`).join('');
@@ -372,7 +394,7 @@ function renderWeekSplit(d: BoardDay, person: string | null, opts: { refresh?: n
     const f = fitBand([...day.filter(e => e.band === 'schedule'), ...day.filter(e => e.band === 'todo')], [], width / zoom, cell / zoom - 1.6, true, true);
     const dow = fromYmd(date).getDay(), we = dow === 0 || dow === 6 ? ' weekend' : '', today = date === d.today ? ' today' : '';
     const w = opts.weather?.days.find(x => x.date === date);
-    const wHtml = w ? `<span class="hw">${w.sky ? `${esc(w.sky)} ` : ''}${w.max}°/${w.min}°</span>` : '';
+    const wHtml = w ? `<span class="hw">${skyIcon(w.sky)}${w.max}°/${w.min}°</span>` : '';
     return `<div class="colhead wk${today}${we}${r > 1 ? ' lower' : ''}" data-c="${c0}" data-r="${r}">${i === 0 ? `<a class="navchip" href="/board">← ${esc(name)}</a>` : ''}<span class="dlabel">${esc(wd(date))} <span class="dnum">${fromYmd(date).getDate()}</span></span>${wHtml}</div>
       <div class="cell zoomed${today}${we}${i % 3 === 2 ? ' last' : ''}" data-c="${c0}" data-r="${r + 1}">${bandHtml(c, f, who, true)}</div>`;
   }).join('');
@@ -492,7 +514,8 @@ header{height:15rem;display:flex;align-items:center;justify-content:space-betwee
 .dday{font-size:4.8rem;font-weight:900;letter-spacing:-.1rem;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ddate{font-size:4rem;font-weight:800;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .wtemp{font-size:5.4rem;font-weight:900;line-height:1.15;white-space:nowrap}
-.wtemp .sky{font-size:4.4rem;margin-right:1rem}
+.wtemp .sky{width:5.6rem;height:5.6rem;margin-right:1rem;vertical-align:-1rem}
+.hw .sky{width:4.8rem;height:4.8rem;margin-right:.8rem;vertical-align:-.9rem}
 .wline{font-size:2.8rem;font-weight:700;line-height:1.25;white-space:nowrap}
 .colhead.wk{justify-content:space-between;gap:1.6rem;padding:0 1.2rem;font-size:7rem}
 .colhead.wk.today{border-radius:0 0 1.8rem 1.8rem}

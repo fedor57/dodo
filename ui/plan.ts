@@ -67,7 +67,7 @@ export function viewPlan(space: string): string {
     if (!l.link) return l.what;
     const target = linkTarget(l.what);
     const st = spaceOf(sid);
-    return S.tasks.find(t => t.space === sid && t.id === target)?.title ?? st?.events.find(e => e.path === target)?.title ?? l.what;
+    return S.tasks.find(t => t.space === sid && t.id === target)?.title ?? st?.events.find(e => e.path === target)?.title ?? st?.messages.find(m => m.id === target)?.title ?? l.what;
   };
   for (const week of [weekOf(t0), weekOf(ymd(addDays(fromYmd(t0), 7)))]) {
     const dates = weekDates(week);

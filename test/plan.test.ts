@@ -1,9 +1,11 @@
-// Plan lines, plan files and announcements (docs/items-and-plan.md §6, §8).
+// Plan lines, plan files and messages (docs/items-and-plan.md §6, §8).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parsePlanLine, formatPlanLine, parseAnnouncement, formatAnnouncement, fullStamp, isBad, linkTarget, linkName, type PlanLine } from '../shared/lines.ts';
+import { parsePlanLine, formatPlanLine, isBad, linkTarget, linkName, type PlanLine } from '../shared/lines.ts';
 import { parsePlan, serializePlan } from '../server/kinds/plan.ts';
-import { parseAnnouncements, serializeAnnouncements, expiresAt } from '../server/kinds/announcements.ts';
+import { parseMessage, serializeMessage } from '../server/kinds/message.ts';
+import { parseShow, currentMessages, isExpired, type Showing } from '../shared/messages.ts';
+import type { BoardMessage, Plan } from '../shared/types.ts';
 import { rewritePlanTargets } from '../server/store.ts';
 
 const ctx = { slots: ['morning', 'after-school', 'evening'], members: ['Alex', 'Sam', 'Ella', 'Max'] };
@@ -112,22 +114,43 @@ test('plan file: moving an item rewrites its lines', () => {
   assert.equal(rewritePlanTargets('mon:\n  - music/piano/scales\n', 'music', 'hobbies/music'), 'mon:\n  - hobbies/music/piano/scales\n');
 });
 
-test('announcements: lines, round trip, expiry', () => {
-  const a = parseAnnouncement('+Ella Take your music school pass! until 12-05 -- Sam, 12-04 07:40');
-  assert.deepEqual(a, { text: 'Take your music school pass!', who: ['Ella'], until: '12-05', author: 'Sam', at: '12-04 07:40' });
-  assert.equal(formatAnnouncement(a), '+Ella Take your music school pass! until 12-05 -- Sam, 12-04 07:40');
-  assert.deepEqual(parseAnnouncement('Cutlets in the fridge'), { text: 'Cutlets in the fridge', who: [], until: null, author: null, at: null });
-  assert.equal(parseAnnouncement('Wait until Friday -- Sam').text, 'Wait until Friday');
-  const text = 'announcements:\n  - Cutlets in the fridge -- Sam, 12-04 18:05\n  - "+Max PE kit: in the hall -- Alex, 12-04 08:10"\n';
-  const f = parseAnnouncements(text);
-  assert.equal(f.announcements[1]!.text, 'PE kit: in the hall');
-  assert.equal(serializeAnnouncements(f), text);
-  assert.equal(expiresAt(f.announcements[0]!, '2026-12-04'), '2026-12-06 23:59'); // 3 days: to the end of the day after tomorrow
-  assert.equal(expiresAt(a, '2026-12-04'), '2026-12-05 23:59');
-  assert.equal(expiresAt(parseAnnouncement('x until 2027-01-02 10:00'), '2026-12-31'), '2027-01-02 10:00');
-  assert.equal(fullStamp('01-02', '2026-12-31'), '2027-01-02');
-  assert.equal(fullStamp('12-30', '2027-01-02'), '2026-12-30');
-  assert.equal(serializeAnnouncements({ announcements: [], extra: {} }), '');
+test('messages: file round trip, `at` with a window', () => {
+  const text = 'title: Ella, your pass\nwho: Ella\nat: every sat 07:00-10:00\nuntil: 2027-07-15\nby: Sam\nnotes: Music school Saturdays, see context/music-school.md\n';
+  const f = parseMessage(text, 'messages/ella-pass');
+  assert.deepEqual({ ...f, extra: undefined }, { path: 'messages/ella-pass', title: 'Ella, your pass', who: ['Ella'], at: 'every sat 07:00-10:00', until: '2027-07-15', by: 'Sam', notes: 'Music school Saturdays, see context/music-school.md', extra: undefined });
+  assert.equal(serializeMessage(f), text);
+  assert.deepEqual(parseShow('every sat 7:00-10:00'), { at: { rule: { unit: 'weekdays', days: [6], n: 1, fromCompletion: false }, time: '07:00' }, from: '07:00', to: '10:00' });
+  assert.deepEqual(parseShow('2026-12-04 18:05'), { at: { once: '2026-12-04', time: '18:05' }, from: '18:05', to: null });
+  assert.equal(parseShow('2026-12-04')!.to, null); // a date's dashes are not a window
+  assert.equal(parseShow('whenever'), null);
+});
+
+const msg = (fields: Partial<BoardMessage>): BoardMessage => ({ space: 'family', id: 'messages/x', title: 'x', who: null, at: null, until: null, by: null, notes: null, repeating: false, ...fields });
+const week = (days: Plan['days']): Plan => ({ space: 'family', period: '2026-W49', kind: 'week', exists: true, status: null, note: null, days, todo: [], doing: [], done: [], review: null, comments: [] });
+const ids = (list: Showing[]) => list.map(x => x.message.id);
+
+test('messages: what shows when', () => {
+  const posted = msg({ id: 'messages/cutlets', at: '2026-12-01 18:05', until: '2026-12-03' });
+  const later = msg({ id: 'messages/later', at: '2026-12-04 07:00-09:00' });
+  const forever = msg({ id: 'messages/forever' });
+  const pass = msg({ id: 'messages/pass', at: 'every sat 07:00-10:00', repeating: true, until: '2026-12-31' });
+  const all = [posted, later, forever, pass];
+  assert.deepEqual(ids(currentMessages(all, [], '2026-12-01 18:00')), ['messages/forever']); // not yet
+  assert.deepEqual(ids(currentMessages(all, [], '2026-12-03 23:59')), ['messages/cutlets', 'messages/forever']);
+  assert.ok(isExpired(posted, '2026-12-04 00:00') && !isExpired(forever, '2030-01-01 00:00') && !isExpired(pass, '2030-01-01 00:00'));
+  assert.deepEqual(ids(currentMessages(all, [], '2026-12-04 08:00')), ['messages/later', 'messages/forever']);
+  assert.deepEqual(ids(currentMessages(all, [], '2026-12-04 09:01')), ['messages/forever']);
+  // Saturday 5 Dec: the rule's window
+  assert.deepEqual(ids(currentMessages([pass], [], '2026-12-05 06:59')), []);
+  assert.deepEqual(currentMessages([pass], [], '2026-12-05 07:00').map(x => [x.date, x.from, x.to]), [['2026-12-05', '2026-12-05 07:00', '2026-12-05 10:00']]);
+  assert.deepEqual(ids(currentMessages([pass], [], '2026-12-05 10:01')), []);
+  // plan lines: done = dismissed that day; skipped = cancelled; a line on another day adds it, @time moves the start
+  const line = (t: string) => parsePlanLine(t, ctx) as PlanLine;
+  assert.deepEqual(ids(currentMessages([pass], [week({ sat: [line('messages/pass done 07:42')] })], '2026-12-05 08:00')), []);
+  assert.deepEqual(ids(currentMessages([pass], [week({ sat: [line('messages/pass skipped: half term')] })], '2026-12-05 08:00')), []);
+  assert.deepEqual(currentMessages([pass], [week({ fri: [line('messages/pass @18:00')] })], '2026-12-04 19:00').map(x => x.from), ['2026-12-04 18:00']);
+  assert.deepEqual(ids(currentMessages([{ ...pass, space: 'other' }], [week({ sat: [line('messages/pass done 07:42')] })], '2026-12-05 08:00')), ['messages/pass']); // another Space's plan
+  assert.deepEqual(ids(currentMessages([pass], [], '2027-01-02 08:00')), []); // the rule ended
 });
 
 // ---------- plan changes on a Space ----------
@@ -137,8 +160,8 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { Space } from '../server/store.ts';
 import * as engine from '../server/engine.ts';
-import { applyPlanOps, announce, unannounce, currentAnnouncements } from '../server/plans.ts';
-import { parseAnnouncement as ann } from '../shared/lines.ts';
+import { applyPlanOps, nowStamp } from '../server/plans.ts';
+import { createMessage, updateMessage, dismissMessage, deleteMessage } from '../server/messages.ts';
 import type { Actor } from '../server/types.ts';
 
 const me = { email: 'o@x.y', name: 'O' } as Actor;
@@ -213,16 +236,27 @@ test('plan: renaming a task rewrites its plan lines', async () => {
   assert.equal(S.data.plans.get('2026-W49')!.days.mon!.length, 2);
 });
 
-test('announcements: add, list current, remove; expired ones are dropped on the next write', async () => {
+test('messages: post, rename, dismiss (one-off: removed; repeating: a done line), expired ones go at the next change', async () => {
   const { dir, S } = await familySpace();
-  await S.change('a', me, (tx, d) => announce(tx, d, ann('Old news -- Alex, 11-20 10:00'), '2026-11-20 10:00'));
-  await S.change('b', me, (tx, d) => announce(tx, d, ann('+Ella Take your pass! until 12-02 -- Alex, 12-01 07:40'), NOW));
-  assert.equal(fs.readFileSync(path.join(dir, 'announcements.yaml'), 'utf8'), 'announcements:\n  - +Ella Take your pass! until 12-02 -- Alex, 12-01 07:40\n');
-  await S.change('c', me, (tx, d) => announce(tx, d, ann('Cutlets in the fridge -- Alex, 12-01 18:05'), NOW));
-  assert.deepEqual(currentAnnouncements(S.data, NOW).map(x => x.a.text), ['Take your pass!', 'Cutlets in the fridge']);
-  assert.deepEqual(currentAnnouncements(S.data, '2026-12-03 08:00').map(x => x.a.text), ['Cutlets in the fridge']); // 3 days by default
-  assert.deepEqual(currentAnnouncements(S.data, '2026-12-04 00:00').map(x => x.a.text), []);
-  await assert.rejects(S.change('d', me, (tx, d) => unannounce(tx, d, 0, 'Cutlets in the fridge', NOW)), /changed/);
-  await S.change('d', me, (tx, d) => unannounce(tx, d, 0, 'Take your pass!', NOW));
-  assert.deepEqual(S.data.announcements.announcements.map(a => a.text), ['Cutlets in the fridge']);
+  const read = (rel: string) => fs.readFileSync(path.join(dir, rel), 'utf8');
+  await S.change('a', me, async (tx, d) => { await createMessage(tx, d, { title: 'Old news', at: '2026-11-20 10:00', until: '2026-11-22' }, '2026-11-20 10:00'); });
+  let pass = '';
+  await S.change('b', me, async (tx, d) => { pass = await createMessage(tx, d, { title: 'Take your pass!', who: ['Ella'], at: 'every sat 07:00-10:00', by: 'Alex' }, NOW); });
+  assert.equal(pass, 'messages/take-your-pass');
+  assert.ok(!fs.existsSync(path.join(dir, 'messages/old-news.yaml'))); // expired: removed with the next change
+  assert.equal(read('messages/take-your-pass.yaml'), 'title: Take your pass!\nwho: Ella\nat: every sat 07:00-10:00\nby: Alex\n');
+  await assert.rejects(S.change('bad', me, (tx, d) => createMessage(tx, d, { title: 'x', at: 'sometime' }, NOW)), /at: "sometime"/);
+  // a done line on Saturday, then a rename keeps it pointing at the message
+  await S.change('c', me, (tx, d) => dismissMessage(tx, d, pass, '2026-12-05', '2026-12-05 07:42'));
+  assert.match(planText(dir), /sat:\n {2}- messages\/take-your-pass done 07:42\n/);
+  await S.change('d', me, async (tx, d) => { pass = await updateMessage(tx, d, pass, { title: 'Ella, your pass' }, NOW); });
+  assert.equal(pass, 'messages/ella-your-pass');
+  assert.match(planText(dir), /- messages\/ella-your-pass done 07:42/);
+  assert.equal(nowStamp(S.data).length, 16);
+  // a one-off is removed when dismissed
+  await S.change('e', me, async (tx, d) => { await createMessage(tx, d, { title: 'Cutlets in the fridge', at: NOW, until: '2026-12-03' }, NOW); });
+  await S.change('f', me, (tx, d) => dismissMessage(tx, d, 'messages/cutlets-in-the-fridge', '2026-12-01', NOW));
+  assert.deepEqual([...S.data.messages.keys()], ['messages/ella-your-pass']);
+  await S.change('g', me, (tx, d) => deleteMessage(tx, d, pass));
+  assert.equal(S.data.messages.size, 0);
 });
