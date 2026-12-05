@@ -250,7 +250,13 @@ export interface BoardConfig {
   weather?: { latitude: number; longitude: number };
   /** the quiet hours, "22:00-06:30" (the default) */
   night?: string;
+  /** the family day's layout: "columns" (the default: All and a column per member, side by side)
+   * or "split" (no header; All the full height, the members in two columns of cells, text larger) */
+  layout?: BoardLayout;
+  /** "split": how much larger the cells' text is (default 1.33; 1-1.6) */
+  scale?: number;
 }
+export type BoardLayout = 'columns' | 'split';
 export type BoardKind = 'home' | 'school' | 'personal';
 
 /** Who sent a request: the person, and the agent acting for them (null for a person in the browser). */

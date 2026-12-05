@@ -7,10 +7,10 @@ import crypto from 'node:crypto';
 import { localStamp } from './format.ts';
 import { stateOf } from './api/shape.ts';
 import { assembleDay, boardWho, detailOf, dueNow, forAll, type DayEntry, type DaySpace } from '../shared/day.ts';
-import { addDays, fromYmd, ymd, WD_SHORT, WD_LONG, MON_SHORT } from '../shared/dates.ts';
+import { addDays, fromYmd, ymd, WD_SHORT, WD_LONG } from '../shared/dates.ts';
 import type { WeatherNow } from './weather.ts';
 import type { Space } from './store.ts';
-import type { App, BoardConfig, BoardKind } from './types.ts';
+import type { App, BoardConfig, BoardKind, BoardLayout } from './types.ts';
 import type { AnnouncementOut } from '../shared/types.ts';
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -91,7 +91,7 @@ export function nightState(night: boolean, awakeUntil: number, nowMs: number): {
 
 // ---------- sizes (rem = 10 design px) ----------
 
-const H = { screen: 165, header: 15, head: 7, pad: 2.4, gap: 1.2, line: 4.2, band: 1.6, msg: 10.4 };
+const H = { screen: 165, header: 15, head: 7, pad: 2.4, gap: 1.2, line: 4.2, band: 1.6 };
 const BOX = { half: 7.4, std: 11.6, big: 17 };
 type Size = keyof typeof BOX;
 
@@ -103,10 +103,11 @@ function sizeOf(e: DayEntry, compact: boolean): Size {
 const titleOf = (e: DayEntry): string => e.name || (e.title.length > 40 ? e.title.replace(/\s*\([^()]*\)\s*$/, '') || e.title : e.title);
 /** Lines a title takes in a box of `width` design px (about 0.56 em a character at 40 px). */
 const titleLines = (e: DayEntry, width: number): number => (e.name ? 1 : Math.min(2, Math.ceil(titleOf(e).length / Math.max(6, Math.floor((width - 70) / 22)))));
-function boxHeight(e: DayEntry, width: number, compact: boolean, shrunk = false): number {
+/** tight (the split layout): a box is as tall as its text, at least a half box. */
+function boxHeight(e: DayEntry, width: number, compact: boolean, shrunk = false, tight = false): number {
   const lines = titleLines(e, width);
   const natural = 2.4 + (lines > 1 ? 9 : 4.8) + (shrunk ? 0 : (e.time ? 3.6 : 0) + (hasRest(e, compact) ? 3.6 : 0));
-  return Math.max(shrunk ? BOX.half : BOX[sizeOf(e, compact)], natural) + H.gap;
+  return Math.max(shrunk || tight ? BOX.half : BOX[sizeOf(e, compact)], natural) + H.gap;
 }
 /** A box's own line for the time ("17:00–18:00"), and the rest of its detail line. */
 function timeAndRest(e: DayEntry): { time: string; rest: string } {
@@ -122,10 +123,10 @@ interface Fit { boxes: { e: DayEntry; shrunk: boolean }[]; lines: DayEntry[]; mo
 
 /** Cut a band to a height (dashboard.md §5.4): list lines beyond 4 → "+N"; done boxes shrink to
  * half; then list lines go; then the last boxes, behind "+N more". */
-function fitBand(boxes: DayEntry[], lines: DayEntry[], width: number, max: number, compact = false): Fit {
+function fitBand(boxes: DayEntry[], lines: DayEntry[], width: number, max: number, compact = false, tight = false): Fit {
   const f: Fit = { boxes: boxes.map(e => ({ e, shrunk: false })), lines: lines.slice(0, 4), moreBoxes: 0, moreLines: Math.max(0, lines.length - 4), height: 0 };
   const height = (): number => {
-    const b = f.boxes.reduce((n, x) => n + boxHeight(x.e, width, compact, x.shrunk), 0);
+    const b = f.boxes.reduce((n, x) => n + boxHeight(x.e, width, compact, x.shrunk, tight), 0);
     const l = (f.lines.length + (f.moreLines ? 1 : 0)) * H.line;
     return (f.boxes.length || f.lines.length ? H.band : 0) + b + l + (f.moreBoxes ? BOX.half + H.gap : 0);
   };
@@ -198,10 +199,27 @@ function message(c: Ctx, a: AnnouncementOut): string {
   return `<div class="box msg s-half"><div class="main" data-d="${c.details.length - 1}"><div class="title"><span class="tt">${esc(a.text)}</span></div>${a.author ? `<div class="detail">— ${esc(a.author)}</div>` : ''}</div></div>`;
 }
 
+/** A message box's height in a column of `width` design px: one or two lines of 44 px text (about
+ * 25 px a character), and the author's line. */
+const msgHeight = (a: AnnouncementOut, width: number): number =>
+  3 + 5.2 * Math.min(2, Math.ceil([...a.text].length / Math.max(6, Math.floor((width - 50) / 25)))) + (a.author ? 3.6 : 0);
+
 const more = (n: number, what: string): string => (n ? `<div class="more">+${n} ${what}</div>` : '');
 const bandHtml = (c: Ctx, f: Fit, withWho: WithWho, compact = false, withDay = true): string =>
   f.boxes.map(x => box(c, x.e, { shrunk: x.shrunk, withWho, compact })).join('') + (f.moreBoxes ? `<div class="box more-box s-half"><div class="main"><div class="title"><span class="tt">+${f.moreBoxes} more</span></div></div></div>` : '')
   + f.lines.map(e => listLine(c, e, { day: withDay, who: withWho })).join('') + more(f.moreLines, 'more');
+
+/** The split layout's first row of the All column: the date box and, beside it, the weather box. */
+function dayBoxes(t0: string, w: WeatherNow | null): string {
+  const d = fromYmd(t0);
+  return `<div class="dayrow"><div class="datebox"><div class="dday">${esc(WD_LONG[d.getDay()])}</div><div class="ddate">${d.getDate()} ${esc(MONTHS[d.getMonth()])}</div></div>${weatherBox(w)}</div>`;
+}
+
+/** The weather in a box: the sky and the temperature now, the day's range, the first rain. */
+function weatherBox(w: WeatherNow | null): string {
+  if (!w) return '';
+  return `<div class="wbox"><div class="wtemp">${w.sky ? `<span class="sky">${esc(w.sky)}</span>` : ''}${w.temp}°</div><div class="wline">${w.max}°/${w.min}°</div>${w.rainFrom ? `<div class="wline">☂ ${esc(w.rainFrom)}</div>` : ''}</div>`;
+}
 
 function weatherHtml(w: WeatherNow | null): string {
   if (!w) return '';
@@ -218,17 +236,19 @@ const LIST = { head: 4.4, pad: 1.6 }; // a Tomorrow / Coming up box: its label, 
 const listsHeight = (l: Lines): number => (l.lines.length ? LIST.head + LIST.pad + (l.lines.length + (l.more ? 1 : 0)) * H.line + H.gap : 0);
 const take = (lines: DayEntry[], n: number): Lines => ({ lines: lines.slice(0, n), more: Math.max(0, lines.length - n) });
 
-function fitFlow(msgs: AnnouncementOut[], boxes: DayEntry[], tomorrow: DayEntry[], coming: DayEntry[], width: number, max: number): Flow {
+/** tight (the split layout): boxes as tall as their text, and today's boxes before the lines of
+ * the next days. */
+function fitFlow(msgs: AnnouncementOut[], boxes: DayEntry[], tomorrow: DayEntry[], coming: DayEntry[], width: number, max: number, tight = false): Flow {
   const f: Flow = { msgs: msgs.slice(0, 2), moreMsgs: Math.max(0, msgs.length - 2), boxes: boxes.map(e => ({ e, shrunk: false })), moreBoxes: 0, tomorrow: take(tomorrow, 6), coming: take(coming, 8) };
   const height = (): number =>
-    f.msgs.length * (H.msg + H.gap) + (f.moreMsgs ? H.line : 0)
-    + f.boxes.reduce((n, x) => n + boxHeight(x.e, width, false, x.shrunk), 0) + (f.moreBoxes ? BOX.half + H.gap : 0)
+    f.msgs.reduce((n, a) => n + msgHeight(a, width) + H.gap, 0) + (f.moreMsgs ? H.line : 0)
+    + f.boxes.reduce((n, x) => n + boxHeight(x.e, width, false, x.shrunk, tight), 0) + (f.moreBoxes ? BOX.half + H.gap : 0)
     + listsHeight(f.tomorrow) + listsHeight(f.coming);
   const cut = (l: Lines, keep: number): void => { while (height() > max && l.lines.length > keep) { l.lines.pop(); l.more++; } if (!l.lines.length) l.more = 0; };
   max -= 0.8; // slack for rounding on the device
   if (height() > max) for (const x of f.boxes) if (x.e.done) x.shrunk = true;
-  cut(f.coming, 2);
-  cut(f.tomorrow, 2);
+  cut(f.coming, tight ? 0 : 2);
+  cut(f.tomorrow, tight ? 0 : 2);
   while (height() > max && f.boxes.length) { f.boxes.pop(); f.moreBoxes++; }
   cut(f.coming, 0);
   cut(f.tomorrow, 0);
@@ -240,6 +260,37 @@ function listBox(c: Ctx, label: string, l: Lines, o: { day: boolean; time: boole
   return `<div class="coming"><div class="clabel">${esc(label)}</div>${l.lines.map(e => listLine(c, e, o)).join('')}${more(l.more, 'more')}</div>`;
 }
 
+/** Where a column of the family day goes: its grid column and rows, the design px it has (before
+ * the zoom), and the zoom of its text. */
+interface Place { c: number; r: number; span: number; width: number; height: number; zoom: number; dayBoxes?: boolean }
+/** The split layout's default scale, and its bounds. */
+const SCALE = { normal: 1.33, min: 1, max: 1.6 };
+const scaleOf = (b: BoardConfig): number => (typeof b.scale === 'number' && b.scale >= SCALE.min && b.scale <= SCALE.max ? b.scale : SCALE.normal);
+// The date and weather boxes on top of the All column (split), with their gap, in rem at zoom 1.3;
+// they keep that real size whatever the scale (the date must fit the column).
+const DAY_BOXES = 15.8, DAY_ZOOM = 1.3;
+
+/** The family day's grid (BoardConfig.layout): "columns" puts All and each member side by side
+ * under the header; "split" has no header, gives All the full height (the date and the weather
+ * on top) and the members cells of two columns (column-major, in space.yaml order), with
+ * everything in the cells `zoom` times larger. Heights here exclude the cell's top padding. */
+function familyGrid(n: number, layout: BoardLayout, zoom: number): { places: Place[]; rows: number[] } {
+  if (layout !== 'split' || n < 3) {
+    const rowsH = H.screen - H.header - H.pad; // the grid's rows: head + cell
+    const cell = rowsH - H.head;
+    return { places: Array.from({ length: n }, (_, i) => ({ c: i + 1, r: 1, span: 1, width: 2200 / n, height: cell - 1.6, zoom: 1 })), rows: [H.head, cell] };
+  }
+  const rowsH = H.screen - 1 - H.pad; // head + cell + head + cell
+  const head = 7.4, members = n - 1, cols = 1 + Math.ceil(members / 2);
+  const cell = (rowsH - 2 * head) / 2, width = 2200 / cols;
+  const fit = (h: number): number => h / zoom - 1.6;
+  return {
+    places: [{ c: 1, r: 1, span: 3, width: width / zoom, height: fit(2 * cell + head) - DAY_BOXES * DAY_ZOOM / zoom, zoom, dayBoxes: true },
+      ...Array.from({ length: members }, (_, i) => ({ c: 2 + Math.floor(i / 2), r: 1 + 2 * (i % 2), span: 1, width: width / zoom, height: fit(cell), zoom }))],
+    rows: [head, cell, head, cell],
+  };
+}
+
 /** The family day: All and a column per member, each one flow (as the web Board). */
 export function renderFamily(d: BoardDay, weather: WeatherNow | null, opts: { refresh?: number } = {}): string {
   const c: Ctx = { d, details: [], back: '/board', canCheck: e => e.date === d.today };
@@ -247,34 +298,40 @@ export function renderFamily(d: BoardDay, weather: WeatherNow | null, opts: { re
   const today = entriesOn(d, t0, true);
   const later = Array.from({ length: 6 }, (_, i) => shift(t0, i + 1)).flatMap(date => entriesOn(d, date, false))
     .filter(e => !e.continued && (e.band === 'schedule' || e.date <= sundayOf(t0)));
-  const width = 2200 / d.columns.length;
-  const avail = H.screen - H.header - H.head - H.pad - 1.6;
+  const layout = d.board.layout ?? 'columns';
+  const zoom = scaleOf(d.board);
+  const { places, rows } = familyGrid(d.columns.length, layout, zoom);
+  const header = !places[0]!.dayBoxes;
+  const lastCol = Math.max(...places.map(p => p.c));
 
   const grid = d.columns.map((col, i) => {
+    const p = places[i]!;
     const mine = today.filter(inColumn(col.email));
     // carried over: at most 3 per person, the latest first; the rest are left out
     const tooMany = mine.filter(e => e.from && e.date === t0 && !e.done && e.from < t0).sort((a, b) => b.from!.localeCompare(a.from!)).slice(3);
     const shown = mine.filter(e => !tooMany.includes(e));
     const msgs = d.announcements.filter(a => (col.email ? a.for.some(f => f.toLowerCase() === col.email!.toLowerCase()) : !a.for.length));
     const next = later.filter(inColumn(col.email)), t1 = shift(t0, 1);
-    const f = fitFlow(msgs, [...shown.filter(e => e.band === 'schedule'), ...shown.filter(e => e.band === 'todo')], next.filter(e => e.date === t1), next.filter(e => e.date > t1), width, avail);
-    const last = i === d.columns.length - 1 ? ' last' : '';
+    const f = fitFlow(msgs, [...shown.filter(e => e.band === 'schedule'), ...shown.filter(e => e.band === 'todo')], next.filter(e => e.date === t1), next.filter(e => e.date > t1), p.width, p.height, p.zoom !== 1);
+    const cls = [p.c === lastCol && 'last', p.r > 1 && 'lower', p.zoom !== 1 && 'zoomed'].filter(Boolean).map(x => ` ${x}`).join('');
+    const at = (r: number, span = 1): string => `data-c="${p.c}" data-r="${r}"${span > 1 ? ` data-span="${span}"` : ''}`;
     const headLink = `/board/week${col.email ? `?person=${encodeURIComponent(col.email)}` : ''}`;
-    return `<a class="colhead" href="${esc(headLink)}" data-c="${i + 1}" data-r="1">${esc(col.name)}</a>
-      <div class="cell flow${last}" data-c="${i + 1}" data-r="2">${f.msgs.map(a => message(c, a)).join('')}${more(f.moreMsgs, 'messages')}`
+    return `<a class="colhead${cls}" href="${esc(headLink)}" ${at(p.r)}>${esc(col.name)}</a>
+      <div class="cell flow${cls}" ${at(p.r + 1, p.span)}>${p.dayBoxes ? dayBoxes(t0, weather) : ''}${f.msgs.map(a => message(c, a)).join('')}${more(f.moreMsgs, 'messages')}`
       + f.boxes.map(x => box(c, x.e, { shrunk: x.shrunk, withWho: !col.email })).join('')
       + (f.moreBoxes ? `<div class="box more-box s-half"><div class="main"><div class="title"><span class="tt">+${f.moreBoxes} more</span></div></div></div>` : '')
       + listBox(c, 'Tomorrow', f.tomorrow, { day: false, time: true, who: !col.email }) + listBox(c, 'Coming up', f.coming, { day: true, time: false, who: !col.email }) + '</div>';
   }).join('');
 
-  const body = `<header><div class="date">${esc(longDate(t0))}</div>${weatherHtml(weather)}</header>
-    <main class="grid">${grid}</main>`;
-  return page(body, c, gridCss(d.columns.length, [H.head, avail + 1.6]), { refresh: opts.refresh ?? 300, refreshTo: '/board?auto=1' });
+  const body = `${header ? `<header><div class="date">${esc(longDate(t0))}</div>${weatherHtml(weather)}</header>` : ''}
+    <main class="grid${layout === 'split' ? ' split' : ''}${header ? '' : ' nohead'}">${grid}</main>`;
+  return page(body, c, gridCss(lastCol, rows) + `[data-span="3"]{grid-row-end:span 3}[data-span="4"]{grid-row-end:span 4}.cell.zoomed{zoom:${zoom}}.dayrow{zoom:${(DAY_ZOOM / zoom).toFixed(4)}}`, { refresh: opts.refresh ?? 300, refreshTo: '/board?auto=1' });
 }
 
 /** A person's week (or everyone's): yesterday, today and the next 5 days. Back to the family view
  * after 3 minutes without a touch. */
-export function renderWeek(d: BoardDay, person: string | null, opts: { refresh?: number } = {}): string {
+export function renderWeek(d: BoardDay, person: string | null, opts: { refresh?: number; weather?: WeatherNow | null } = {}): string {
+  if ((d.board.layout ?? 'columns') === 'split') return renderWeekSplit(d, person, opts);
   const back = `/board/week${person ? `?person=${encodeURIComponent(person)}` : ''}`;
   const c: Ctx = { d, details: [], back, canCheck: e => e.date === d.today };
   const days = Array.from({ length: 7 }, (_, i) => shift(d.today, i - 1));
@@ -293,6 +350,33 @@ export function renderWeek(d: BoardDay, person: string | null, opts: { refresh?:
   const body = `<header><div class="date">${esc(title)}</div><a class="btn backbtn" href="/board">← All</a></header>
     <main class="grid week">${cols}</main>`;
   return page(body, c, gridCss(7, [H.head, avail]), { refresh: Math.min(300, opts.refresh ?? 300), refreshTo: `${back}${person ? '&' : '?'}auto=1`, idleHome: 180 });
+}
+
+/** The split layout's week: no header, today and the next 5 days in two rows of three, each day
+ * headed by its weather. Whose week it is and the way back to the family day: a chip in Today's
+ * heading ("← Ann", "← All"). A person's week has the family day's text size; everyone's week
+ * (up to ~7 items a day, read up close after a tap) stays at 1. Today carries over what is
+ * overdue ("from Fri"), as on the family day; yesterday is not shown. */
+function renderWeekSplit(d: BoardDay, person: string | null, opts: { refresh?: number; weather?: WeatherNow | null }): string {
+  const back = `/board/week${person ? `?person=${encodeURIComponent(person)}` : ''}`;
+  const c: Ctx = { d, details: [], back, canCheck: e => e.date === d.today };
+  const name = person ? (d.names.get(person.toLowerCase()) ?? person) : 'All';
+  const who: WithWho = person ? false : 'always';
+  const zoom = person ? scaleOf(d.board) : 1;
+  const rowsH = H.screen - 1 - H.pad, head = 7.4, cell = (rowsH - 2 * head) / 2, width = 2200 / 3;
+  const days = Array.from({ length: 6 }, (_, i) => shift(d.today, i)).map((date, i) => {
+    const c0 = 1 + (i % 3), r = 1 + 2 * Math.floor(i / 3);
+    const day = entriesOn(d, date, date === d.today).filter(e => !person || inColumn(person)(e));
+    const f = fitBand([...day.filter(e => e.band === 'schedule'), ...day.filter(e => e.band === 'todo')], [], width / zoom, cell / zoom - 1.6, true, true);
+    const dow = fromYmd(date).getDay(), we = dow === 0 || dow === 6 ? ' weekend' : '', today = date === d.today ? ' today' : '';
+    const w = opts.weather?.days.find(x => x.date === date);
+    const wHtml = w ? `<span class="hw">${w.sky ? `${esc(w.sky)} ` : ''}${w.max}°/${w.min}°</span>` : '';
+    return `<div class="colhead wk${today}${we}${r > 1 ? ' lower' : ''}" data-c="${c0}" data-r="${r}">${i === 0 ? `<a class="navchip" href="/board">← ${esc(name)}</a>` : ''}<span class="dlabel">${esc(today ? 'Today' : wd(date))} <span class="dnum">${fromYmd(date).getDate()}</span></span>${wHtml}</div>
+      <div class="cell zoomed${today}${we}${i % 3 === 2 ? ' last' : ''}" data-c="${c0}" data-r="${r + 1}">${bandHtml(c, f, who, true)}</div>`;
+  }).join('');
+  const body = `<main class="grid split nohead wk">${days}</main>`;
+  const css = gridCss(3, [head, cell, head, cell]) + `.cell.zoomed{zoom:${zoom}}`;
+  return page(body, c, css, { refresh: Math.min(300, opts.refresh ?? 300), refreshTo: `${back}${person ? '&' : '?'}auto=1`, idleHome: 180 });
 }
 
 /** Night: the date and the first things of the next morning, large; refreshed rarely. A tap
@@ -373,6 +457,24 @@ header{height:15rem;display:flex;align-items:center;justify-content:space-betwee
 .colhead.weekend:not(.today){background:#ececec}
 .cell.weekend-end{border-right-width:1rem}
 .cell.msgs{padding-top:1.2rem}
+.split .colhead{font-size:6rem}
+.split .colhead.lower{border-top:.5rem solid #000;margin-top:-.2rem}
+.grid.nohead{height:165rem;padding-top:1rem}
+.dayrow{display:flex;gap:1.2rem;height:14.6rem;margin-bottom:1.2rem}
+.datebox,.wbox{display:flex;flex-direction:column;justify-content:center;border:.5rem solid #000;border-radius:1.8rem;padding:0 1.6rem;overflow:hidden}
+.datebox{flex:1;min-width:0}
+.wbox{flex:none;text-align:right}
+.dday{font-size:4.8rem;font-weight:900;letter-spacing:-.1rem;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ddate{font-size:4rem;font-weight:800;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wtemp{font-size:5.4rem;font-weight:900;line-height:1.15;white-space:nowrap}
+.wtemp .sky{font-size:4.4rem;margin-right:1rem}
+.wline{font-size:2.8rem;font-weight:700;line-height:1.25;white-space:nowrap}
+.colhead.wk{justify-content:space-between;gap:1.6rem;padding:0 1.2rem;font-size:5.4rem}
+.colhead.wk.today{border-radius:0 0 1.8rem 1.8rem}
+.colhead.wk .dlabel{flex:none}
+.hw{font-size:3.6rem;font-weight:700;white-space:nowrap}
+.navchip{flex:none;font-size:4rem;font-weight:900;background:#fff;color:#000;border-radius:1.4rem;padding:.2rem 1.6rem}
+.cell.zoomed .box.s-std,.cell.zoomed .box.s-big{min-height:7.4rem}
 .cell.todo{border-top:.3rem dashed #000}
 .coming{border:.3rem solid #000;border-radius:1.8rem;padding:.4rem 1rem .6rem;margin-bottom:1.2rem}
 .clabel{font-size:2.6rem;font-weight:900;letter-spacing:.2rem;text-transform:uppercase;line-height:4.4rem}
@@ -400,7 +502,8 @@ header{height:15rem;display:flex;align-items:center;justify-content:space-betwee
 .box.done .tt{text-decoration:line-through}
 .box.done .band{opacity:.4}
 .box.msg{border-radius:1.8rem 1.8rem 1.8rem .4rem;border-width:.4rem}
-.box.msg .title{font-size:3.2rem;font-weight:700}.box.msg .title::first-line{font-size:3.6rem}
+/* Messages: larger than task titles, both lines the same size */
+.box.msg .title{font-size:4.4rem;font-weight:800;line-height:5.2rem;max-height:10.4rem}.box.msg .title::first-line{font-size:4.4rem;line-height:5.2rem}
 .box.more-box{justify-content:center;border-style:dotted}
 .line{display:flex;gap:1.2rem;align-items:baseline;font-size:3rem;line-height:4.2rem;height:4.2rem;white-space:nowrap;overflow:hidden;cursor:pointer;padding-left:.4rem}
 .line .day{font-weight:900;flex:0 0 6rem}

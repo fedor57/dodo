@@ -71,10 +71,10 @@ export async function serveBoard(app: App, req: IncomingMessage, res: ServerResp
   const night = nightState(isNight(b, d.now), awake.get(b.name) ?? 0, Date.now());
   let html: string;
   if (night.asleep) html = renderNight(d);
-  else if (url.pathname === '/board/week') html = renderWeek(d, url.searchParams.get('person') || null, { refresh: night.refresh });
   else {
     const w = b.weather ? await app.weather.get(b.weather.latitude, b.weather.longitude, d.home.data.space.timezone, d.now) : null;
-    html = renderFamily(d, w, { refresh: night.refresh });
+    html = url.pathname === '/board/week' ? renderWeek(d, url.searchParams.get('person') || null, { refresh: night.refresh, weather: w })
+      : renderFamily(d, w, { refresh: night.refresh });
   }
   send(res, 200, html, boardCsp(html));
 }
