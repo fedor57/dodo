@@ -2,7 +2,7 @@
 // which column an entry of a Space shown on the board goes to.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { isNight } from '../server/board.ts';
+import { WAKE_MS, isNight, nightState } from '../server/board.ts';
 import { readWeather } from '../server/weather.ts';
 import { boardWho, type DaySpace } from '../shared/day.ts';
 import type { BoardConfig } from '../server/types.ts';
@@ -17,6 +17,16 @@ test('quiet hours across midnight, and within a day', () => {
   assert.equal(isNight(board('13:00-14:00'), '2026-12-04 13:30'), true);
   assert.equal(isNight(board('13:00-14:00'), '2026-12-04 14:00'), false);
   assert.equal(isNight(board('nonsense'), '2026-12-04 23:00'), false);
+  assert.equal(isNight(board('00:00-06:30'), '2026-12-04 23:59'), false);
+  assert.equal(isNight(board('00:00-06:30'), '2026-12-05 00:00'), true);
+});
+
+test('a tap wakes the board at night for a while; the awake page looks again when it ends', () => {
+  const t = 1_000_000;
+  assert.deepEqual(nightState(false, 0, t), { asleep: false });
+  assert.deepEqual(nightState(true, 0, t), { asleep: true });
+  assert.deepEqual(nightState(true, t + WAKE_MS, t), { asleep: false, refresh: 302 });
+  assert.deepEqual(nightState(true, t + WAKE_MS, t + WAKE_MS), { asleep: true });
 });
 
 test('weather: now, the day range, the first hour of rain', () => {

@@ -142,7 +142,8 @@ test('calendar: the sync writes, keeps names, and removes what is gone', async (
   assert.equal(log().length, 2); // nothing changed: no commit
   // a person names an event; the sync keeps the name, and the path when the title changes
   const visit = [...S.data.events.values()].find(e => e.title === 'Grandma visiting')!;
-  fs.writeFileSync(path.join(dir, visit.path + '.yaml'), fs.readFileSync(path.join(dir, visit.path + '.yaml'), 'utf8') + 'name: Grandma\n');
+  // (and sets who it is for, as PATCH /api/events does: the file rewritten with serializeEvent)
+  fs.writeFileSync(path.join(dir, visit.path + '.yaml'), serializeEvent({ ...parseEvent(fs.readFileSync(path.join(dir, visit.path + '.yaml'), 'utf8'), visit.path), name: 'Grandma', who: ['Ella'] }));
   fs.mkdirSync(path.join(dir, 'plan'));
   fs.writeFileSync(path.join(dir, 'plan/2026-W49.yaml'), `sat:\n  - ${visit.path} done 10:00\n`);
   await S.load();
@@ -152,6 +153,7 @@ test('calendar: the sync writes, keeps names, and removes what is gone', async (
   const after = S.data.events.get('sources/calendar/family/2026-12-04-grandma-and-grandpa-visiting')!; // renamed with its title
   assert.equal(after.id, visit.id);
   assert.equal(after.name, 'Grandma');
+  assert.deepEqual(after.who, ['Ella']); // who someone set survives the sync
   assert.ok(!S.data.events.has(visit.path));
   assert.equal(fs.readFileSync(path.join(dir, 'plan/2026-W49.yaml'), 'utf8'), 'sat:\n  - sources/calendar/family/2026-12-04-grandma-and-grandpa-visiting done 10:00\n');
   assert.equal(S.data.events.size, 5);

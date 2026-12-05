@@ -22,6 +22,7 @@ import { stateRoutes } from './api/routes/state.ts';
 import { taskRoutes } from './api/routes/tasks.ts';
 import { batchRoutes } from './api/routes/batch.ts';
 import { planRoutes } from './api/routes/plans.ts';
+import { eventRoutes } from './api/routes/events.ts';
 import { projectRoutes } from './api/routes/projects.ts';
 import { sectionRoutes } from './api/routes/sections.ts';
 import { dueRoutes } from './api/routes/due.ts';
@@ -39,7 +40,7 @@ const app: App = { config, configPath, spaces, weather: new Weather(), oauth: ne
   google: new Google(path.join(path.dirname(configPath), 'google-tokens.json'), config.google?.clientFile ? path.resolve(path.dirname(configPath), config.google.clientFile.replace(/^~(?=\/)/, process.env.HOME || '~')) : null) };
 
 const router = createRouter();
-for (const routes of [stateRoutes, taskRoutes, batchRoutes, planRoutes, projectRoutes, sectionRoutes, dueRoutes, issueRoutes]) routes(router, app);
+for (const routes of [stateRoutes, taskRoutes, batchRoutes, planRoutes, eventRoutes, projectRoutes, sectionRoutes, dueRoutes, issueRoutes]) routes(router, app);
 
 await buildUiOnStart(app);
 

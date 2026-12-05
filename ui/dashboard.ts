@@ -49,7 +49,8 @@ function boxTitle(e: DayEntry): { text: string; named: boolean } {
 const langOf = (s: string) => (/[\u0400-\u04FF]/.test(s) ? 'ru' : 'en');
 
 /** A box: [time] title (the name on one line, or the title on up to two lines, the second smaller),
- * a small detail line only when there is something to say, a check circle. The box grows with its
+ * a small detail line only when there is something to say. No check circle: done / undo is behind a
+ * tap (the task's panel, or the entry's menu), as on the wall board. The box grows with its
  * content; long effort gives it some extra height. `who`: show who it is for (several people;
  * 'always': also one person). */
 function box(e: DayEntry, { who = false as boolean | 'always' } = {}): string {
@@ -57,25 +58,21 @@ function box(e: DayEntry, { who = false as boolean | 'always' } = {}): string {
   const detail = [detailOf({ ...e, time: null }, shortDay), who ? whoLabel(e, who === 'always') : ''].filter(Boolean).join(' · ');
   const t = boxTitle(e);
   const cls = ['box', 'fit-item', sizeOf(e) === 'big' && 's-big', e.done && 'done', e.important && 'important', dueNow(e) && 'due-now', e.from && 'carried', e.stale && 'stale'].filter(Boolean).join(' ');
-  const ro = !writable(e.space);
   return `<div class="${cls}" style="--band:${bandColor(e)}" data-entry="${esc(entryKey(e))}" title="${esc(e.title)}">
-    <div class="b-main" data-action="entry-open"><div class="b-title${t.named ? ' named' : ''}" lang="${langOf(t.text)}">${e.time ? `<span class="b-time">${esc(e.time)}</span>` : ''}${lockMark(e)}${mdInline(t.text, { links: false })}</div>${detail ? `<div class="b-detail">${esc(detail)}</div>` : ''}</div>
-    <button class="b-check" data-action="entry-done" aria-label="${e.done ? 'Undo' : 'Done'}" ${ro ? 'disabled' : ''}><span class="ring">${icon.check(12)}</span></button></div>`;
+    <div class="b-main" data-action="entry-open"><div class="b-title${t.named ? ' named' : ''}" lang="${langOf(t.text)}">${e.time ? `<span class="b-time">${esc(e.time)}</span>` : ''}${lockMark(e)}${mdInline(t.text, { links: false })}</div>${detail ? `<div class="b-detail">${esc(detail)}</div>` : ''}</div></div>`;
 }
 
 /** A list line: day, time, short title, who. */
-function listLine(e: DayEntry, { day = true, who = false as boolean | 'always' } = {}): string {
+function listLine(e: DayEntry, { day = true, time = true, who = false as boolean | 'always' } = {}): string {
   shown.set(entryKey(e), e);
   return `<div class="dl${e.done ? ' done' : ''}" data-entry="${esc(entryKey(e))}" data-action="entry-open">
-    ${day ? `<span class="dl-day">${esc(wd(e.date))}</span>` : ''}${e.time ? `<span class="dl-time">${esc(e.time)}</span>` : ''}
+    ${day ? `<span class="dl-day">${esc(wd(e.date))}</span>` : ''}${time && e.time ? `<span class="dl-time">${esc(e.time)}</span>` : ''}
     <span class="dl-title" title="${esc(e.title)}">${lockMark(e)}${esc(e.name || e.title)}</span>${who && whoLabel(e, who === 'always') ? `<span class="dl-who">${esc(whoLabel(e, who === 'always'))}</span>` : ''}</div>`;
 }
 
 function messageBox(a: AnnouncementOut): string {
-  const ro = !writable(a.space);
   return `<div class="box fit-item message" data-space="${esc(a.space)}" data-index="${a.index}" data-text="${esc(a.text)}">
-    <div class="b-main"><div class="b-title">${esc(a.text)}</div>${a.author ? `<div class="b-detail">— ${esc(a.author)}</div>` : ''}</div>
-    <button class="b-check" data-action="message-done" aria-label="No longer relevant" title="No longer relevant" ${ro ? 'disabled' : ''}><span class="ring">${icon.check(12)}</span></button></div>`;
+    <div class="b-main" data-action="message-open"><div class="b-title">${esc(a.text)}</div>${a.author ? `<div class="b-detail">— ${esc(a.author)}</div>` : ''}</div></div>`;
 }
 
 
@@ -90,6 +87,15 @@ export function overdueOf(email: string | null, exclude: Set<string> = new Set()
 
 /** A box with list lines: what comes in the next days. */
 const comingBox = (title: string, lines: string[]) => (lines.length ? `<div class="box fit-item list-box"><div class="b-main"><div class="lb-title">${title}</div>${lines.join('')}</div></div>` : '');
+/** The days after today as two boxes: Tomorrow (with times, no weekday), then Coming up (the
+ * weekday, no times: the details have them). */
+const nextBoxes = (later: DayEntry[], who: boolean | 'always' = false): string[] => {
+  const t1 = shift(todayStr(), 1), shown = later.filter(e => !e.continued);
+  return [
+    comingBox('Tomorrow', shown.filter(e => e.date === t1).map(e => listLine(e, { day: false, who }))),
+    comingBox('Coming up', shown.filter(e => e.date > t1).map(e => listLine(e, { time: false, who }))),
+  ];
+};
 /** The overdue tail as one box: the count, a link to the Overdue screen. Kept when the rest is cut. */
 const overdueBox = (n: number) => (n ? `<a class="box fit-item keep overdue-box" href="#/review"><div class="b-main"><div class="b-title named">${n} overdue</div><div class="b-detail">Re-date or drop them in Review →</div></div></a>` : '');
 
@@ -115,7 +121,7 @@ export function viewDashboard(space?: string): string {
     ...today.filter(e => e.band === 'schedule').map(e => box(e, { who: true })),
     ...today.filter(e => e.band === 'todo').map(e => box(e, { who: true })),
     overdueBox(overdue.length),
-    comingBox('Coming up', later.filter(e => !e.continued).map(e => listLine(e))),
+    ...nextBoxes(later),
   ].filter(Boolean);
   const date = `${WD_LONG[d.getDay()]}, ${d.getDate()} ${MON_SHORT[d.getMonth()]}`;
   return `<div class="view-head"><div style="flex:1"><h1>${sp ? esc(sp.name) : date}</h1>${sp ? `<div class="view-sub">${date}</div>` : ''}</div>
@@ -147,7 +153,7 @@ export function viewFamily(space: string): string {
       ...msgs(c).map(messageBox),
       ...mine.filter(e => e.band === 'schedule').map(e => box(e, { who: !c.email })),
       ...mine.filter(e => e.band === 'todo').map(e => box(e, { who: !c.email })),
-      comingBox('Coming up', later.filter(inCol(c)).filter(e => !e.continued).map(e => listLine(e))),
+      ...nextBoxes(later.filter(inCol(c))),
     ].filter(Boolean);
     return `<div class="fam-col"><div class="fam-head"><a href="#/week?space=${enc(space)}${c.email ? `&person=${enc(c.email)}` : ''}">${esc(c.name)}</a></div>
       <div class="fam-flow" data-fit="fam:${esc(c.email || 'all')}">${items.join('')}</div></div>`;
@@ -212,9 +218,9 @@ export function viewWeek(params: { space?: string; person?: string }): string {
   const who = all ? 'always' : false;
   const cols = days.map(d => {
     const day = assembleDay(sps, d, t0).map(e => (params.space ? { ...e, who: boardWho(e, sps, params.space) } : e)).filter(e => all || concernsMember(e, email));
-    return `<div class="wk-day${d === t0 ? ' today' : ''}"><div class="wk-head">${esc(dayName(d))} <span class="faint">${fromYmd(d).getDate()}</span></div>
-      ${day.filter(e => e.band === 'schedule').map(e => box(e, { who })).join('')}
-      <div class="dash-list">${day.filter(e => e.band === 'todo').map(e => listLine(e, { day: false, who })).join('')}</div></div>`;
+    const dow = fromYmd(d).getDay(); // weekends lightly shaded; a fat line after Sunday, between two weeks
+    return `<div class="wk-day${d === t0 ? ' today' : ''}${dow === 0 || dow === 6 ? ' weekend' : ''}${dow === 0 && d !== days[6] ? ' week-end' : ''}"><div class="wk-head">${esc(dayName(d))} <span class="faint">${fromYmd(d).getDate()}</span></div>
+      ${day.filter(e => e.band === 'schedule').map(e => box(e, { who })).join('')}${day.filter(e => e.band === 'todo').map(e => box(e, { who })).join('')}</div>`;
   }).join('');
   return `<div class="view-head"><h1>${esc(name)}${all ? ': the week' : "'s week"}</h1><a class="btn small outline" href="${back}">← Back</a></div>
     <div class="wk-scroll"><div class="wk-grid">${cols}</div></div>`;
@@ -269,14 +275,63 @@ export async function toggleEntry(elt: HTMLElement): Promise<void> {
 export function openEntry(elt: HTMLElement): void {
   const e = shown.get(elt.closest<HTMLElement>('[data-entry]')!.dataset.entry!);
   if (!e) return;
-  if (e.task) { openDetail(e.task); return; }
-  const l = e.line;
+  if (e.task && e.mark.kind === 'task') { openDetail(e.task); return; } // its panel has the check circle
+  if (e.event) { eventDialog(e, elt); return; }
+  const l = e.line, task = e.task;
   menu(elt, [
     { label: e.done ? 'Undo' : 'Done', icon: icon.check(16), onClick: () => toggleEntry(elt) },
-    ...(e.event?.url ? [{ label: 'Open in calendar', icon: icon.calendar(16), onClick: () => { window.open(e.event!.url!, '_blank', 'noopener'); } }] : []),
+    ...(task ? [{ label: 'Open the task', icon: icon.arrowRight(16), onClick: () => openDetail(task) }] : []),
     ...(l && writable(l.space) ? [{ label: 'Remove from the plan', icon: icon.trash(16), danger: true, onClick: () => mutate(null, () => api('POST', planUrl(l.space, l.period), { ops: [{ op: 'remove', list: l.list, index: l.index }] })) }] : []),
   ]);
   if (e.note) toast(e.note);
+}
+
+/** A calendar entry: done / undo for this occurrence (the circle), who it is for and a short name
+ * for boards (the whole series; the calendar sync keeps them), and its links. Title, times and
+ * place come from the calendar and are changed there. */
+function eventDialog(e: DayEntry, elt: HTMLElement): void {
+  const ev = e.event!, sp = spaceOf(e.space);
+  const ro = !writable(e.space);
+  const freq = /FREQ=(\w+)/.exec(ev.repeat || '')?.[1];
+  const when = [`${dayName(e.date)}${e.time ? ` ${e.time}` : ''}${e.until && e.until.length > 10 && e.until.slice(0, 10) === e.date ? `–${e.until.slice(11, 16)}` : ''}`,
+    freq ? `repeats ${({ DAILY: 'daily', WEEKLY: 'weekly', MONTHLY: 'monthly', YEARLY: 'yearly' } as Record<string, string>)[freq] ?? freq.toLowerCase()}` : ''].filter(Boolean).join(' · ');
+  const on = (email: string) => Array.isArray(ev.who) && ev.who.includes(email);
+  const box = el(`<div class="modal dialog event-dialog">
+    <div class="ev-head"><button class="check pr4" data-r="done" ${ro ? 'disabled' : ''} aria-label="${e.done ? 'Undo' : 'Done'}"><span class="ring" ${e.done ? 'style="background:var(--pc);color:var(--on-accent)"' : ''}>${icon.check(10)}</span></button>
+      <h2>${esc(ev.title)}</h2></div>
+    <div class="faint ev-facts">${esc(when)}${ev.location ? `<br>${esc(ev.location)}` : ''}<br>Calendar: ${esc(ev.calendar)}</div>
+    <div class="field"><span>Who</span><div class="people">
+      <button class="person-toggle${ev.who === 'all' ? ' on' : ''}" data-all ${ro ? 'disabled' : ''}>All</button>
+      ${(sp?.members ?? []).map(m => `<button class="person-toggle${on(m.email) ? ' on' : ''}" data-email="${esc(m.email)}" ${ro ? 'disabled' : ''}>${esc(m.name)}</button>`).join('')}</div>
+      <span class="faint">For the whole series. Nobody selected: not decided.</span></div>
+    <label class="field"><span>Short name for boards</span><input type="text" name="name" maxlength="60" value="${esc(ev.name || '')}" placeholder="${esc(ev.title)}" ${ro ? 'disabled' : ''}></label>
+    <div class="dialog-foot">${ev.url ? `<a class="btn secondary" href="${esc(ev.url)}" target="_blank" rel="noopener">Open in calendar</a>` : ''}
+      ${e.line && writable(e.line.space) ? `<button class="btn secondary" data-r="unplan">Remove from the plan</button>` : ''}
+      <span style="flex:1"></span><button class="btn secondary" data-r="cancel">Cancel</button>${ro ? '' : `<button class="btn primary" data-r="ok">Save</button>`}</div></div>`);
+  const layer = openLayer(box);
+  const all = box.querySelector<HTMLElement>('[data-all]')!;
+  const people = [...box.querySelectorAll<HTMLElement>('[data-email]')];
+  all.onclick = () => { all.classList.toggle('on'); if (all.classList.contains('on')) people.forEach(b => b.classList.remove('on')); };
+  people.forEach(b => { b.onclick = () => { b.classList.toggle('on'); all.classList.remove('on'); }; });
+  box.querySelector<HTMLElement>('[data-r=done]')!.onclick = () => { layer.close(); toggleEntry(elt); };
+  box.querySelector<HTMLElement>('[data-r=cancel]')!.onclick = () => layer.close();
+  const unplan = box.querySelector<HTMLElement>('[data-r=unplan]');
+  const l = e.line;
+  if (unplan && l) unplan.onclick = () => { layer.close(); void mutate(null, () => api('POST', planUrl(l.space, l.period), { ops: [{ op: 'remove', list: l.list, index: l.index }] })); };
+  const ok = box.querySelector<HTMLElement>('[data-r=ok]');
+  if (ok) ok.onclick = async () => {
+    const who = all.classList.contains('on') ? 'all' : people.filter(b => b.classList.contains('on')).map(b => b.dataset.email!);
+    const name = box.querySelector<HTMLInputElement>('input[name=name]')!.value.trim();
+    layer.close();
+    await mutate(null, () => api('PATCH', `/api/events/${enc(e.space)}`, { path: ev.path, who: Array.isArray(who) && !who.length ? null : who, name: name || null }));
+  };
+}
+
+/** A tap on a message: its menu (removing it is behind the tap, like done on a box). */
+export function openMessage(elt: HTMLElement): void {
+  const b = elt.closest<HTMLElement>('.message')!;
+  if (!writable(b.dataset.space!)) return;
+  menu(elt, [{ label: 'No longer relevant', icon: icon.check(16), onClick: () => dismissMessage(elt) }]);
 }
 
 export async function dismissMessage(elt: HTMLElement): Promise<void> {
@@ -313,6 +368,10 @@ export function viewMessages(): string {
   return html;
 }
 
+/** Emojis offered under a message's text: the usual chat faces and hearts, then family things. */
+const EMOJI_FACES = ['😘', '🥰', '😍', '😊', '😂', '😅', '😉', '😎', '🤗', '🥳', '😢', '😭', '😮', '🤔', '😴', '🙏', '👍', '👏', '💪', '❤️', '💕', '💋'];
+const EMOJI_THINGS = ['🍽️', '🛒', '🧺', '🧹', '🗑️', '🎂', '🎉', '⚠️', '⏰', '🚗', '🏫', '🎒', '⚽', '🎾', '🏊', '🎹', '💊', '🌧️'];
+
 export function announceDialog(first?: string): void {
   const targets = messageSpaces();
   let space = first && targets.some(s => s.id === first) ? first : targets[0]?.id;
@@ -320,6 +379,7 @@ export function announceDialog(first?: string): void {
   const box = el(`<div class="modal dialog"><h2>Message to the family</h2>
     ${targets.length > 1 ? `<label class="field"><span>Space</span><select data-r="space">${targets.map(s => `<option value="${esc(s.id)}"${s.id === space ? ' selected' : ''}>${esc(s.name)}</option>`).join('')}</select></label>` : ''}
     <label class="field"><span>Text</span><input type="text" name="text" maxlength="120" placeholder="Cutlets in the fridge"></label>
+    ${[EMOJI_FACES, EMOJI_THINGS].map(row => `<div class="emoji-row">${row.map(x => `<button type="button" class="emoji" data-emoji="${x}">${x}</button>`).join('')}</div>`).join('')}
     <div class="field"><span>For</span><div class="people" data-r="people"></div>
       <span class="faint">Nobody selected: everyone</span></div>
     <div class="field"><span>For how long</span><div class="people">${[1, 2, 3, 7].map(n => `<button class="person-toggle${n === 3 ? ' on' : ''}" data-days="${n}">${n}d</button>`).join('')}</div>
@@ -328,6 +388,16 @@ export function announceDialog(first?: string): void {
   const layer = openLayer(box);
   const input = box.querySelector('input')!;
   input.focus();
+  // an emoji goes in at the cursor (or replaces the selection), the cursor after it
+  box.querySelectorAll<HTMLElement>('[data-emoji]').forEach(b => {
+    b.onmousedown = ev => ev.preventDefault(); // keep the cursor in the text field
+    b.onclick = () => {
+      const x = b.dataset.emoji!, at = input.selectionStart ?? input.value.length, end = input.selectionEnd ?? at;
+      const pad = at > 0 && !/\s$/.test(input.value.slice(0, at)) ? ' ' : '';
+      input.setRangeText(pad + x, at, end, 'end');
+      input.focus();
+    };
+  });
   const people = () => {
     box.querySelector<HTMLElement>('[data-r=people]')!.innerHTML = spaceOf(space!)!.members.map(m => `<button class="person-toggle" data-name="${esc(m.name)}">${esc(m.name)}</button>`).join('');
     box.querySelectorAll<HTMLElement>('.person-toggle[data-name]').forEach(b => { b.onclick = () => b.classList.toggle('on'); });

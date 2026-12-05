@@ -11,6 +11,7 @@ import { projectTools } from './tools/projects.ts';
 import { requestTools } from './tools/requests.ts';
 import { taskTools } from './tools/tasks.ts';
 import { planTools } from './tools/plans.ts';
+import { eventTools } from './tools/events.ts';
 import type { Api } from './context.ts';
 import type { RpcResponse } from './rpc.ts';
 import type { Tool, ToolAnnotations } from './schema.ts';
@@ -41,6 +42,8 @@ export const ANNOTATE: Record<string, ToolAnnotations> = {
   dodo_apply: { title: 'Several task changes as one commit', ...WRITE, destructiveHint: true },
   dodo_plan_get: { title: 'Get a plan', ...READ },
   dodo_plan_apply: { title: 'Change a plan', ...WRITE },
+  dodo_list_events: { title: 'List calendar events', ...READ },
+  dodo_update_event: { title: 'Set who an event is for', ...WRITE, idempotentHint: true },
   dodo_announce: { title: 'Board announcements', ...WRITE },
   dodo_create_project: { title: 'Create a project', ...WRITE },
   dodo_update_project: { title: 'Update a project', ...WRITE, idempotentHint: true },
@@ -55,7 +58,7 @@ export const ANNOTATE: Record<string, ToolAnnotations> = {
 export function createMcp({ api }: { api: Api }): (msg: unknown) => Promise<RpcResponse | null> {
   const c = createContext(api);
   // tools/list keeps this order
-  const TOOLS: Tool[] = [...overviewTools(c), ...taskTools(c), ...planTools(c), ...projectTools(c), ...requestTools(c), syncTool(c)]
+  const TOOLS: Tool[] = [...overviewTools(c), ...taskTools(c), ...planTools(c), ...eventTools(c), ...projectTools(c), ...requestTools(c), syncTool(c)]
     .map(t => ({ ...t, annotations: ANNOTATE[t.name] ?? { title: t.name } }));
   return rpcHandler(TOOLS, PROMPTS);
 }

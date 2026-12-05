@@ -8,7 +8,7 @@ import { parseAt, parseCadence, parseAim, parseEffort, parseDays, ROTATE, type R
 import { COLORS } from '../../shared/model.ts';
 import type * as ApiT from '../../shared/types.ts';
 import type { Space } from '../store.ts';
-import type { Actor, Body, User } from '../types.ts';
+import type { Actor, Body, People, User } from '../types.ts';
 
 export const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 export const DUE_RE = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2})?$/;
@@ -37,6 +37,15 @@ export const actor = (user: User, body: Body): Actor => ({ email: user.email, na
 export const short = (s: unknown): string => String(s || '').replace(/\s+/g, ' ').slice(0, 60);
 
 // Client fields -> engine patch (whitelisted and checked).
+/** A `who` from a request: 'all', a member's email, a list of them, or null / [] for not decided.
+ * Kept as the files write it (member names). */
+export function whoField(s: Space, v: unknown): People | null {
+  const list: unknown[] = Array.isArray(v) ? v : v ? [v] : [];
+  const isMember = (e: unknown): boolean => s.data.space.members.some(m => m.email?.toLowerCase() === String(e).toLowerCase());
+  return list.some(e => String(e).toLowerCase() === 'all') ? 'all'
+    : list.length ? [...new Set(list.map(e => (isMember(e) ? memberLabel(s, e)! : fail(400, `who: ${e} is not a member`))))] : null;
+}
+
 export function taskFields(body: Body, data: Space['data'], s: Space): TaskPatch {
   const t: TaskPatch = {};
   const has = (k: string): boolean => Object.prototype.hasOwnProperty.call(body, k);
@@ -62,12 +71,7 @@ export function taskFields(body: Body, data: Space['data'], s: Space): TaskPatch
   }
   if (has('until')) t.until = body.until == null || DATE_RE.test(String(body.until)) ? (body.until as string | null | undefined) ?? null : fail(400, 'bad until');
   if (has('deadline')) t.deadline = body.deadline == null || DATE_RE.test(String(body.deadline)) ? (body.deadline as string | null | undefined) ?? null : fail(400, 'bad deadline');
-  if (has('who')) { // 'all', an email, a list of them, or null / [] for not decided
-    const list: unknown[] = Array.isArray(body.who) ? body.who : body.who ? [body.who] : [];
-    const isMember = (e: unknown): boolean => s.data.space.members.some(m => m.email?.toLowerCase() === String(e).toLowerCase());
-    t.who = list.some(e => String(e).toLowerCase() === 'all') ? 'all'
-      : list.length ? [...new Set(list.map(e => (isMember(e) ? memberLabel(s, e)! : fail(400, `who: ${e} is not a member`))))] : null;
-  }
+  if (has('who')) t.who = whoField(s, body.who);
   // The rhythm fields: text as the file writes it; a value dodo cannot read is refused here.
   const rhythm: [keyof TaskPatch & keyof RhythmFields, (v: string) => unknown, string][] = [
     ['at', parseAt, 'a date and time or "every <day> HH:MM"'], ['cadence', parseCadence, 'an interval like "weekly" or "4 days"'],

@@ -3,6 +3,7 @@
 // (/board?token=…), is kept in a cookie for /board only, and can read the board and mark its
 // entries done, nothing else:
 //   GET  /board                 the family day (the night screen in the quiet hours)
+//   ?auto=1 on any page         an automatic load (refresh, idle): does not wake the board at night
 //   GET  /board/week?person=e   a person's week (no person: everyone's)
 //   POST /board/done            key=<entry key>: done / undo one of today's entries
 //   POST /board/dismiss         space, index, text: remove a message
@@ -10,12 +11,14 @@ import crypto from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import * as engine from '../engine.ts';
 import { applyPlanOps, nowStamp, unannounce } from '../plans.ts';
-import { boardDay, boardCsp, boardSpaces, findEntry, isNight, renderFamily, renderNight, renderWeek } from '../board.ts';
+import { WAKE_MS, boardDay, boardCsp, boardSpaces, findEntry, isNight, nightState, renderFamily, renderNight, renderWeek } from '../board.ts';
 import { readForm, sameOrigin } from './io.ts';
 import { short } from '../api/input.ts';
 import type { Actor, App, BoardConfig } from '../types.ts';
 
 const COOKIE = 'dodo_board';
+/** Board name -> until when a tap keeps it awake at night (ms); kept in memory only. */
+const awake = new Map<string, number>();
 const sha256 = (s: string): string => crypto.createHash('sha256').update(s).digest('hex');
 
 function boardOf(app: App, token: string | null | undefined): BoardConfig | null {
@@ -49,6 +52,8 @@ export async function serveBoard(app: App, req: IncomingMessage, res: ServerResp
   const b = boardOf(app, cookieToken(req));
   if (!b) return send(res, 401, '<p style="font:24px system-ui;margin:2em">Open this board once with its address including <code>?token=…</code>.</p>');
 
+  if (!url.searchParams.has('auto')) awake.set(b.name, Date.now() + WAKE_MS); // a tap
+
   if (req.method === 'POST') {
     if (!sameOrigin(req)) return send(res, 403, '<p>Cross-site request</p>');
     const form = await readForm(req);
@@ -62,13 +67,14 @@ export async function serveBoard(app: App, req: IncomingMessage, res: ServerResp
   await Promise.race([Promise.all(boardSpaces(app, b).map(s => s.maybeRefresh())), new Promise(r => setTimeout(r, 3000))]);
   const d = boardDay(app, b);
   if (!d) return send(res, 500, `<p>The board's Space "${b.space}" is not configured.</p>`);
+  if (url.pathname !== '/board' && url.pathname !== '/board/week') return send(res, 404, '<p>Not found</p>');
+  const night = nightState(isNight(b, d.now), awake.get(b.name) ?? 0, Date.now());
   let html: string;
-  if (url.pathname === '/board/week') html = renderWeek(d, url.searchParams.get('person') || null);
-  else if (url.pathname !== '/board') return send(res, 404, '<p>Not found</p>');
-  else if (isNight(b, d.now) && !url.searchParams.has('day')) html = renderNight(d);
+  if (night.asleep) html = renderNight(d);
+  else if (url.pathname === '/board/week') html = renderWeek(d, url.searchParams.get('person') || null, { refresh: night.refresh });
   else {
     const w = b.weather ? await app.weather.get(b.weather.latitude, b.weather.longitude, d.home.data.space.timezone, d.now) : null;
-    html = renderFamily(d, w, { backToNight: url.searchParams.has('day') && isNight(b, d.now) });
+    html = renderFamily(d, w, { refresh: night.refresh });
   }
   send(res, 200, html, boardCsp(html));
 }

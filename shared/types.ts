@@ -439,6 +439,11 @@ export interface Endpoints {
   // plans and announcements
   'GET /api/plan/:space/:period': { response: Plan };
   'POST /api/plan/:space/:period': { body: RequestRef & { ops: PlanOp[]; message?: string; dry_run?: boolean }; response: Plan & { dry_run?: true } };
+  /** the Space's calendar events, by start */
+  'GET /api/events/:space': { response: CalEvent[] };
+  /** set an event's (a whole series') who and/or short name; the calendar sync keeps them.
+   * who: 'all', emails, or null for not decided; name: null or '' to clear */
+  'PATCH /api/events/:space': { body: RequestRef & { path: string; who?: People | string | null; name?: string | null }; response: CalEvent };
   /** expired ones are left out */
   'GET /api/announcements/:space': { response: AnnouncementOut[] };
   /** who: member names or emails; until: "YYYY-MM-DD[ HH:MM]" (default: the end of tomorrow) */
