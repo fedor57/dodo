@@ -263,6 +263,8 @@ function listBox(c: Ctx, label: string, l: Lines, o: { day: boolean; time: boole
 /** Where a column of the family day goes: its grid column and rows, the design px it has (before
  * the zoom), and the zoom of its text. */
 interface Place { c: number; r: number; span: number; width: number; height: number; zoom: number; dayBoxes?: boolean }
+/** The split layout's headings (names, days): tall, to be seen from afar and tapped. */
+const SPLIT_HEAD = 10;
 /** The split layout's default scale, and its bounds. */
 const SCALE = { normal: 1.33, min: 1, max: 1.6 };
 const scaleOf = (b: BoardConfig): number => (typeof b.scale === 'number' && b.scale >= SCALE.min && b.scale <= SCALE.max ? b.scale : SCALE.normal);
@@ -281,7 +283,7 @@ function familyGrid(n: number, layout: BoardLayout, zoom: number): { places: Pla
     return { places: Array.from({ length: n }, (_, i) => ({ c: i + 1, r: 1, span: 1, width: 2200 / n, height: cell - 1.6, zoom: 1 })), rows: [H.head, cell] };
   }
   const rowsH = H.screen - 1 - H.pad; // head + cell + head + cell
-  const head = 7.4, members = n - 1, cols = 1 + Math.ceil(members / 2);
+  const head = SPLIT_HEAD, members = n - 1, cols = 1 + Math.ceil(members / 2);
   const cell = (rowsH - 2 * head) / 2, width = 2200 / cols;
   const fit = (h: number): number => h / zoom - 1.6;
   return {
@@ -363,7 +365,7 @@ function renderWeekSplit(d: BoardDay, person: string | null, opts: { refresh?: n
   const name = person ? (d.names.get(person.toLowerCase()) ?? person) : 'All';
   const who: WithWho = person ? false : 'always';
   const zoom = person ? scaleOf(d.board) : 1;
-  const rowsH = H.screen - 1 - H.pad, head = 7.4, cell = (rowsH - 2 * head) / 2, width = 2200 / 3;
+  const rowsH = H.screen - 1 - H.pad, head = SPLIT_HEAD, cell = (rowsH - 2 * head) / 2, width = 2200 / 3;
   const days = Array.from({ length: 6 }, (_, i) => shift(d.today, i)).map((date, i) => {
     const c0 = 1 + (i % 3), r = 1 + 2 * Math.floor(i / 3);
     const day = entriesOn(d, date, date === d.today).filter(e => !person || inColumn(person)(e));
@@ -371,7 +373,7 @@ function renderWeekSplit(d: BoardDay, person: string | null, opts: { refresh?: n
     const dow = fromYmd(date).getDay(), we = dow === 0 || dow === 6 ? ' weekend' : '', today = date === d.today ? ' today' : '';
     const w = opts.weather?.days.find(x => x.date === date);
     const wHtml = w ? `<span class="hw">${w.sky ? `${esc(w.sky)} ` : ''}${w.max}°/${w.min}°</span>` : '';
-    return `<div class="colhead wk${today}${we}${r > 1 ? ' lower' : ''}" data-c="${c0}" data-r="${r}">${i === 0 ? `<a class="navchip" href="/board">← ${esc(name)}</a>` : ''}<span class="dlabel">${esc(today ? 'Today' : wd(date))} <span class="dnum">${fromYmd(date).getDate()}</span></span>${wHtml}</div>
+    return `<div class="colhead wk${today}${we}${r > 1 ? ' lower' : ''}" data-c="${c0}" data-r="${r}">${i === 0 ? `<a class="navchip" href="/board">← ${esc(name)}</a>` : ''}<span class="dlabel">${esc(wd(date))} <span class="dnum">${fromYmd(date).getDate()}</span></span>${wHtml}</div>
       <div class="cell zoomed${today}${we}${i % 3 === 2 ? ' last' : ''}" data-c="${c0}" data-r="${r + 1}">${bandHtml(c, f, who, true)}</div>`;
   }).join('');
   const body = `<main class="grid split nohead wk">${days}</main>`;
@@ -457,7 +459,7 @@ header{height:15rem;display:flex;align-items:center;justify-content:space-betwee
 .colhead.weekend:not(.today){background:#ececec}
 .cell.weekend-end{border-right-width:1rem}
 .cell.msgs{padding-top:1.2rem}
-.split .colhead{font-size:6rem}
+.split .colhead{font-size:8rem}
 .split .colhead.lower{border-top:.5rem solid #000;margin-top:-.2rem}
 .grid.nohead{height:165rem;padding-top:1rem}
 .dayrow{display:flex;gap:1.2rem;height:14.6rem;margin-bottom:1.2rem}
@@ -469,11 +471,11 @@ header{height:15rem;display:flex;align-items:center;justify-content:space-betwee
 .wtemp{font-size:5.4rem;font-weight:900;line-height:1.15;white-space:nowrap}
 .wtemp .sky{font-size:4.4rem;margin-right:1rem}
 .wline{font-size:2.8rem;font-weight:700;line-height:1.25;white-space:nowrap}
-.colhead.wk{justify-content:space-between;gap:1.6rem;padding:0 1.2rem;font-size:5.4rem}
+.colhead.wk{justify-content:space-between;gap:1.6rem;padding:0 1.2rem;font-size:7rem}
 .colhead.wk.today{border-radius:0 0 1.8rem 1.8rem}
 .colhead.wk .dlabel{flex:none}
-.hw{font-size:3.6rem;font-weight:700;white-space:nowrap}
-.navchip{flex:none;font-size:4rem;font-weight:900;background:#fff;color:#000;border-radius:1.4rem;padding:.2rem 1.6rem}
+.hw{font-size:4.4rem;font-weight:700;white-space:nowrap}
+.navchip{flex:none;font-size:5rem;font-weight:900;background:#fff;color:#000;border-radius:1.6rem;padding:.4rem 2rem}
 .cell.zoomed .box.s-std,.cell.zoomed .box.s-big{min-height:7.4rem}
 .cell.todo{border-top:.3rem dashed #000}
 .coming{border:.3rem solid #000;border-radius:1.8rem;padding:.4rem 1rem .6rem;margin-bottom:1.2rem}
