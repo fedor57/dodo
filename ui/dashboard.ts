@@ -237,14 +237,17 @@ export function viewWeek(params: { space?: string; person?: string }): string {
 }
 
 // ---------- review ----------
-/** What needs a decision: Inbox (not placed yet), Overdue (the date passed), Plan ends (repeating
+/** What needs a decision: Inbox (not placed yet), Overdue (placed, and the date passed), Plan ends (repeating
  * items planned up to a date in the next 7 days: extend or let end), Who? (shared tasks nobody is
  * assigned to yet). The sidebar counts Inbox, Overdue and Plan ends. */
 export function reviewItems(): { inbox: Task[]; overdue: Task[]; ending: Task[]; who: Task[] } {
   const me = S.spaces.some(s => s.members.length > 1) ? S.user?.email ?? null : null;
   const open = openTasks();
   const inbox = open.filter(t => projectOf(t.space, t.projectId)?.inbox && !t.parentId && writable(t.space));
-  const overdue = overdueOf(me);
+  // An Inbox task is listed once, in Inbox, even when its date passed: quick add dates it today
+  // for convenience, and placing it is the decision that comes first (re-dating alone would keep it
+  // unplaced). Overdue is then the placed tasks whose date passed.
+  const overdue = overdueOf(me).filter(t => !projectOf(t.space, t.projectId)?.inbox);
   const shared = new Set(S.spaces.filter(s => s.members.length > 1).map(s => s.id));
   const who = open.filter(t => shared.has(t.space) && t.who === null && !t.parentId && !projectOf(t.space, t.projectId)?.inbox);
   const soon = shift(todayStr(), 7);

@@ -176,9 +176,10 @@ export function viewProblems() {
   return html;
 }
 
-export function rescheduleOverdue(anchor: Element): void {
+/** Moves overdue tasks to one date: those of the Today view, or the given ones (Review's Overdue). */
+export function rescheduleOverdue(anchor: Element, from: Task[] = filterTasks(openTasks())): void {
   const t0 = todayStr();
-  const over = filterTasks(openTasks()).filter((t): t is Dated => !!t.due && dueDay(t as Dated) < t0 && !!writable(t.space));
+  const over = from.filter((t): t is Dated => !!t.due && dueDay(t as Dated) < t0 && !!writable(t.space));
   datePicker(anchor, {
     value: null, onPick: async due => {
       if (!due) return;

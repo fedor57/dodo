@@ -5,7 +5,7 @@ import { esc } from './markup.ts';
 import { icon } from './icons.ts';
 import { viewUpcoming, viewProject, viewSearch, viewProblems, rescheduleOverdue, toggleCollapsed } from './views.ts';
 import { viewPlan } from './plan.ts';
-import { viewDashboard, viewFamily, viewWeek, viewReview, viewMessages, openEntry, openMessage, dismissMessage, messageDialog, canChangeMessage, fitDashboard, showAll } from './dashboard.ts';
+import { viewDashboard, viewFamily, viewWeek, viewReview, reviewItems, viewMessages, openEntry, openMessage, dismissMessage, messageDialog, canChangeMessage, fitDashboard, showAll } from './dashboard.ts';
 import { renderSidebar } from './sidebar.ts';
 import { viewSecretary, loadIssues, sendCapture, openIssue, replyIssue } from './secretary.ts';
 import { enableDrag } from './drag.ts';
@@ -139,7 +139,7 @@ document.addEventListener('click', e => {
     }
     case 'toggle': e.preventDefault(); e.stopPropagation(); toggleCollapsed(a.dataset.key!); break;
     case 'filter': S.filter = a.dataset.filter as Filter; render(); break;
-    case 'reschedule': rescheduleOverdue(a); break;
+    case 'reschedule': if (S.view.name === 'review') rescheduleOverdue(a, reviewItems().overdue); else rescheduleOverdue(a); break;
     case 'add-project': e.preventDefault(); projectDialog({ space: a.dataset.space! }); break;
     case 'project-menu': projectMenu(a, a.dataset.space!, a.dataset.id!); break;
     case 'section-menu': sectionMenu(a, a.dataset.space!, a.dataset.id!); break;
