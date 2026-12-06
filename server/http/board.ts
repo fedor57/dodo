@@ -8,6 +8,7 @@
 //   POST /board/done            key=<entry key>: done / undo one of today's entries
 //   POST /board/dismiss         space, id, date: a message is no longer relevant (that day)
 //   POST /board/touch           any touch (at most every 30 s): emits boardTouch (server/events.ts)
+//   GET  /board/sw.js           the service worker: the last good page when the server cannot answer
 //   GET  /board/beep.wav        the alert beep (no token: Fully Kiosk's player sends no cookie)
 //   GET  /board/tag?u=<page>    the tag of what that page would show now (polled; not a tap)
 import crypto from 'node:crypto';
@@ -15,7 +16,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import * as engine from '../engine.ts';
 import { applyPlanOps, nowStamp } from '../plans.ts';
 import { dismissMessage } from '../messages.ts';
-import { BOARD_HEADER, TAG_MARK, WAKE_MS, boardDay, boardCsp, boardSpaces, findEntry, isNight, nightState, renderFamily, renderNight, renderWeek } from '../board.ts';
+import { BOARD_HEADER, BOARD_SW, TAG_MARK, WAKE_MS, boardDay, boardCsp, boardSpaces, findEntry, isNight, nightState, renderFamily, renderNight, renderWeek } from '../board.ts';
 import { readForm, sameOrigin } from './io.ts';
 import { short } from '../api/input.ts';
 import type { Actor, App, BoardConfig } from '../types.ts';
@@ -65,6 +66,11 @@ function beep(): Buffer {
 }
 
 export async function serveBoard(app: App, req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
+  if (url.pathname === '/board/sw.js' && req.method === 'GET') {
+    res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-cache', 'service-worker-allowed': '/board' });
+    res.end(BOARD_SW);
+    return;
+  }
   if (url.pathname === '/board/beep.wav' && (req.method === 'GET' || req.method === 'HEAD')) {
     res.writeHead(200, { 'content-type': 'audio/wav', 'cache-control': 'public, max-age=86400' });
     res.end(req.method === 'GET' ? beep() : undefined);
@@ -84,6 +90,7 @@ export async function serveBoard(app: App, req: IncomingMessage, res: ServerResp
 
   if (req.method === 'GET' && url.pathname === '/board/tag') {
     const u = new URL(url.searchParams.get('u') || '/board', url);
+    if (url.searchParams.has('kept')) console.log(`board ${b.name}: back from the page its service worker kept while the server could not be reached`);
     const out = await render(app, b, u);
     res.writeHead(out.status === 200 ? 200 : 404, { 'content-type': 'text/plain', 'cache-control': 'no-store' });
     res.end(out.status === 200 ? tagOf(out.html) : '');

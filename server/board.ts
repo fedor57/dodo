@@ -472,10 +472,35 @@ export const BOARD_HEADER = 'x-dodo-board';
 /** Where a page says its own tag (http/board.ts puts it in when serving). */
 export const TAG_MARK = '__DODO_TAG__';
 
+/** The board's service worker (/board/sw.js, scope /board). Every load of a board page passes it:
+ * a good answer (200 with BOARD_HEADER) is kept; when the network, the tunnel or the server fails
+ * (an error or any other answer but a redirect or 401), the last good page is served instead,
+ * marked offline, and its script brings the live board back. Only page loads; posts, probes and
+ * the tag go to the network as they are. */
+export const BOARD_SW = `const KEEP='dodo-board',LAST='/board/last-good';
+self.addEventListener('install',function(){self.skipWaiting();});
+self.addEventListener('activate',function(e){e.waitUntil(self.clients.claim());});
+self.addEventListener('fetch',function(e){
+  var r=e.request;
+  if(r.mode!=='navigate'||r.method!=='GET')return;
+  e.respondWith(fetch(r).then(function(res){
+    if(res.type==='opaqueredirect'||res.status===401||(res.status>=300&&res.status<400))return res;
+    if(res.status===200&&res.headers.get('${BOARD_HEADER}')){var c=res.clone();caches.open(KEEP).then(function(k){return k.put(LAST,c);});return res;}
+    return kept(res);
+  },function(){return kept(null);}));
+});
+function kept(res){
+  return caches.open(KEEP).then(function(k){return k.match(LAST);}).then(function(m){
+    if(!m)return res||Response.error();
+    var h=new Headers(m.headers);h.delete('content-length');
+    return m.text().then(function(html){return new Response(html.replace('<body>','<body class="offline">'),{status:200,headers:h});});
+  });
+}`;
+
 /** The content security policy of a board page (its style and script carry the nonce). */
 export const boardCsp = (html: string): string => {
   const nonce = /nonce="([^"]+)"/.exec(html)?.[1] ?? '';
-  return `default-src 'none'; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}'; connect-src 'self'; media-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'`;
+  return `default-src 'none'; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}'; connect-src 'self'; media-src 'self'; worker-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'`;
 };
 
 // Taps: a box or line opens its details (closed after a minute); a person's week goes back to the
@@ -485,6 +510,8 @@ export const boardCsp = (html: string): string => {
 // HEAD request and go only when it answers as the board (BOARD_HEADER); otherwise the page stays
 // as it is, marked offline, and asks again every minute. A load that ends on a network or proxy
 // error page would have no script left to bring the board back.
+// Loads the page does not start (Fully reloading on a network change, a restart) cannot be probed:
+// the service worker (BOARD_SW) answers those with the last good page when the server cannot.
 // A callout (an alert on now) beeps on load and every 2 minutes (Fully Kiosk's fully.playSound, else
 // an <audio>), each time also reporting a touch so the frontlight comes on.
 // Every 30 s the page asks /board/tag what it would look like now and reloads when that differs
@@ -519,6 +546,7 @@ function home(){go('/board?auto=1');}
 var lit=0;
 document.addEventListener('pointerdown',function(){var n=Date.now();if(n-lit<30000||!window.fetch)return;lit=n;fetch('/board/touch',{method:'POST',keepalive:true}).catch(function(){});});
 document.addEventListener('submit',function(ev){var b=ev.target.querySelector('button');if(b)b.classList.add('busy');});
+if(navigator.serviceWorker)navigator.serviceWorker.register('/board/sw.js',{scope:'/board'}).catch(function(){});
 var callout=document.getElementById('callout');
 function beep(){
   var u=location.origin+'/board/beep.wav';
@@ -527,11 +555,12 @@ function beep(){
   if(window.fetch)fetch('/board/touch',{method:'POST',keepalive:true}).catch(function(){});
 }
 if(callout){beep();setInterval(beep,120000);}
-var mine='${TAG_MARK}',touched=0;
+var mine='${TAG_MARK}',touched=0,kept=document.body.classList.contains('offline'); // served by the worker
 document.addEventListener('pointerdown',function(){touched=Date.now();});
 setInterval(function(){
   if(!window.fetch||target!==null)return;
-  fetch('/board/tag?u='+encodeURIComponent(location.pathname+location.search),{cache:'no-store',credentials:'same-origin'}).then(function(r){return r.ok?r.text():'';}).then(function(t){
+  fetch('/board/tag?u='+encodeURIComponent(location.pathname+location.search)+(kept?'&kept=1':''),{cache:'no-store',credentials:'same-origin'}).then(function(r){return r.ok?r.text():'';}).then(function(t){
+    if(t){document.body.classList.remove('offline');kept=false;} // a page the worker kept, and the server is back
     if(t&&t!==mine&&!dlg.open&&Date.now()-touched>20000)go(back);
   },function(){});
 },30000);
