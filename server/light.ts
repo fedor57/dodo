@@ -60,18 +60,38 @@ export class Lights {
   }
 }
 
-/** Runs a shell command on the device (its mDNS name, as `adb devices` lists it); when that fails,
- * connects to the address the name has now (wireless debugging changes the port) and runs it there. */
+/** The board's addresses in an `adb mdns services` listing. Wireless debugging announces
+ * "<instance>\t_adb-tls-connect._tcp\t<ip:port>", where the instance is the first part of the
+ * device name; plain ADB over TCP (`adb tcpip 5555`) announces the instance without its last
+ * "-suffix", with "_adb._tcp". */
+export function addresses(listing: string, device: string): { tls?: string; tcp?: string } {
+  const instance = device.split('.')[0] ?? device;
+  const base = instance.replace(/-[^-]+$/, '');
+  const find = (name: string, type: string): string | undefined => {
+    const cols = listing.split('\n').map(l => l.trim().split(/\s+/)).find(c => c[0] === name && c[1]?.startsWith(type));
+    return cols?.[2];
+  };
+  return { tls: find(instance, '_adb-tls-connect.'), tcp: find(base, '_adb._tcp') };
+}
+
+/** Runs a shell command on the device (its mDNS name, as `adb devices` lists it). When that fails:
+ * - wireless debugging changed its port: connect to the address the name has now and run it there;
+ * - wireless debugging is off (Android turns it off whenever Wi-Fi drops, e.g. a router reboot) but
+ *   plain ADB on port 5555 still answers: turn wireless debugging on over 5555 and run it there.
+ * Port 5555 does not survive a reboot of the board (deploy/board.md, Frontlight). */
 async function shell(device: string, cmd: string): Promise<void> {
   try {
     await adb(['-s', device, 'shell', cmd]);
     return;
   } catch (e) {
-    const instance = device.split('.')[0];
-    const line = (await adb(['mdns', 'services']).catch(() => '')).split('\n').find(l => l.startsWith(`${instance}\t`) && l.includes('_adb-tls-connect'));
-    const addr = line?.trim().split(/\s+/).pop();
+    const { tls, tcp } = addresses(await adb(['mdns', 'services']).catch(() => ''), device);
+    const addr = tls ?? tcp;
     if (!addr) throw e;
     await adb(['connect', addr]);
+    if (!tls) {
+      await adb(['-s', addr, 'shell', 'settings put global adb_wifi_enabled 1']);
+      console.log(`light ${device}: wireless debugging was off; turned it on over ${addr}`);
+    }
     await adb(['-s', addr, 'shell', cmd]);
   }
 }

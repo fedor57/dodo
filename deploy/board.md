@@ -49,8 +49,17 @@ apps), so the server sets it over ADB on the local network:
    "brightness": 24, "warmth": 22, "minutes": 5 }]`. The server reconnects by the mDNS name when the
    port changes.
 
-If wireless debugging turns off (a reboot, another Wi-Fi), the light stops following taps until it
-is on again; the server log says so.
+4. Open plain ADB on port 5555 too: `adb -s <device> tcpip 5555`.
+
+Android turns wireless debugging off whenever Wi-Fi drops (a router reboot). Pairing survives, and
+so does port 5555: at the next tap the server connects there, turns wireless debugging on again
+(`settings put global adb_wifi_enabled 1`) and logs it. 5555 only accepts computers the board has
+authorized.
+
+A reboot of the board closes 5555 too (Boox does not let ADB set `persist.adb.tcp.port`), and the
+light stops following taps; the server log says so. Then, on the board: wireless debugging on; from
+the server's machine: step 4 again. `adb mdns services` shows what the board announces:
+`_adb-tls-connect` is wireless debugging, `_adb._tcp …:5555` the plain port.
 
 ## Check
 
