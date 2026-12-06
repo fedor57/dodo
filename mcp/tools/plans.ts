@@ -84,16 +84,17 @@ export function planTools({ api, spaceFor, withRequest }: McpContext): Tool[] {
           who: { type: ['string', 'array', 'null'], items: { type: 'string' }, description: 'add, update: member name(s) or email(s) it is for; none = everyone.' },
           at: S('string', 'add, update: "YYYY-MM-DD[ HH:MM[-HH:MM]]" or "every sat 07:00-10:00".'),
           until: S('string', 'add, update: YYYY-MM-DD or YYYY-MM-DD HH:MM.'),
+          alert: { type: ['string', 'null'], description: 'add, update: "HH:MM 30m" (or 1h): from then, for that long, on a day it shows and until done, the board covers its page with the message and beeps every 2 minutes. For what must not be missed at a moment ("your pass" before leaving); null clears.' },
           notes: S('string', 'add, update: context, e.g. which context/ file says on which days it applies.'),
           date: S('string', 'dismiss: YYYY-MM-DD, default today.'),
           ...REQUEST,
         }, required: ['space', 'action'],
       },
-      async run(a: { space: string; action: string; id?: string; title?: string; who?: string | string[] | null; at?: string | null; until?: string | null; notes?: string | null; date?: string; request?: number }) {
+      async run(a: { space: string; action: string; id?: string; title?: string; who?: string | string[] | null; at?: string | null; until?: string | null; alert?: string | null; notes?: string | null; date?: string; request?: number }) {
         const s = await spaceFor(a.space);
         const url = `/api/messages/${q(s.id)}` as const;
-        const out = (m: BoardMessage) => prune({ id: m.id, title: m.title, for: m.who ?? undefined, at: m.at, until: m.until, repeating: m.repeating || undefined, by: m.by, notes: m.notes });
-        const fields = Object.fromEntries((['title', 'who', 'at', 'until', 'notes'] as const).filter(k => a[k] !== undefined).map(k => [k, a[k]]));
+        const out = (m: BoardMessage) => prune({ id: m.id, title: m.title, for: m.who ?? undefined, at: m.at, until: m.until, alert: m.alert ?? undefined, repeating: m.repeating || undefined, by: m.by, notes: m.notes });
+        const fields = Object.fromEntries((['title', 'who', 'at', 'until', 'alert', 'notes'] as const).filter(k => a[k] !== undefined).map(k => [k, a[k]]));
         const id = () => a.id || fail('id is required (see list)');
         switch (a.action) {
           case 'list': return (await api('GET /api/messages/:space', url)).map(out);

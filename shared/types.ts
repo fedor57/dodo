@@ -316,6 +316,9 @@ export interface BoardMessage {
   at: string | null;
   /** a one-off: shown until then; a repeating one: the rule ends after that date */
   until: string | null;
+  /** "07:45 30m": from then, for that long (while on show and not done), a modal over the whole
+   * board and a beep every 2 minutes */
+  alert: string | null;
   /** who posted it (a member's name) */
   by: string | null;
   notes: string | null;
@@ -329,6 +332,7 @@ export interface MessageFields {
   who?: People | string | null;
   at?: string | null;
   until?: string | null;
+  alert?: string | null;
   notes?: string | null;
 }
 

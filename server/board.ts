@@ -9,9 +9,10 @@ import { stateOf } from './api/shape.ts';
 import { assembleDay, boardWho, detailOf, dueNow, forAll, type DayEntry, type DaySpace } from '../shared/day.ts';
 import { addDays, fromYmd, ymd, WD_SHORT, WD_LONG } from '../shared/dates.ts';
 import type { WeatherNow } from './weather.ts';
+import type { BoardMessage } from '../shared/types.ts';
 import type { Space } from './store.ts';
 import type { App, BoardConfig, BoardKind, BoardLayout } from './types.ts';
-import { currentMessages, messageFor, type Showing } from '../shared/messages.ts';
+import { alerting, currentMessages, messageFor, type Showing } from '../shared/messages.ts';
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const esc = (s: unknown): string => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -32,8 +33,10 @@ export interface BoardDay {
   now: string;
   /** columns: All, then the family Space's members in space.yaml order */
   columns: { email: string | null; name: string }[];
-  /** messages of the family Space on show now */
+  /** messages of the board's Spaces on show now (the family Space's first) */
   messages: Showing[];
+  /** of those, the ones whose alert is on now: a modal over the page, beeping */
+  alerts: Showing[];
   names: Map<string, string>;
 }
 
@@ -51,10 +54,11 @@ export function boardDay(app: App, b: BoardConfig): BoardDay | null {
   const now = localStamp(home.data.space.timezone);
   const names = new Map<string, string>();
   for (const s of [...states].reverse()) for (const m of s.members) names.set(m.email.toLowerCase(), m.name);
+  const messages = currentMessages(states.flatMap(s => s.messages), states.flatMap(s => s.plans), now);
   return {
     board: b, home, spaces, today: now.slice(0, 10), now,
     columns: [{ email: null, name: 'All' }, ...home.data.space.members.map(m => ({ email: m.email, name: m.name }))],
-    messages: currentMessages(states[0]!.messages, states[0]!.plans, now), names,
+    messages, alerts: alerting(messages, now), names,
   };
 }
 
@@ -198,13 +202,17 @@ function message(c: Ctx, x: Showing): string {
   const m = x.message;
   c.details.push(`<div class="dhead"><form method="post" action="/board/dismiss"><input type="hidden" name="space" value="${esc(m.space)}"><input type="hidden" name="id" value="${esc(m.id)}"><input type="hidden" name="date" value="${esc(x.date)}"><input type="hidden" name="back" value="${esc(c.back)}"><button class="check" aria-label="No longer relevant"></button></form><h2>${esc(m.title)}</h2></div>${m.by ? `<p class="facts">— ${esc(m.by)}</p>` : ''}
     <div class="dlg-foot"><button class="btn" data-close autofocus>Close</button></div>`);
-  return `<div class="box msg s-half"><div class="main" data-d="${c.details.length - 1}"><div class="title"><span class="tt">${esc(m.title)}</span></div>${m.by ? `<div class="detail">— ${esc(m.by)}</div>` : ''}</div></div>`;
+  return `<div class="box msg s-half"><div class="main" data-d="${c.details.length - 1}"><div class="mstrip">${esc(msgStrip(c.d, m))}</div><div class="title"><span class="tt">${esc(m.title)}</span></div></div></div>`;
 }
 
-/** A message box's height in a column of `width` design px: one or two lines of 44 px text (about
- * 25 px a character), and the author's line. */
+/** A message's strip: who posted it, to whom ("Alex → Ella", "→ All"). */
+const msgStrip = (d: BoardDay, m: BoardMessage): string =>
+  `${m.by ? `${m.by} ` : ''}→ ${Array.isArray(m.who) ? m.who.map(w => d.names.get(w.toLowerCase()) ?? w).join(', ') : 'All'}`;
+
+/** A message box's height in a column of `width` design px: its strip, then one or two lines of
+ * 50 px text (about 29 px a character). */
 const msgHeight = (x: Showing, width: number): number =>
-  3 + 5.2 * Math.min(2, Math.ceil([...x.message.title].length / Math.max(6, Math.floor((width - 50) / 25)))) + (x.message.by ? 3.6 : 0);
+  4.2 + 2.4 + 6 * Math.min(2, Math.ceil([...x.message.title].length / Math.max(6, Math.floor((width - 50) / 29))));
 
 const more = (n: number, what: string): string => (n ? `<div class="more">+${n} ${what}</div>` : '');
 const bandHtml = (c: Ctx, f: Fit, withWho: WithWho, compact = false, withDay = true): string =>
@@ -349,7 +357,7 @@ export function renderFamily(d: BoardDay, weather: WeatherNow | null, opts: { re
 
   const body = `${header ? `<header><div class="date">${esc(longDate(t0))}</div>${weatherHtml(weather)}</header>` : ''}
     <main class="grid${layout === 'split' ? ' split' : ''}${header ? '' : ' nohead'}">${grid}</main>`;
-  return page(body, c, gridCss(lastCol, rows) + `[data-span="3"]{grid-row-end:span 3}[data-span="4"]{grid-row-end:span 4}.cell.zoomed{zoom:${zoom}}.dayrow{zoom:${(DAY_ZOOM / zoom).toFixed(4)}}`, { refresh: opts.refresh ?? 300, refreshTo: '/board?auto=1' });
+  return page(body, c, gridCss(lastCol, rows) + `[data-span="3"]{grid-row-end:span 3}[data-span="4"]{grid-row-end:span 4}.cell.zoomed{zoom:${zoom}}.dayrow{zoom:${(DAY_ZOOM / zoom).toFixed(4)}}`, { refresh: opts.refresh ?? 1800, refreshTo: '/board?auto=1' });
 }
 
 /** A person's week (or everyone's): yesterday, today and the next 5 days. Back to the family view
@@ -422,6 +430,28 @@ const gridCss = (cols: number, rows: number[]): string =>
   + Array.from({ length: cols }, (_, i) => `[data-c="${i + 1}"]{grid-column:${i + 1}}`).join('')
   + rows.map((_, i) => `[data-r="${i + 1}"]{grid-row:${i + 1}}`).join('');
 
+/** Something the board calls out over the whole page (docs/board.md, Alerts): huge, with one button that
+ * does it (posts `fields` to `action`), and a beep every 2 minutes until then. Messages for now;
+ * the shape fits any entry of the day. */
+interface Callout { strip: string; title: string; action: string; fields: Record<string, string> }
+
+const calloutsOf = (c: Ctx): Callout[] => c.d.alerts.map(x => ({
+  strip: msgStrip(c.d, x.message), title: x.message.title, action: '/board/dismiss',
+  fields: { space: x.message.space, id: x.message.id, date: x.date, back: c.back },
+}));
+
+/** The title's size by its length: a few words fill the screen, a sentence still fits. */
+const calloutSize = (t: string): number => { const n = [...t].length; return n <= 12 ? 20 : n <= 24 ? 15 : n <= 48 ? 11 : 8; };
+
+function calloutHtml(list: Callout[]): string {
+  const a = list[0];
+  if (!a) return '';
+  const hidden = Object.entries(a.fields).map(([k, v]) => `<input type="hidden" name="${esc(k)}" value="${esc(v)}">`).join('');
+  return `<div class="callout" id="callout"><div class="cstrip">${esc(a.strip)}</div>
+<div class="ctitle" lang="${/[\u0400-\u04FF]/.test(a.title) ? 'ru' : 'en'}" data-size="${calloutSize(a.title)}">${esc(a.title)}</div>
+<form method="post" action="${esc(a.action)}">${hidden}<button class="cbtn">Done ✓</button></form>${list.length > 1 ? `<div class="cmore">+${list.length - 1} more after this</div>` : ''}</div>`;
+}
+
 function page(body: string, c: Ctx, css: string, opts: { refresh: number; idleHome?: number; refreshTo: string }): string {
   const nonce = crypto.randomBytes(12).toString('base64');
   return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
@@ -429,6 +459,7 @@ function page(body: string, c: Ctx, css: string, opts: { refresh: number; idleHo
 <noscript><meta http-equiv="refresh" content="${opts.refresh};url=${esc(opts.refreshTo)}"></noscript>
 <title>dodo board</title><style nonce="${nonce}">${CSS}${css}</style></head><body>
 ${body}
+${calloutHtml(calloutsOf(c))}
 <dialog id="dlg"></dialog>
 ${c.details.map((h, i) => `<template id="d${i}">${h}</template>`).join('')}
 <script nonce="${nonce}">${SCRIPT.replace('IDLE', () => String(opts.idleHome ?? 0)).replace('REFRESH', () => String(opts.refresh))
@@ -438,11 +469,13 @@ ${c.details.map((h, i) => `<template id="d${i}">${h}</template>`).join('')}
 
 /** A response header that only a rendered board page carries: what an automatic load checks for. */
 export const BOARD_HEADER = 'x-dodo-board';
+/** Where a page says its own tag (http/board.ts puts it in when serving). */
+export const TAG_MARK = '__DODO_TAG__';
 
 /** The content security policy of a board page (its style and script carry the nonce). */
 export const boardCsp = (html: string): string => {
   const nonce = /nonce="([^"]+)"/.exec(html)?.[1] ?? '';
-  return `default-src 'none'; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'`;
+  return `default-src 'none'; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}'; connect-src 'self'; media-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'`;
 };
 
 // Taps: a box or line opens its details (closed after a minute); a person's week goes back to the
@@ -452,6 +485,10 @@ export const boardCsp = (html: string): string => {
 // HEAD request and go only when it answers as the board (BOARD_HEADER); otherwise the page stays
 // as it is, marked offline, and asks again every minute. A load that ends on a network or proxy
 // error page would have no script left to bring the board back.
+// A callout (an alert on now) beeps on load and every 2 minutes (Fully Kiosk's fully.playSound, else
+// an <audio>), each time also reporting a touch so the frontlight comes on.
+// Every 30 s the page asks /board/tag what it would look like now and reloads when that differs
+// from its own tag (not while a detail is open or just after a touch); the timed load is a fallback.
 const SCRIPT = `(function(){
 var dlg=document.getElementById('dlg'),timer=null;
 function close(){if(dlg.open)dlg.close();clearTimeout(timer);}
@@ -475,12 +512,29 @@ function probe(){
   },function(){clearTimeout(t);retry();});
 }
 function retry(){document.body.classList.add('offline');setTimeout(probe,60000);}
-setTimeout(function(){go(TO);},REFRESH*1000);
+var back=TO;
+setTimeout(function(){go(back);},REFRESH*1000);
 if(idle){var it=setTimeout(home,idle*1000);document.addEventListener('pointerdown',function(){clearTimeout(it);it=setTimeout(home,idle*1000);});}
 function home(){go('/board?auto=1');}
 var lit=0;
 document.addEventListener('pointerdown',function(){var n=Date.now();if(n-lit<30000||!window.fetch)return;lit=n;fetch('/board/touch',{method:'POST',keepalive:true}).catch(function(){});});
 document.addEventListener('submit',function(ev){var b=ev.target.querySelector('button');if(b)b.classList.add('busy');});
+var callout=document.getElementById('callout');
+function beep(){
+  var u=location.origin+'/board/beep.wav';
+  if(window.fully&&fully.playSound)fully.playSound(u,false);
+  else{try{var a=new Audio(u);if(a.play)a.play().catch(function(){});}catch(e){}}
+  if(window.fetch)fetch('/board/touch',{method:'POST',keepalive:true}).catch(function(){});
+}
+if(callout){beep();setInterval(beep,120000);}
+var mine='${TAG_MARK}',touched=0;
+document.addEventListener('pointerdown',function(){touched=Date.now();});
+setInterval(function(){
+  if(!window.fetch||target!==null)return;
+  fetch('/board/tag?u='+encodeURIComponent(location.pathname+location.search),{cache:'no-store',credentials:'same-origin'}).then(function(r){return r.ok?r.text():'';}).then(function(t){
+    if(t&&t!==mine&&!dlg.open&&Date.now()-touched>20000)go(back);
+  },function(){});
+},30000);
 })();`;
 
 const CSS = `
@@ -549,9 +603,11 @@ header{height:15rem;display:flex;align-items:center;justify-content:space-betwee
 .box.done{border-style:dashed;color:#7a7a7a;background:#fff}
 .box.done .tt{text-decoration:line-through}
 .box.done .band{opacity:.4}
-.box.msg{border-radius:1.8rem 1.8rem 1.8rem .4rem;border-width:.4rem}
-/* Messages: larger than task titles, both lines the same size */
-.box.msg .title{font-size:4.4rem;font-weight:800;line-height:5.2rem;max-height:10.4rem}.box.msg .title::first-line{font-size:4.4rem;line-height:5.2rem}
+.box.msg{border-radius:1.8rem 1.8rem 1.8rem .4rem;border-width:.6rem;background:#e0e0e0}
+.box.msg .main{padding:0 0 1.2rem;justify-content:flex-start}
+/* a message: a note, not a task: grey paper, a black strip saying from whom to whom, larger text */
+.box.msg .mstrip{background:#000;color:#fff;font-size:2.6rem;font-weight:800;line-height:4.2rem;height:4.2rem;padding:0 1.6rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.box.msg .title{font-size:5rem;font-weight:900;line-height:6rem;max-height:12rem;padding:0 1.6rem}.box.msg .title::first-line{font-size:5rem;line-height:6rem}
 .box.more-box{justify-content:center;border-style:dotted}
 .line{display:flex;gap:1.2rem;align-items:baseline;font-size:3rem;line-height:4.2rem;height:4.2rem;white-space:nowrap;overflow:hidden;cursor:pointer;padding-left:.4rem}
 .line .day{font-weight:900;flex:0 0 6rem}
@@ -563,6 +619,12 @@ header{height:15rem;display:flex;align-items:center;justify-content:space-betwee
 .btn{font:inherit;font-size:3.6rem;font-weight:800;border:.5rem solid #000;border-radius:1.6rem;background:#fff;color:#000;padding:1.2rem 3rem;cursor:pointer}
 .btn.busy{background:#000;color:#fff}
 .backbtn{font-size:4.4rem}
+.callout{position:fixed;left:5rem;right:5rem;top:5rem;bottom:5rem;z-index:10;background:#fff;border:1.6rem solid #000;border-radius:4rem;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:5rem;overflow:hidden}
+.cstrip{background:#000;color:#fff;font-size:5rem;font-weight:800;line-height:1.3;padding:1rem 4rem;border-radius:1.2rem}
+.ctitle[data-size="20"]{font-size:20rem}.ctitle[data-size="15"]{font-size:15rem}.ctitle[data-size="11"]{font-size:11rem}.ctitle[data-size="8"]{font-size:8rem}
+.ctitle{font-weight:900;line-height:1.1;margin:5rem 0;overflow-wrap:anywhere;hyphens:auto}
+.cbtn{background:#000;color:#fff;border:0;border-radius:3rem;font-size:8rem;font-weight:900;padding:3rem 12rem;cursor:pointer}
+.cmore{font-size:4rem;font-weight:700;margin-top:3rem}
 dialog{margin:auto;width:110rem;max-height:120rem;border:.6rem solid #000;border-radius:2.4rem;padding:4rem;background:#fff;color:#000}
 dialog::backdrop{background:rgba(255,255,255,.6)}
 dialog .btn:focus{outline:none}

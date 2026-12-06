@@ -11,11 +11,11 @@ import type { Tx } from './store.ts';
 import type { BoardMessage } from '../shared/types.ts';
 import type { MessageFile, SpaceData } from './types.ts';
 
-export type MessagePatch = Partial<Pick<MessageFile, 'title' | 'who' | 'at' | 'until' | 'by' | 'notes'>>;
+export type MessagePatch = Partial<Pick<MessageFile, 'title' | 'who' | 'at' | 'until' | 'alert' | 'by' | 'notes'>>;
 
 /** The shared view of a file (who as the file names people: enough for the time rules). */
 export const asMessage = (space: string, m: MessageFile): BoardMessage => ({
-  space, id: m.path, title: m.title, who: m.who, at: m.at, until: m.until, by: m.by, notes: m.notes, repeating: isRepeating(m),
+  space, id: m.path, title: m.title, who: m.who, at: m.at, until: m.until, alert: m.alert, by: m.by, notes: m.notes, repeating: isRepeating(m),
 });
 
 export const findMessage = (data: SpaceData, path: string): MessageFile => data.messages.get(path) ?? fail(404, 'No such message');
@@ -32,7 +32,7 @@ async function prune(tx: Tx, data: SpaceData, now: string, keep: string | null =
 }
 
 export async function createMessage(tx: Tx, data: SpaceData, f: MessagePatch & { title: string }, now: string): Promise<string> {
-  const m: MessageFile = { path: '', title: f.title, who: f.who ?? null, at: f.at ?? null, until: f.until ?? null, by: f.by ?? null, notes: f.notes ?? null, extra: {} };
+  const m: MessageFile = { path: '', title: f.title, who: f.who ?? null, at: f.at ?? null, until: f.until ?? null, alert: f.alert ?? null, by: f.by ?? null, notes: f.notes ?? null, extra: {} };
   check(m);
   m.path = `${MESSAGES}/${await tx.freeSlug(MESSAGES, slugify(f.title, 'message'))}`;
   await prune(tx, data, now);

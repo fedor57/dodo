@@ -126,6 +126,7 @@ export interface MessageFile {
   who: People | null;
   at: string | null;
   until: string | null;
+  alert: string | null;
   by: string | null;
   notes: string | null;
   extra: YamlMap;

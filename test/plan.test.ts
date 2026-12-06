@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { parsePlanLine, formatPlanLine, isBad, linkTarget, linkName, type PlanLine } from '../shared/lines.ts';
 import { parsePlan, serializePlan } from '../server/kinds/plan.ts';
 import { parseMessage, serializeMessage } from '../server/kinds/message.ts';
-import { parseShow, currentMessages, isExpired, type Showing } from '../shared/messages.ts';
+import { parseShow, currentMessages, isExpired, parseAlert, alerting, type Showing } from '../shared/messages.ts';
 import type { BoardMessage, Plan } from '../shared/types.ts';
 import { rewritePlanTargets } from '../server/store.ts';
 
@@ -115,9 +115,9 @@ test('plan file: moving an item rewrites its lines', () => {
 });
 
 test('messages: file round trip, `at` with a window', () => {
-  const text = 'title: Ella, your pass\nwho: Ella\nat: every sat 07:00-10:00\nuntil: 2027-07-15\nby: Sam\nnotes: Music school Saturdays, see context/music-school.md\n';
+  const text = 'title: Ella, your pass\nwho: Ella\nat: every sat 07:00-10:00\nuntil: 2027-07-15\nalert: 07:45 30m\nby: Sam\nnotes: Music school Saturdays, see context/music-school.md\n';
   const f = parseMessage(text, 'messages/ella-pass');
-  assert.deepEqual({ ...f, extra: undefined }, { path: 'messages/ella-pass', title: 'Ella, your pass', who: ['Ella'], at: 'every sat 07:00-10:00', until: '2027-07-15', by: 'Sam', notes: 'Music school Saturdays, see context/music-school.md', extra: undefined });
+  assert.deepEqual({ ...f, extra: undefined }, { path: 'messages/ella-pass', title: 'Ella, your pass', who: ['Ella'], at: 'every sat 07:00-10:00', until: '2027-07-15', alert: '07:45 30m', by: 'Sam', notes: 'Music school Saturdays, see context/music-school.md', extra: undefined });
   assert.equal(serializeMessage(f), text);
   assert.deepEqual(parseShow('every sat 7:00-10:00'), { at: { rule: { unit: 'weekdays', days: [6], n: 1, fromCompletion: false }, time: '07:00' }, from: '07:00', to: '10:00' });
   assert.deepEqual(parseShow('2026-12-04 18:05'), { at: { once: '2026-12-04', time: '18:05' }, from: '18:05', to: null });
@@ -125,9 +125,24 @@ test('messages: file round trip, `at` with a window', () => {
   assert.equal(parseShow('whenever'), null);
 });
 
-const msg = (fields: Partial<BoardMessage>): BoardMessage => ({ space: 'family', id: 'messages/x', title: 'x', who: null, at: null, until: null, by: null, notes: null, repeating: false, ...fields });
+const msg = (fields: Partial<BoardMessage>): BoardMessage => ({ space: 'family', id: 'messages/x', title: 'x', who: null, at: null, until: null, alert: null, by: null, notes: null, repeating: false, ...fields });
 const week = (days: Plan['days']): Plan => ({ space: 'family', period: '2026-W49', kind: 'week', exists: true, status: null, note: null, days, todo: [], doing: [], done: [], review: null, comments: [] });
 const ids = (list: Showing[]) => list.map(x => x.message.id);
+
+test('messages: an alert from its time, for its minutes, while the message shows', () => {
+  assert.deepEqual(parseAlert('7:45 1h'), { time: '07:45', minutes: 60 });
+  assert.deepEqual(parseAlert('07:45'), { time: '07:45', minutes: 30 });
+  assert.equal(parseAlert('soon'), null);
+  const m = msg({ at: 'every sat 07:00-10:00', alert: '07:45 30m' });
+  const at = (now: string) => alerting(currentMessages([m], [], now), now).length;
+  assert.equal(at('2026-12-05 07:44'), 0);
+  assert.equal(at('2026-12-05 07:45'), 1);
+  assert.equal(at('2026-12-05 08:14'), 1);
+  assert.equal(at('2026-12-05 08:15'), 0);
+  assert.equal(at('2026-12-06 07:50'), 0); // not a Saturday: not shown, so no alert
+  const done = week({ sat: [line('messages/x done 07:50')] });
+  assert.equal(alerting(currentMessages([m], [done], '2026-12-05 07:55'), '2026-12-05 07:55').length, 0); // done today
+});
 
 test('messages: what shows when', () => {
   const posted = msg({ id: 'messages/cutlets', at: '2026-12-01 18:05', until: '2026-12-03' });

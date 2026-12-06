@@ -12,7 +12,7 @@ import { taskRow, group } from './views.ts';
 import { assembleDay, boardWho, concernsMember, forAll, detailOf, dueNow, type DaySpace, type DayEntry } from '../shared/day.ts';
 import { addDays, fromYmd, ymd, WD_SHORT, WD_LONG, MON_SHORT } from '../shared/dates.ts';
 import { effectivePriority } from '../shared/model.ts';
-import { currentMessages, messageFor, parseShow, type Showing } from '../shared/messages.ts';
+import { alertText, currentMessages, messageFor, parseAlert, parseShow, type Showing } from '../shared/messages.ts';
 import type { BoardMessage, Task } from '../shared/types.ts';
 import type { SpaceMeta } from './core.ts';
 
@@ -154,7 +154,8 @@ export function viewFamily(space: string): string {
     .filter(e => e.band === 'schedule' || e.date <= sundayOf(t0));
   const cols: { email: string | null; name: string }[] = [{ email: null, name: 'All' }, ...sp.members.map(m => ({ email: m.email, name: m.name }))];
   const inCol = (c: { email: string | null }) => (e: DayEntry) => (c.email ? Array.isArray(e.who) && e.who.includes(c.email) : forAll(e));
-  const msgs = (c: { email: string | null }) => showingNow(sp).filter(x => messageFor(x.message, c.email));
+  const onBoard = [sp, ...S.spaces.filter(s => s.board === space)].flatMap(showingNow); // as the wall board
+  const msgs = (c: { email: string | null }) => onBoard.filter(x => messageFor(x.message, c.email));
   const d = new Date();
   const col = (c: { email: string | null; name: string }) => {
     const mine = today.filter(inCol(c));
@@ -339,10 +340,10 @@ function eventDialog(e: DayEntry, elt: HTMLElement): void {
 /** A tap on a message: its menu (dismissing it is behind the tap, like done on a box). */
 export function openMessage(elt: HTMLElement): void {
   const b = elt.closest<HTMLElement>('.message')!;
-  if (!writable(b.dataset.space!)) return;
   const m = messageOf(b);
+  if (!m || !canChangeMessage(m)) return;
   menu(elt, [
-    { label: m?.repeating ? 'Done for today' : 'No longer relevant', icon: icon.check(16), onClick: () => dismissMessage(elt) },
+    { label: m.repeating ? 'Done for today' : 'No longer relevant', icon: icon.check(16), onClick: () => dismissMessage(elt) },
     { label: 'Edit', icon: icon.edit(16), onClick: () => messageDialog(b.dataset.space, b.dataset.id) },
   ]);
 }
@@ -356,7 +357,13 @@ export async function dismissMessage(elt: HTMLElement): Promise<void> {
 
 // ---------- messages ----------
 /** The Spaces messages can be posted to: shared ones the user can change. */
-export const messageSpaces = () => S.spaces.filter(s => s.members.length > 1 && writable(s.id));
+/** Anyone in a shared Space posts there, viewers too; a family board's Space comes first. */
+export const messageSpaces = () => {
+  const home = (id: string) => S.spaces.some(o => o.board === id);
+  return S.spaces.filter(s => s.members.length > 1).sort((a, b) => Number(home(b.id)) - Number(home(a.id)));
+};
+/** A viewer changes, dismisses and removes only the messages they posted. */
+export const canChangeMessage = (m: BoardMessage): boolean => !!writable(m.space) || (!!S.user && m.by === S.user.name);
 
 const WEEKDAY_KEYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] as const;
 const WEEKDAY_NAMES: Record<string, string> = { mon: 'Mon', tue: 'Tue', wed: 'Wed', thu: 'Thu', fri: 'Fri', sat: 'Sat', sun: 'Sun' };
@@ -379,8 +386,8 @@ export function viewMessages(): string {
   const now = nowLocal();
   const row = (m: BoardMessage, x?: Showing) => `<div class="msg-row message" ${msgData(m, x?.date)}>
       <div class="msg-main" data-action="message-edit"><div class="msg-text">${m.repeating ? `<span class="msg-rep" title="Repeats">${icon.repeat(13)}</span>` : ''}${esc(m.title)}</div>
-        <div class="faint msg-meta">${esc([Array.isArray(m.who) ? 'for ' + m.who.map(e => memberName(m.space, e)).join(', ') : 'for everyone', whenText(m, x), m.by ? 'from ' + m.by : ''].filter(Boolean).join(' · '))}</div></div>
-      ${x && writable(m.space) ? `<button class="btn small secondary" data-action="message-done">${m.repeating ? 'Done today' : 'Remove'}</button>` : ''}</div>`;
+        <div class="faint msg-meta">${esc([Array.isArray(m.who) ? 'for ' + m.who.map(e => memberName(m.space, e)).join(', ') : 'for everyone', whenText(m, x), m.alert ? `alert ${m.alert}` : '', m.by ? 'from ' + m.by : ''].filter(Boolean).join(' · '))}</div></div>
+      ${x && canChangeMessage(m) ? `<button class="btn small secondary" data-action="message-done">${m.repeating ? 'Done today' : 'Remove'}</button>` : ''}</div>`;
   let html = `<div class="view-head"><h1>Messages</h1>${canPost ? `<button class="btn small primary" data-action="announce">${icon.plus(14)} New message</button>` : ''}</div>
     <div class="view-sub">Shown on the Board for the days you choose, or on a schedule, to everyone or to the people you pick.</div>`;
   for (const sp of spaces) {
@@ -397,6 +404,8 @@ export function viewMessages(): string {
   if (!spaces.length) html += `<div class="empty"><div class="big">Messages are for shared Spaces</div></div>`;
   return html;
 }
+
+const ALERT_MINUTES = [10, 30, 60, 120];
 
 /** Emojis offered under a message's text: the usual chat faces and hearts, then family things. */
 const EMOJI_FACES = ['😘', '🥰', '😍', '😊', '😂', '😅', '😉', '😎', '🤗', '🥳', '😢', '😭', '😮', '🤔', '😴', '🙏', '👍', '👏', '💪', '❤️', '💕', '💋'];
@@ -421,12 +430,12 @@ export function messageDialog(first?: string, id?: string): void {
   const rule = old?.repeating ? weekdayRule(old.at) : null;
   const rawRule = old?.repeating && !rule ? old.at : null; // a rule the picker cannot show: edited as text
   let mode: 'days' | 'repeat' = old?.repeating ? 'repeat' : 'days';
+  const oldAlert = parseAlert(old?.alert);
   const box = el(`<div class="modal dialog"><h2>${old ? 'Message' : 'Message to the family'}</h2>
     ${!old && targets.length > 1 ? `<label class="field"><span>Space</span><select data-r="space">${targets.map(s => `<option value="${esc(s.id)}"${s.id === space ? ' selected' : ''}>${esc(s.name)}</option>`).join('')}</select></label>` : ''}
     <label class="field"><span>Text</span><input type="text" name="text" maxlength="120" placeholder="Cutlets in the fridge" value="${esc(old?.title ?? '')}"></label>
     ${[EMOJI_FACES, EMOJI_THINGS].map(row => `<div class="emoji-row">${row.map(x => `<button type="button" class="emoji" data-emoji="${x}">${x}</button>`).join('')}</div>`).join('')}
-    <div class="field"><span>For</span><div class="people" data-r="people"></div>
-      <span class="faint">Nobody selected: everyone</span></div>
+    <div class="field"><span>For</span><div class="people" data-r="people"></div></div>
     <div class="field"><span>When</span><div class="people"><button class="person-toggle" data-mode="days">From now</button><button class="person-toggle" data-mode="repeat">Repeats</button></div></div>
     <div data-r="days" class="field"><div class="people">${[1, 2, 3, 7].map(n => `<button class="person-toggle" data-days="${n}">${n}d</button>`).join('')}</div>
       <span class="faint" data-r="until"></span></div>
@@ -438,6 +447,10 @@ export function messageDialog(first?: string, id?: string): void {
       <label class="field"><span>Notes for the planner</span><textarea name="notes" rows="2" placeholder="Only on music school Saturdays: see context/…">${esc(old?.notes ?? '')}</textarea></label>
       <div class="faint">The planner skips days from the Space's context; a day is also skipped by tapping it done.</div>
     </div>
+    <div class="field"><span>Alert on the board</span><div class="people"><button class="person-toggle" data-alert="off">Off</button><button class="person-toggle" data-alert="on">Beep</button></div></div>
+    <div data-r="alert" class="field"><div class="msg-times"><label><span>From</span><input type="time" name="alert-at" value="${esc(oldAlert?.time ?? '')}"></label></div>
+      <div class="people">${ALERT_MINUTES.map(n => `<button class="person-toggle" data-alert-min="${n}">${n < 60 ? `${n} min` : `${n / 60} h`}</button>`).join('')}</div>
+      <span class="faint">A big notice over the whole board and a beep every 2 minutes, until someone taps Done.</span></div>
     <div class="dialog-foot">${old ? '<button class="btn danger" data-r="delete">Delete</button><span style="flex:1"></span>' : ''}<button class="btn secondary" data-r="cancel">Cancel</button><button class="btn primary" data-r="ok">${old ? 'Save' : 'Post'}</button></div></div>`);
   const layer = openLayer(box);
   const $ = <T extends HTMLElement>(sel: string) => box.querySelector<T>(sel)!;
@@ -454,9 +467,13 @@ export function messageDialog(first?: string, id?: string): void {
     };
   });
   const people = () => {
+    // All (everyone) or the people picked: picking someone turns All off, nobody left turns it on
     const sel = new Set(Array.isArray(old?.who) ? old.who : []);
-    $('[data-r=people]').innerHTML = spaceOf(space!)!.members.map(m => `<button class="person-toggle${sel.has(m.email) ? ' on' : ''}" data-email="${esc(m.email)}">${esc(m.name)}</button>`).join('');
-    box.querySelectorAll<HTMLElement>('.person-toggle[data-email]').forEach(b => { b.onclick = () => b.classList.toggle('on'); });
+    $('[data-r=people]').innerHTML = `<button class="person-toggle${sel.size ? '' : ' on'}" data-all>All</button>`
+      + spaceOf(space!)!.members.map(m => `<button class="person-toggle${sel.has(m.email) ? ' on' : ''}" data-email="${esc(m.email)}">${esc(m.name)}</button>`).join('');
+    const all = $('[data-all]'), each = [...box.querySelectorAll<HTMLElement>('.person-toggle[data-email]')];
+    all.onclick = () => { all.classList.add('on'); each.forEach(b => b.classList.remove('on')); };
+    each.forEach(b => { b.onclick = () => { b.classList.toggle('on'); all.classList.toggle('on', !each.some(x => x.classList.contains('on'))); }; });
   };
   people();
   const pick = box.querySelector<HTMLSelectElement>('[data-r=space]');
@@ -480,6 +497,18 @@ export function messageDialog(first?: string, id?: string): void {
   box.querySelectorAll<HTMLElement>('[data-mode]').forEach(b => { b.onclick = () => setMode(b.dataset.mode as typeof mode); });
   setMode(mode);
   const val = (name: string) => box.querySelector<HTMLInputElement | HTMLTextAreaElement>(`[name=${name}]`)?.value.trim() ?? '';
+  // alert: off, or from a time for some minutes; the time defaults to the start of the message
+  let alertOn = !!oldAlert, alertMin = oldAlert?.minutes ?? 30;
+  const showAlert = () => {
+    box.querySelectorAll<HTMLElement>('[data-alert]').forEach(x => x.classList.toggle('on', (x.dataset.alert === 'on') === alertOn));
+    box.querySelectorAll<HTMLElement>('[data-alert-min]').forEach(x => x.classList.toggle('on', Number(x.dataset.alertMin) === alertMin));
+    $('[data-r=alert]').hidden = !alertOn;
+    const t = $<HTMLInputElement>('input[name=alert-at]');
+    if (alertOn && !t.value) t.value = (mode === 'repeat' ? val('from') : '') || nowLocal().slice(11, 16);
+  };
+  box.querySelectorAll<HTMLElement>('[data-alert]').forEach(b => { b.onclick = () => { alertOn = b.dataset.alert === 'on'; showAlert(); }; });
+  box.querySelectorAll<HTMLElement>('[data-alert-min]').forEach(b => { b.onclick = () => { alertMin = Number(b.dataset.alertMin); showAlert(); }; });
+  showAlert();
   const save = async () => {
     const title = input.value.trim();
     if (!title) return input.focus();
@@ -498,6 +527,9 @@ export function messageDialog(first?: string, id?: string): void {
       fields = old && !old.repeating ? { until } : { at: null, until, notes: val('notes') || null }; // a new one-off shows from now
       if (!old || old.repeating) fields.at = nowLocal();
     }
+    const alertAt = val('alert-at');
+    if (alertOn && !alertAt) return toast('Pick the time the alert starts');
+    fields.alert = alertOn ? alertText({ time: alertAt, minutes: alertMin }) : null;
     layer.close();
     if (old) await mutate(null, () => api('PATCH', `/api/messages/${enc(space!)}`, { id: old.id, title, who, ...fields }));
     else await mutate(null, () => api('POST', `/api/messages/${enc(space!)}`, { title, who, ...fields }));

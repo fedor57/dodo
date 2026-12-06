@@ -95,6 +95,29 @@ export function currentMessages(messages: BoardMessage[], plans: Plan[], now: st
   return out;
 }
 
+/** `alert` of a message: when the modal and the beeping start (on the day it shows) and for how
+ * many minutes. "07:45 30m", "7:45 1h", "07:45" (DEFAULT_ALERT minutes). */
+export interface Alert { time: string; minutes: number }
+export const DEFAULT_ALERT = 30;
+export function parseAlert(v: unknown): Alert | null {
+  const m = /^(\d{1,2}):(\d{2})(?:\s+(\d+)\s*(m|min|h))?$/.exec(String(v ?? '').trim());
+  if (!m || +m[1]! > 23 || +m[2]! > 59) return null;
+  const minutes = m[3] ? +m[3] * (m[4] === 'h' ? 60 : 1) : DEFAULT_ALERT;
+  return minutes > 0 && minutes <= 24 * 60 ? { time: `${m[1]!.padStart(2, '0')}:${m[2]}`, minutes } : null;
+}
+export const alertText = (a: Alert): string => `${a.time} ${a.minutes % 60 === 0 ? `${a.minutes / 60}h` : `${a.minutes}m`}`;
+
+const plusMinutes = (stamp: string, n: number): string => new Date(Date.parse(stamp.replace(' ', 'T') + ':00Z') + n * 60000).toISOString().slice(0, 16).replace('T', ' ');
+
+/** Messages on show whose alert is on at `now`: its time on the day the message is for, for its
+ * minutes (not past the message's own window). */
+export const alerting = (showing: Showing[], now: string): Showing[] => showing.filter(x => {
+  const a = parseAlert(x.message.alert);
+  if (!a) return false;
+  const from = `${now.slice(0, 10)} ${a.time}`;
+  return now >= from && now < plusMinutes(from, a.minutes);
+});
+
 /** A one-off whose time has passed: removed at the next change of messages. */
 export const isExpired = (m: BoardMessage, now: string): boolean => { const w = oneOffWindow(m); return !!w?.to && now > w.to; };
 
