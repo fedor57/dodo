@@ -7,3 +7,6 @@ data/
 node_modules/
 .DS_Store
 public/dist/
+
+# Local docs: old build specs and ideas not built yet (not for the public repo)
+docs/local/

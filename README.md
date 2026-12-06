@@ -1,6 +1,6 @@
 # dodo
 
-A small self-hosted **personal (and family) secretary**: private git repos are the truth, GitHub issues are the inbox, and a clean, mobile-first web app is the view (inspired by classic task managers). See [docs/requirements.md](docs/requirements.md).
+A small self-hosted **personal (and family) secretary**: private git repos are the truth, GitHub issues are the inbox, and a clean, mobile-first web app is the view (inspired by classic task managers), with family dashboards and an E Ink wall board. Why it is shaped this way: [docs/product.md](docs/product.md); the files: [docs/storage-format.md](docs/storage-format.md); all docs: [docs/](docs/README.md).
 
 TypeScript, run directly by Node (≥ 23.6, type stripping) with git. Two packages: `esbuild` bundles the web UI into `public/dist/` (the server does it on start) and `typescript` checks types (`npm test`).
 
@@ -14,7 +14,7 @@ node scripts/init-space.ts data/spaces/personal --name Personal --owner you@exam
   --timezone Europe/London [--remote git@github.com:you/dodo-personal.git]
 
 # 2. Optional: import from a Todoist backup (put the zip, todoist-projects-tree.json and delta-*.json
-#    into data/spaces/personal/import/todoist/ first; see docs/todoist-backup-format.md)
+#    into data/spaces/personal/import/todoist/ first; see scripts/todoist-backup-format.md)
 node scripts/import-todoist.ts data/spaces/personal --commit
 
 # 3. Configure and run
@@ -30,16 +30,22 @@ For local use set `"auth": {"mode": "dev", "devEmail": "you@example.com"}` in `d
 |---|---|
 | `server/server.ts` | Starts the server: config, Spaces, routes, UI build, HTTP, the background sync timer |
 | `server/config.ts`, `server/identity.ts`, `server/errors.ts` | Loading the config; who is asking (API tokens, OAuth, Cloudflare Access) and which Spaces they see; `HttpError` / `fail` |
-| `server/api/` | The JSON API (§7 of the requirements): `router.ts`, `input.ts` (checks of what clients send), `shape.ts` (the API's view of a Space), `routes/` (one file per group of routes) |
-| `server/http/` | Static files and CSP (`static.ts`), request bodies and JSON answers (`io.ts`), the remote MCP and its OAuth endpoints (`mcp.ts`) |
+| `server/api/` | The JSON API: `router.ts`, `input.ts` (checks of what clients send), `shape.ts` (the API's view of a Space), `routes/` (one file per group of routes) |
+| `server/http/` | Static files and CSP (`static.ts`), request bodies and JSON answers (`io.ts`), the remote MCP and its OAuth endpoints (`mcp.ts`), the wall board's routes (`board.ts`) |
 | `server/store.ts` | A Space = git working copy in [storage v3](docs/storage-format.md) (one YAML file per task, content only; created / updated from git); in-memory model, one commit per change (writes, moves, link rewrites), pull --rebase / push, newest file wins on conflicts |
 | `server/engine.ts` | Task / project / section operations on paths: create, rename and move (with sub-tasks and `[[links]]`), complete (recurring → next date + log), sparse ordering, archive |
-| `server/format.ts` | The file format: YAML subset, slugs, local dates, task / `project.yaml` / `space.yaml` files, links |
+| `server/format.ts`, `server/kinds/` | The file formats: slugs, local dates, `project.yaml` / `space.yaml`, links; one module per kind of record (task and routine, plan file, message, calendar event) |
+| `server/plans.ts`, `server/messages.ts` | Changes to plan files (done, skip, move lines) and to messages (post, dismiss: a one-off goes, a repeating one is done for the day) |
+| `server/calendar.ts`, `server/weather.ts` | Calendars as a read-only source (iCal → `sources/calendar/`); weather for the board |
+| `server/board.ts`, `server/light.ts` | The wall board: server-rendered E Ink pages, fitted, never scrolling ([server/board.md](server/board.md)); its frontlight over ADB |
+| `server/events.ts` | In-process events between parts that should not import each other (a board touch → the light) |
 | `server/github.ts` | Bot access to GitHub: GitHub App installation tokens or `GITHUB_TOKEN`; issues for the capture box |
 | `ui/` | The web app (TypeScript, vanilla DOM), bundled by esbuild into `public/dist/` |
 | `public/` | What the browser loads: `index.html`, `app.css` (design tokens, see [docs/design.md](docs/design.md)), icons, the bundle |
-| `shared/` | Shared by the UI, server, MCP and scripts: the API types, dates + EN/RU parsing + recurrence, quick-add parser, ordering |
-| `scripts/` | `init-space.ts`, `import-todoist.ts` (a Todoist backup → Space files), `validate.ts` (schemas, folders, sections, file names, links; `--fix`) |
+| `shared/` | Shared by the UI, server, MCP and scripts: the API types, dates + EN/RU parsing + recurrence, quick-add parser, ordering; the routine fields (`rhythm.ts`), plan lines (`lines.ts`), the day of a person or a family (`day.ts`), when messages show (`messages.ts`) |
+| `mcp/` | The MCP server for agents (stdio `dodo-mcp.ts`; the same tools at `/mcp`): tools, the `secretary` prompt, the guides for agents (`guide/`) |
+| `scripts/` | `init-space.ts`, `import-todoist.ts` (a Todoist backup → Space files, [format](scripts/todoist-backup-format.md)), `validate.ts` (schemas, folders, sections, file names, links; `--fix`), `create-token.ts`, `board-token.ts` |
+| `deploy/` | Hosting on a Mac behind Cloudflare Tunnel + Access, launchd agents, [setting up a wall board](deploy/board.md) |
 | `schemas/` | JSON Schemas for the frontmatter of tasks and project READMEs, and for `space.yaml` |
 | `examples/space-template/` | What a new Space repo starts with: `AGENTS.md`, issue templates |
 | `skills/dodo-space/` | Claude Code skill for editing a Space repo directly (format, renames, links, validation) |
@@ -107,6 +113,8 @@ ln -s "$PWD/skills/dodo-space" ~/.claude/skills/  # install the skill for Claude
 Done: sidebar with Spaces/favorites/nested projects and counts, Inbox / Today (overdue + reschedule, filter chips) / Upcoming (week strip, days) / Project (sections, subtasks sorted by priority and closeness of the deadline or date, drag to another section or onto a sidebar project to move) / Search (Cyrillic-aware) / Space overview per person / Secretary (capture → issue, open issues with state); quick add with live EN/RU parsing, inline highlights and chips; date picker (natural language, quick options, calendar, time, repeat); project picker; task detail (title, markdown description, subtasks, comments, project/date/deadline/priority/assignee/source, prev/next, duplicate, copy link, delete); complete with undo, recurring tasks move to the next date; projects and sections CRUD; light/dark/system theme; mobile drawer, FAB, bottom sheets, swipe right to complete / left to schedule; installable icon + manifest; keyboard `q`, `/`, `g i|t|u|s`, `Esc`; import from Todoist backup; storage v3 (plain YAML, content only, path ids, `[[links]]`, archive) with migration from v1 and v2; schemas + validator; git sync with merge.
 
 Secretary: capture box, requests with whose turn it is, the thread and replies in the app, MCP tools for processing requests (stdio and remote with OAuth).
+
+Dashboards (v1.0, December 2026): routines with a pressure (`at`, `cadence`, `aim`), week plan files with day lines, `who` and `name`; the personal Board, the family Board (a column per person), person and family weeks, the Plan of a Space, Review; calendars as a read-only source; messages for the board (one-off or repeating, with alerts); the E Ink wall board (device token, layouts, night screen, frontlight, weather, change polling, a service worker for outages); MCP tools for plans, events and messages.
 
 Not yet: webhooks (polls every 45 s instead), offline cache, task drag-and-drop on mobile, browsing `archive/` in the app, automatic secretary runs for capture-box requests.
 

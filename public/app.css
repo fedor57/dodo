@@ -423,7 +423,7 @@ mark { background: var(--accent-soft); color: inherit; border-radius: 2px; }
   .capture textarea, .search-box input, .dp input.dp-text, .detail-desc textarea, .comment-input textarea, .qa-desc { font-size: 16px; }
 }
 
-/* ---------- dashboards (docs/dashboard.md): boxes, list lines, the fitted flow, family columns, person week ---------- */
+/* ---------- dashboards (ui/dashboard.ts): boxes, list lines, the fitted flow, family columns, person week ---------- */
 .box { display: flex; align-items: flex-start; gap: 6px; margin: 0 0 6px; padding: 6px 6px 6px 10px; break-inside: avoid;
   background: var(--raised); border: 1px solid var(--border); border-left: 4px solid var(--band, var(--border)); border-radius: 10px; color: inherit; text-decoration: none; }
 [data-fit] > [hidden] { display: none !important; }

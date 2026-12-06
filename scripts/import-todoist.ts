@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// One-time import of a Todoist CSV backup into a Space repo (see docs/todoist-backup-format.md).
+// One-time import of a Todoist CSV backup into a Space repo (see scripts/todoist-backup-format.md).
 // Usage: node scripts/import-todoist.ts <space-dir> [--from <dir>] [--commit]
 //   --from  folder with the backup zip, todoist-projects-tree.json and optional delta-*.json
 //           (default: <space-dir>/import/todoist)
@@ -357,7 +357,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const csvFiles = fs.readdirSync(tmp).filter(n => n.endsWith('.csv')).sort()
     .map(name => ({ name, text: fs.readFileSync(path.join(tmp, name), 'utf8') }));
   fs.rmSync(tmp, { recursive: true, force: true });
-  // The tree and delta files are written by hand for the import (docs/todoist-backup-format.md): taken as they are.
+  // The tree and delta files are written by hand for the import (scripts/todoist-backup-format.md): taken as they are.
   const read = (f: string): unknown => (files.includes(f) ? JSON.parse(fs.readFileSync(path.join(from, f), 'utf8')) : null);
   const deltaFile = files.filter(f => /^delta-.*\.json$/.test(f)).sort().pop();
   // "Todoist backup 2026-11-23 1021 UTC.zip" -> 2026-11-23T10:21:00Z

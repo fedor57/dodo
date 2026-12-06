@@ -1,4 +1,4 @@
-// The wall board (docs/board.md, docs/dashboard.md §5.2-§5.4): server-rendered HTML for an E Ink
+// The wall board (server/board.md): server-rendered HTML for an E Ink
 // screen of 2200 x 1650, in black and white. One page per state: the family day (All + a column per
 // member), a person's week, and the night screen. Days come from shared/day.ts, like the web
 // dashboards; this file decides what fits and draws it. Sizes are design pixels: 1rem = 10 px of
@@ -126,7 +126,7 @@ const hasRest = (e: DayEntry, compact: boolean): boolean => !!timeAndRest(e).res
 /** What of a band is shown in a column: boxes (some shrunk), list lines, and what is left out. */
 interface Fit { boxes: { e: DayEntry; shrunk: boolean }[]; lines: DayEntry[]; moreBoxes: number; moreLines: number; height: number }
 
-/** Cut a band to a height (dashboard.md §5.4): list lines beyond 4 → "+N"; done boxes shrink to
+/** Cut a band to a height (server/board.md, Fitting): list lines beyond 4 → "+N"; done boxes shrink to
  * half; then list lines go; then the last boxes, behind "+N more". */
 function fitBand(boxes: DayEntry[], lines: DayEntry[], width: number, max: number, compact = false, tight = false): Fit {
   const f: Fit = { boxes: boxes.map(e => ({ e, shrunk: false })), lines: lines.slice(0, 4), moreBoxes: 0, moreLines: Math.max(0, lines.length - 4), height: 0 };
@@ -256,7 +256,7 @@ function weatherHtml(w: WeatherNow | null): string {
   return `<div class="weather"><div class="wnow">${w.temp}°${w.rainFrom ? ` <span class="rain">☂ ${esc(w.rainFrom)}</span>` : ''}</div><div class="wsub">max ${w.max}° · min ${w.min}° · ${esc(w.updated)}</div></div>`;
 }
 
-/** What of a family column is shown (dashboard.md §5.2, like the web Board): messages, today's
+/** What of a family column is shown (like the web Board): messages, today's
  * Schedule boxes, today's To do boxes, then Tomorrow (lines with times) and Coming up (the days
  * after, lines with the weekday, no times), cut to the height. */
 interface Lines { lines: DayEntry[]; more: number }
@@ -430,7 +430,7 @@ const gridCss = (cols: number, rows: number[]): string =>
   + Array.from({ length: cols }, (_, i) => `[data-c="${i + 1}"]{grid-column:${i + 1}}`).join('')
   + rows.map((_, i) => `[data-r="${i + 1}"]{grid-row:${i + 1}}`).join('');
 
-/** Something the board calls out over the whole page (docs/board.md, Alerts): huge, with one button that
+/** Something the board calls out over the whole page (server/board.md, Alerts): huge, with one button that
  * does it (posts `fields` to `action`), and a beep every 2 minutes until then. Messages for now;
  * the shape fits any entry of the day. */
 interface Callout { strip: string; title: string; action: string; fields: Record<string, string> }

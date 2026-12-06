@@ -1,4 +1,4 @@
-// The wall boards' frontlights (docs/board.md §1): a touch on a board (the boardTouch event) turns
+// The wall boards' frontlights (deploy/board.md, Frontlight): a touch on a board (the boardTouch event) turns
 // its light on, and it goes off some minutes after the last touch. Configured on its own (config
 // `lights`) and reached only through the event: the board code does not know about it, and its
 // failures (the device away, ADB off) only reach the log. A web page cannot reach a Boox frontlight, and SELinux

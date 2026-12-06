@@ -13,7 +13,7 @@ Code, docs and the format specification: https://github.com/fedor57/dodo (`docs/
 ## The format in one minute
 - `space.yaml`: name, timezone, members (`email`, `name`, `role`), top-level project `order`.
 - `inbox/<task>.yaml` and `projects/<slug>/<task>.yaml`: one task per file. A project is a folder with `project.yaml`; sub-tasks of `x.yaml` live in `x/`.
-- A task holds content only: `title`, `due` (`YYYY-MM-DD` or `YYYY-MM-DD HH:MM`), `repeat`, `priority` (`p1`–`p3`), `section`, `deadline`, `assignee`, `source`, `done`, `notes`, `comments`. Don't write `created` or `updated`: git knows them.
+- A task holds content only: `title`, `due` (`YYYY-MM-DD` or `YYYY-MM-DD HH:MM`), `repeat`, `priority` (`p1`–`p3`), `section`, `deadline`, `who`, `source`, `done`, `notes`, `comments`; routines add `at`, `cadence`, `aim` and friends (see the format specification). Don't write `created` or `updated`: git knows them.
 - File names are slugs of the title. A task's id is its path, and links are `[[projects/home/fix-the-sink]]`. Renames and moves are `git mv` plus a link rewrite, in one commit.
 
 ## Rules

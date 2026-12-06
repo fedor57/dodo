@@ -25,7 +25,7 @@ repeat: every 25th         # recurrence phrase; due is the current occurrence
 priority: p2               # p1 / p2 / p3; omit for none
 section: Plan              # one of the project's sections
 deadline: 2026-12-31       # the hard date
-assignee: Sam              # a member's name, or [Sam, Robin] for a shared task (one done for all)
+who: Sam                   # who it concerns: a member's name, [Sam, Robin], or All (one done for all); older files say assignee
 source: https://example.com/issue/12   # a URL or a word
 notes: |
   Markdown text. Link other items as [[projects/money/pay-council-tax]].
@@ -33,6 +33,7 @@ comments:
   - Alex, 2026-11-27 15:02: Called, they are waiting.
 ```
 - Content only. Omit empty fields and defaults. Only `title` matters.
+- Routines (`at`, `cadence`, `aim`, `days`, `slot`, `effort`, `rotate`, `until`), plan files (`plan/<week>.yaml` day lines), messages (`messages/`) and calendar events (`sources/calendar/`, written only by the sync): see `docs/storage-format.md`.
 - Never write `created` or `updated`: git knows them (they appear only in imported files, for dates far older than the import).
 - No order field: lists sort by priority, then closeness of the deadline (or due date), then file name.
 - Completed: `done: YYYY-MM-DD HH:MM`. A recurring task is not marked done: move `due` to the next occurrence and append `- YYYY-MM-DD HH:MM [[path]] Title` to `log/YYYY-MM.md`.

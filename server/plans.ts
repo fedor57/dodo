@@ -1,6 +1,6 @@
 // Changes to plan files, inside one change (tx) like engine.ts. Done is stored
 // once: completing a line that points to a one-off task completes the task; the line itself gets
-// `done` only for routines, sources and free text (docs/items-and-plan.md §6.1).
+// `done` only for routines, sources and free text (docs/storage-format.md, Plan files).
 import { fail } from './errors.ts';
 import { localStamp } from './format.ts';
 import { completeTask, reopenTask, taskAt } from './engine.ts';

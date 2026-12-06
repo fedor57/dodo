@@ -1,13 +1,15 @@
-# dodo: docs for the build
+# dodo: docs
 
-Reference material for building **dodo**, a small self-hosted task manager and personal secretary. Collected on 2026-11-27.
-This folder is safe for the **public** code repo: it contains no personal data.
+Safe for the **public** code repo: no personal data. How each part works is documented next to its
+code: module headers, and `.md` files beside the code where a header is not enough.
 
 | File | What |
 |---|---|
-| [requirements.md](requirements.md) | Concept (personal secretary: repos = truth, issues = inbox, web = view), Spaces, repos, issue workflow, agent, concurrency, hosting, API, MVP features, family/school use case, risks, open questions |
-| [design.md](design.md) | dodo's design system: tokens (color, type, spacing), icon, components (sidebar, task row, quick add, pickers, task detail, mobile) |
-| [todoist-backup-format.md](todoist-backup-format.md) | Todoist CSV backup format, what's missing from it, import mapping |
-| [drafts/recur.js](drafts/recur.js) | Original draft of the EN/RU date parser. Superseded by `public/lib/dates.js` (fixes: time no longer swallows trailing spaces or counts as a recurrence interval). |
+| [product.md](product.md) | The product: a secretary over git, the kinds of records, pressure instead of plans, efforts over piles, each fact once, who it concerns, surfaces, messages and alerts, privacy |
+| [storage-format.md](storage-format.md) | The files of a Space repo: tasks and routines, projects, plans, messages, calendar events, `context/`, `space.yaml`, ordering, links, validation |
+| [design.md](design.md) | The web app's design system: tokens, icon, components |
+| [../server/board.md](../server/board.md) | The wall board: pages, fitting, signals, alerts, staying up to date |
+| [../deploy/README.md](../deploy/README.md), [../deploy/board.md](../deploy/board.md) | Hosting on a Mac behind Cloudflare; setting up a wall board |
+| [../scripts/todoist-backup-format.md](../scripts/todoist-backup-format.md) | Todoist's backup format and how the import maps it |
 
-Personal material (the backup zip, screenshots of real tasks, project tree, changes since the backup) is in `../_private/`, which is git-ignored here and is meant to go into the private data repo as `import/todoist/`.
+`docs/local/` is git-ignored: old build specs and ideas not built yet, kept on the owner's machine.

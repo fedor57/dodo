@@ -1,4 +1,4 @@
-// Calendars as a read-only source (docs/items-and-plan.md §5): the server reads a calendar's secret
+// Calendars as a read-only source (docs/storage-format.md, Calendar events): the server reads a calendar's secret
 // iCal address (data/config.json `calendars`) and keeps sources/calendar/<id>/ in the Space in step
 // with it, one file per event or recurring series, in one commit per sync that changed something.
 // Only events with an occurrence from two weeks ago to half a year ahead are kept; the rest of the

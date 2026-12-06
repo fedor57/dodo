@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Create the device token of a wall board (docs/board.md §2). The token goes to a private file
+// Create the device token of a wall board (deploy/board.md). The token goes to a private file
 // (mode 600) and is never printed; the config keeps only its SHA-256. Restart the server afterwards,
 // then open https://<server>/board?token=<the token> once on the device.
 // Usage: node scripts/board-token.ts --space <family space> [--name kitchen] [--out ~/.config/dodo/board-kitchen.token] [--config data/config.json]

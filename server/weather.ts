@@ -1,4 +1,4 @@
-// Weather for the wall board (docs/board.md §6): Open-Meteo (free, no key), fetched at most every
+// Weather for the wall board (server/board.md): Open-Meteo (free, no key), fetched at most every
 // 30 minutes per place and kept in memory. A failed fetch gives null: the board renders without it.
 
 export interface WeatherNow {

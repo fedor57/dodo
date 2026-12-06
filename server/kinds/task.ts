@@ -1,5 +1,5 @@
 // Tasks and routines: one .yaml file each under inbox/ or projects/ (docs/storage-format.md,
-// docs/items-and-plan.md §4). A routine is a task with a pressure that repeats (`at` with a
+// Task file and Routines). A routine is a task with a pressure that repeats (`at` with a
 // recurrence, `cadence`, `aim`); it is never done itself, only its occurrences in plan files.
 import { parseYaml, dumpYaml } from '../yaml.ts';
 import { basename, str, names, oneOrList, bad, trimEnd, multiline, normStamp, parseComments, commentsOut } from '../format.ts';

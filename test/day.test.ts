@@ -1,4 +1,4 @@
-// Assembling a day (docs/dashboard.md §2-§3) on a fixture family Space: one week (2026-W49,
+// Assembling a day (shared/day.ts) on a fixture family Space: one week (2026-W49,
 // Mon 30 Nov - Sun 6 Dec) with every kind of entry. "Today" is Friday 4 December.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

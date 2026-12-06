@@ -1,4 +1,4 @@
-// Messages (docs/items-and-plan.md §8): short notes for the family board ("Cutlets in the fridge",
+// Messages (docs/storage-format.md, Messages; docs/product.md §8): short notes for the family board ("Cutlets in the fridge",
 // "Ella, your pass"), one file each in messages/. Not tasks: "done" means no longer relevant.
 //
 //   at:     when it is shown: a date or a recurrence phrase (as a task's `at`), with an optional

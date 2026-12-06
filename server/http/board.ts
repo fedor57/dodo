@@ -1,4 +1,4 @@
-// The wall board over HTTP (docs/board.md §2, §6). Not behind the browser sign-in: a device token
+// The wall board over HTTP (server/board.md; setup: deploy/board.md). Not behind the browser sign-in: a device token
 // opens it (config.boards; only its SHA-256 is kept). The token comes once in the URL
 // (/board?token=…), is kept in a cookie for /board only, and can read the board and mark its
 // entries done, nothing else:

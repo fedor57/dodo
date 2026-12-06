@@ -1,5 +1,5 @@
 // Plan files: plan/<period>.yaml, one per week ("2026-W49": day lines and the week's goals), month
-// ("2026-12") or year ("2026"): goals in todo / doing / done (docs/items-and-plan.md §6). Kept
+// ("2026-12") or year ("2026"): goals in todo / doing / done (docs/storage-format.md, Plan files). Kept
 // forever: they are the history. A line dodo cannot read is kept as written; when dodo next writes
 // the file, it moves the line into `comments` with the reason, so nothing is lost and a person or
 // an agent can fix it.

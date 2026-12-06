@@ -35,7 +35,7 @@ export interface Comment {
 /** Who a record concerns: everyone ('all') or members' emails; null = not decided yet (shown as everyone). */
 export type People = 'all' | string[];
 
-/** The rhythm of a task or routine, as written in its file (docs/items-and-plan.md §4); shared/rhythm.ts parses it. */
+/** The rhythm of a task or routine, as written in its file (docs/storage-format.md, Routines); shared/rhythm.ts parses it. */
 export interface TaskRhythm {
   /** fixed time: "2026-12-03 10:00", "every tue 17:00" */
   at: string | null;
@@ -304,7 +304,7 @@ export interface PlanOp {
   review?: string | null;
 }
 
-/** A message for the board (messages/<name>.yaml, docs/items-and-plan.md §8). */
+/** A message for the board (messages/<name>.yaml, docs/storage-format.md, Messages). */
 export interface BoardMessage {
   space: string;
   /** its path without ".yaml": "messages/ella-pass" */

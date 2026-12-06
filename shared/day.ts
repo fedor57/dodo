@@ -1,4 +1,4 @@
-// The day of a family or a person (docs/dashboard.md §2-§3): one function for every surface (the
+// The day of a family or a person (docs/product.md §3, §7): one function for every surface (the
 // personal and family dashboards, the wall board, the person week). It gives a sensible day
 // without the planner; plan lines refine it.
 //
@@ -10,11 +10,11 @@
 //  Items with `until` stop after that date (the plan for them ends there).
 //  3. Plan lines of D: placements, sizes, additions, free text. Routines with a cadence or an aim
 //     appear only through plan lines.
-//  5. Calendar events (sources/calendar/): each occurrence on its day, all-day ones first. They
-//     are never carried over; a plan line can mark one done or skipped, or move it in the day.
 //  4. Carried over (only when the surface does not show the earlier days): undone items of the
 //     days since the previous Monday, by pressure: deadline and cadence until done or re-planned,
 //     no pressure or free text for 3 days, `at` and `aim` never.
+//  5. Calendar events (sources/calendar/): each occurrence on its day, all-day ones first. They
+//     are never carried over; a plan line can mark one done or skipped, or move it in the day.
 // A plan line in this or the next week that points to a one-off task moves it: the task no longer
 // lands by its own `due` / `at`.
 import { addDays, fromYmd, ymd } from './dates.ts';

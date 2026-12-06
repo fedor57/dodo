@@ -1,4 +1,4 @@
-// Dashboards (docs/dashboard.md): the personal dashboard (Today), the family dashboard (a shared
+// Dashboards (docs/product.md §7): the personal dashboard (Today), the family dashboard (a shared
 // Space's Overview), the person week, and the Overdue screen. Days are assembled by shared/day.ts;
 // this file lays them out with the building blocks: box, list line, message box.
 import { S, tkey, taskByKey, spaceOf, projectOf, writable, todayStr, memberName, openTasks, concerns, enc } from './core.ts';

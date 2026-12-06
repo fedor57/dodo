@@ -1,4 +1,4 @@
-// Plan lines (docs/items-and-plan.md §6.1): day lines and goals. A line is short text that a
+// Plan lines (docs/storage-format.md, Plan files): day lines and goals. A line is short text that a
 // person or an agent writes without a form:
 //
 //   <what> [@slot | @HH:MM] [+person ...] [effort] [!] [done <stamp> | skipped [reason]] [-- note]

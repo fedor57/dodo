@@ -1,5 +1,5 @@
 // Calendars as a source: recurrence rules, iCal and Google events to files, the sync, and events
-// in the day assembly (docs/items-and-plan.md §5).
+// in the day assembly (docs/storage-format.md, Calendar events).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

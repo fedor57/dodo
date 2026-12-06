@@ -68,7 +68,7 @@ export interface TaskFile {
   extra: YamlMap;
 }
 
-/** A plan file: plan/<period>.yaml (docs/items-and-plan.md §6). A week has day lines and may
+/** A plan file: plan/<period>.yaml (docs/storage-format.md). A week has day lines and may
  * have goals; a month or a year has goals. Lines dodo cannot read are kept as written (BadLine)
  * and moved into `comments` the next time dodo writes the file. */
 export interface PlanFile {
@@ -178,7 +178,7 @@ export interface SpaceMember {
   [key: string]: Yaml | undefined;
 }
 
-/** Day planning in a Space: off, or week files with day lines (docs/items-and-plan.md §9). */
+/** Day planning in a Space: off, or week files with day lines (docs/storage-format.md, space.yaml). */
 export type PlanMode = 'off' | 'week';
 
 /** space.yaml */
@@ -241,7 +241,7 @@ export interface Config {
   calendars?: CalendarConfig[];
   /** the Google OAuth client (a downloaded client JSON file), for connecting Google accounts */
   google?: { clientFile: string };
-  /** wall boards (docs/board.md): each opened with its own device token */
+  /** wall boards (server/board.md, deploy/board.md): each opened with its own device token */
   boards?: BoardConfig[];
   /** the boards' frontlights, set over ADB on the local network (server/light.ts) */
   lights?: LightConfig[];

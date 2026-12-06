@@ -1,4 +1,4 @@
-// Messages for the board: messages/<name>.yaml, one file each (docs/items-and-plan.md §8; the
+// Messages for the board: messages/<name>.yaml, one file each (docs/storage-format.md, Messages; the
 // rules of `at` and `until` are in shared/messages.ts). The keys follow a task file's.
 import { parseYaml, dumpYaml } from '../yaml.ts';
 import { str, trimEnd, multiline } from '../format.ts';

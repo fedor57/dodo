@@ -1,4 +1,4 @@
-// The new task fields' small languages (docs/items-and-plan.md §4) and plan periods: shared by
+// The new task fields' small languages (docs/storage-format.md, Routines) and plan periods: shared by
 // the server (parsing files), the day assembly and the UI. Pure functions, no I/O.
 import { addDays, fromYmd, pad, parseRecurrence, ymd, type Rule } from './dates.ts';
 
@@ -190,7 +190,7 @@ export const rhythmOf = (t: RhythmFields): Rhythm => ({
   rotate: ROTATE.find(r => r === t.rotate) ?? null,
 });
 
-/** What happens if it waits (docs/items-and-plan.md §4), in the order they win when several are set. */
+/** What happens if it waits (docs/product.md §3), in the order they win when several are set. */
 export type Pressure = 'at' | 'deadline' | 'cadence' | 'aim' | 'none';
 export const pressureOf = (r: Rhythm): Pressure => (r.at ? 'at' : r.deadline ? 'deadline' : r.cadence ? 'cadence' : r.aim ? 'aim' : 'none');
 

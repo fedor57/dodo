@@ -1,4 +1,4 @@
-// Plan lines, plan files and messages (docs/items-and-plan.md §6, §8).
+// Plan lines, plan files and messages (docs/storage-format.md, Plan files and Messages).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parsePlanLine, formatPlanLine, isBad, linkTarget, linkName, type PlanLine } from '../shared/lines.ts';
