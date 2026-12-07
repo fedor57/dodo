@@ -101,7 +101,7 @@ export async function serveBoard(app: App, req: IncomingMessage, res: ServerResp
   if (req.method === 'POST') {
     if (!sameOrigin(req)) return send(res, 403, '<p>Cross-site request</p>');
     const form = await readForm(req);
-    if (url.pathname === '/board/done') await markDone(app, b, String(form.key || ''));
+    if (url.pathname === '/board/done') await markDone(app, b, String(form.key || ''), typeof form.due === 'string' ? form.due : null);
     else if (url.pathname === '/board/dismiss') await dismiss(app, b, form);
     else if (url.pathname === '/board/touch') { app.events.emit('boardTouch', { board: b.name }); return send(res, 204, ''); }
     else return send(res, 404, '<p>Not found</p>');
@@ -138,8 +138,9 @@ async function render(app: App, b: BoardConfig, url: URL): Promise<{ status: num
 /** Commits from the board: no person (a tap could be anyone's), "Via: Board <name>". */
 const boardActor = (b: BoardConfig): Actor => ({ email: '', name: 'board', client: `Board ${b.name}`, request: null });
 
-/** Done or undo for one of today's entries: the task itself (one-offs), else its plan line. */
-async function markDone(app: App, b: BoardConfig, key: string): Promise<void> {
+/** Done or undo for one of today's entries: the task itself (one-offs), else its plan line. `due`:
+ * the task's date the page showed (a repeating task already past it is not completed again). */
+async function markDone(app: App, b: BoardConfig, key: string, due: string | null): Promise<void> {
   const d = boardDay(app, b);
   const e = d && findEntry(d, key);
   if (!d || !e) return; // gone meanwhile: the page shows the current state
@@ -149,7 +150,7 @@ async function markDone(app: App, b: BoardConfig, key: string): Promise<void> {
   if (m.kind === 'task') {
     const t = engine.findTask(s.data, m.id);
     if (e.done) await s.change(`Reopen task: ${short(t.title)}`, boardActor(b), (tx, data) => engine.reopenTask(tx, data, m.id, null));
-    else await s.change(`Complete task: ${short(t.title)}`, boardActor(b), (tx, data) => engine.completeTask(tx, data, m.id));
+    else await s.change(`Complete task: ${short(t.title)}`, boardActor(b), (tx, data) => engine.completeTask(tx, data, m.id, due));
     return;
   }
   const op = { op: e.done ? 'undo' as const : 'done' as const, list: m.list, ...(m.index !== undefined ? { index: m.index } : { what: m.what }) };

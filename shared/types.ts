@@ -432,7 +432,8 @@ export interface Endpoints {
   'GET /api/tasks/:space/:id': { response: Task };
   'PATCH /api/tasks/:space/:id': { body: TaskFields & RequestRef; response: TaskResult };
   'DELETE /api/tasks/:space/:id': { body: RequestRef; response: { deleted: string[] } };
-  'POST /api/tasks/:space/:id/complete': { body: RequestRef; response: TaskResult };
+  /** due: the date of the instance being completed; a repeating task already past it is left as it is */
+  'POST /api/tasks/:space/:id/complete': { body: RequestRef & { due?: DueDate }; response: TaskResult };
   'POST /api/tasks/:space/:id/reopen': { body: RequestRef & { previousDate?: DueDate }; response: TaskResult };
   'POST /api/tasks/:space/:id/comments': { body: RequestRef & { text: string }; response: TaskResult };
   /** to another Space (space), into projectId (default its Inbox) */

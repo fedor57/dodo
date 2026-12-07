@@ -57,7 +57,7 @@ export function taskRoutes({ route }: Router, _app: App): void {
 
   route('POST', '/api/tasks/:space/:id/complete', async ({ user, params, body }) => {
     const s = access(user, params.space, true);
-    const r = await s.change(`Complete task: ${short(findTask(s.data, params.id).title)}`, actor(user, body), (tx, data) => engine.completeTask(tx, data, params.id));
+    const r = await s.change(`Complete task: ${short(findTask(s.data, params.id).title)}`, actor(user, body), (tx, data) => engine.completeTask(tx, data, params.id, typeof body.due === 'string' && DUE_RE.test(body.due) ? body.due : null));
     return { ...taskOut(s, r.path), ...(r.previousDate ? { previousDate: r.previousDate } : {}) };
   });
 

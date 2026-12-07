@@ -12,7 +12,10 @@ import { taskRow } from './views.ts';
 import type { Layer } from './pickers.ts';
 import type { Task, Project, Section, Renamed } from '../shared/types.ts';
 
-let current: { key: string; layer: Layer; box: HTMLElement; draw: () => void } | null = null;
+// instance: the due date of the task when it was opened, the one its check circle stands for. A
+// repeating task moves on when completed; the circle stays filled for that instance (a second tap
+// undoes it) instead of completing the next one.
+let current: { key: string; layer: Layer; box: HTMLElement; draw: () => void; instance: { key: string; due: string | null } | null } | null = null;
 
 export function openDetail(t: Task): void {
   if (current) { current.key = tkey(t); current.draw(); return; }
@@ -25,7 +28,7 @@ export function openDetail(t: Task): void {
       if (location.hash.startsWith('#/task/')) history.replaceState(null, '', S.returnHash || '#/today');
     },
   });
-  current = { key: tkey(t), layer, box, draw: () => draw() };
+  current = { key: tkey(t), layer, box, draw: () => draw(), instance: null };
   const flushEdits = () => box.querySelectorAll('[data-save]').forEach(x => x.dispatchEvent(new Event('change')));
 
   function draw(): void {
@@ -37,6 +40,9 @@ export function openDetail(t: Task): void {
     }
     const t = taskByKey(current.key);
     if (!t) { layer.close(); return; }
+    if (current.instance?.key !== current.key) current.instance = { key: current.key, due: t.due?.date ?? null };
+    const instance = current.instance.due;
+    const instanceDone = !!(t.due?.recurring && instance && t.due.date > instance); // moved on: this one is done
     const ro = !writable(t.space);
     const p = projectOf(t.space, t.projectId);
     const parent = t.parentId && taskByKey(`${t.space}/${t.parentId}`);
@@ -61,7 +67,7 @@ export function openDetail(t: Task): void {
       <div class="detail-body">
         <div class="detail-main">
           <div class="detail-title"><button class="check pr${t.priority}" data-k="complete" style="margin-top:2px" ${ro ? 'disabled' : ''}>
-            <span class="ring" ${t.done ? 'style="background:var(--pc);color:var(--on-accent)"' : ''}>${icon.check(10)}</span></button>
+            <span class="ring" ${t.done || instanceDone ? 'style="background:var(--pc);color:var(--on-accent)"' : ''}>${icon.check(10)}</span></button>
             <textarea rows="1" data-save="title" ${ro ? 'readonly' : ''}>${esc(t.title)}</textarea></div>
           ${ro && !t.name ? '' : `<input class="detail-name" data-save="name" maxlength="30" value="${esc(t.name || '')}" placeholder="Name: what you call it, for the dashboard" title="Shown on the dashboard in place of the title" ${ro ? 'readonly' : ''}>`}
           <div class="detail-desc">${ro ? `<div class="md">${md(t.description) || '<span class="faint">No description</span>'}</div>` : `<div class="md" data-k="edit-desc">${t.description ? md(t.description) : `<span class="faint">${icon.desc(14)} Description</span>`}</div>`}</div>
@@ -105,13 +111,17 @@ export function openDetail(t: Task): void {
     on('prev', () => { cur.key = S.listKeys[idx - 1]; draw(); });
     on('next', () => { cur.key = S.listKeys[idx + 1]; draw(); });
     on('parent', e => { e.preventDefault(); if (parent) cur.key = tkey(parent); draw(); });
-    on('complete', () => (t.done ? reopenTask(t) : completeTask(t)).then(() => { if (current && taskByKey(current.key)) draw(); }));
+    on('complete', () => {
+      const done = t.done ? reopenTask(t) : instanceDone && instance ? reopenTask(t, instance) : completeTask(t, null, instance);
+      draw(); // the change is already applied here: the circle shows it at once
+      done.catch(() => {}).then(() => { if (current && taskByKey(current.key)) draw(); });
+    });
     on('project', e => projectPicker(e.currentTarget as Element, { current: t, onPick: async dest => {
       const res = await moveTask(t, dest);
       if (res && 'renamed' in res && res.renamed) cur.key = res.renamed.to;
       draw();
     } }));
-    on('date', e => datePicker(e.currentTarget as Element, { value: t.due, onPick: due => updateTask(t, { due }).then(draw) }));
+    on('date', e => datePicker(e.currentTarget as Element, { value: t.due, onPick: due => { cur.instance = null; return updateTask(t, { due }).then(draw); } })); // a new date: a new instance
     on('deadline', e => datePicker(e.currentTarget as Element, { value: t.deadline, mode: 'deadline', onPick: deadline => updateTask(t, { deadline }).then(draw) }));
     on('until', e => datePicker(e.currentTarget as Element, { value: t.until, mode: 'deadline', onPick: until => updateTask(t, { until }).then(draw) }));
     on('priority', e => priorityMenu(e.currentTarget as Element, { value: t.priority, onPick: priority => updateTask(t, { priority }).then(draw) }));

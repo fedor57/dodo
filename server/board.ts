@@ -178,7 +178,7 @@ function details(c: Ctx, e: DayEntry): number {
 }
 
 const doneForm = (c: Ctx, e: DayEntry, label: string, cls: string): string =>
-  `<form method="post" action="/board/done"><input type="hidden" name="key" value="${esc(e.key)}"><input type="hidden" name="back" value="${esc(c.back)}"><button class="${cls}" aria-label="${esc(label)}">${cls.startsWith('check') ? '' : esc(label)}</button></form>`;
+  `<form method="post" action="/board/done"><input type="hidden" name="key" value="${esc(e.key)}">${e.task?.due ? `<input type="hidden" name="due" value="${esc(e.task.due.date)}">` : ''}<input type="hidden" name="back" value="${esc(c.back)}"><button class="${cls}" aria-label="${esc(label)}">${cls.startsWith('check') ? '' : esc(label)}</button></form>`;
 
 function box(c: Ctx, e: DayEntry, opts: { shrunk?: boolean; withWho?: WithWho; compact?: boolean } = {}): string {
   const must = !e.done && (e.important || dueNow(e));

@@ -63,6 +63,13 @@ test('engine: create, rename with link rewrite, sub-tasks follow, one commit eac
   assert.ok(engine.taskAt(S.data, r)!.due! > '2026-01-25');
   assert.ok(!engine.taskAt(S.data, r)!.done);
   assert.equal(fs.readdirSync(path.join(a, 'log')).length, 1);
+  // A second completion of the same instance (a double tap) leaves it as it is: no commit.
+  const next = engine.taskAt(S.data, r)!.due!;
+  const head = git(a, 'rev-parse', 'HEAD');
+  const again = await S.change('rec done again', me, (tx, d) => engine.completeTask(tx, d, r, '2026-01-25'));
+  assert.equal(again.previousDate, undefined);
+  assert.equal(engine.taskAt(S.data, r)!.due, next);
+  assert.equal(git(a, 'rev-parse', 'HEAD'), head);
   // Projects: order lists in space.yaml, rename updates them.
   const g = await S.change('p', me, (tx, d) => engine.createProject(tx, d, { title: 'Garden' }));
   await S.change('order', me, (tx, d) => engine.reorderProjects(tx, d, [g, 'projects/home']));

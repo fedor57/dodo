@@ -13,7 +13,10 @@ export type NewTask = TaskFields & { space: string };
 const url = (t: { space: string; id: string }) => `/api/tasks/${encodeURIComponent(t.space)}/${encodeURIComponent(t.id)}`;
 const nowIso = () => new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
 
-export async function completeTask(t: Task, row?: HTMLElement | null): Promise<void> {
+/** Complete a task. `instance`: the due date the caller showed (default: the current one). A
+ * repeating task already moved on from it is not moved again: that instance is done. */
+export async function completeTask(t: Task, row?: HTMLElement | null, instance: DueDate | null = t.due?.date ?? null): Promise<void> {
+  if (t.due?.recurring && instance && t.due.date !== instance) return;
   if (row) { row.classList.add('done'); await new Promise(r => setTimeout(r, 250)); row.classList.add('leaving'); await new Promise(r => setTimeout(r, 250)); }
   const recurring = t.due?.recurring && nextDueDate(t.due);
   const res = await mutate(() => {
@@ -21,7 +24,8 @@ export async function completeTask(t: Task, row?: HTMLElement | null): Promise<v
     if (!x) throw new Error('task not found');
     if (recurring) x.due = { ...(x.due as Due), date: recurring }; // recurring: it has a due date
     else for (const y of [x, ...descendantsOf(x)]) Object.assign(y, { done: nowIso() });
-  }, () => api<Task & { previousDate?: DueDate }>('POST', url(t) + '/complete'));
+  }, () => api<Task & { previousDate?: DueDate }>('POST', url(t) + '/complete', instance ? { due: instance } : {}));
+  if (recurring && !res.previousDate) return; // done meanwhile (another tap, another device)
   toast(recurring ? `Moved to the next date` : '1 task completed', {
     action: 'Undo',
     onAction: () => mutate(null, () => api('POST', url(t) + '/reopen', { previousDate: res.previousDate })),
@@ -35,12 +39,14 @@ function descendantsOf(t: Task): Task[] {
   return out;
 }
 
-export async function reopenTask(t: Task): Promise<void> {
+/** Reopen a task; `previousDate`: undo a repeating task's completion, back to that date. */
+export async function reopenTask(t: Task, previousDate?: DueDate): Promise<void> {
   await mutate(() => {
     const x = S.tasks.find(y => tkey(y) === tkey(t));
     if (!x) throw new Error('task not found');
     Object.assign(x, { done: null });
-  }, () => api('POST', url(t) + '/reopen', {}));
+    if (previousDate && x.due) x.due = { ...x.due, date: previousDate };
+  }, () => api('POST', url(t) + '/reopen', previousDate ? { previousDate } : {}));
 }
 
 export function updateTask(t: Task, patch: TaskFields): Promise<TaskResult> {

@@ -101,10 +101,13 @@ const dayGap = (a: string, b: string): number => Math.round((fromYmd(b.slice(0, 
 const plusDays = (date: string, n: number): string => ymd(addDays(fromYmd(date.slice(0, 10)), n));
 
 /** Complete a task. A repeating one moves to its next date instead, and its deadline with it (the
- * same number of days after the start); past `until` it ends (completed like a one-off). */
-export async function completeTask(tx: Tx, data: SpaceData, path: string): Promise<{ path: string; previousDate?: string }> {
+ * same number of days after the start); past `until` it ends (completed like a one-off).
+ * `instance`: the due date the client saw. When a repeating task has already moved on from it (a
+ * second tap, a page not yet refreshed), that instance is done: nothing changes. */
+export async function completeTask(tx: Tx, data: SpaceData, path: string, instance?: string | null): Promise<{ path: string; previousDate?: string }> {
   const t = copy(findTask(data, path));
   const now = stamp(data);
+  if (instance && t.repeat && t.due && t.due !== instance) return { path };
   if (t.repeat && t.due) {
     const next = nextDueDate({ date: t.due, string: t.repeat, recurring: true }, todayIn(data.space.timezone));
     if (next && !(t.until && next.slice(0, 10) > t.until)) {
