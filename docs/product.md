@@ -116,6 +116,16 @@ a record without `who` concerns everyone.
 The same function assembles "the day of P on D" for all of them; only the layout differs. Done
 items stay where they were, crossed out, until the day ends: a day board shows what got done.
 
+The **personal dashboard** is three lanes, left to right by how much they matter now, so the top
+left is always the most urgent thing: **Now** (messages, what is on or next with "in 40 min",
+must-dos: a deadline today, a `!` line, p1; the efforts planned for this part of the day; and what
+is left from a part that is over), **Today** (the parts of the day with a "now" line, past items
+as crossed-out lines, then anytime to-dos and the overdue count) and **Coming**. Daily planning is
+soft: an effort is planned for a part of the day, not a time (`slot: evening`, `@evening`). It waits
+in Today, is in Now while it is that part of the day, and stays there as left over when the part
+has passed undone. The parts come from the person's primary Space's slots, else morning (until
+12:00), day (12:00-17:00) and evening. On a phone the lanes scroll sideways, Now first.
+
 The **wall board** is a guide to action for now and the near future, not a record: no past days,
 no history, no editing. It is calm by default and loud only when asked (§8).
 

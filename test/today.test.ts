@@ -1,0 +1,63 @@
+// The personal board's lanes (shared/today.ts): parts of the day, what is next, what is left.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { DEFAULT_PARTS, layoutToday, partOf, partsOf } from '../shared/today.ts';
+import type { DayEntry, DaySpace } from '../shared/day.ts';
+
+const D = '2026-12-10'; // a Thursday
+const sp: DaySpace = { id: 's', timezone: 'UTC', members: [], slots: { morning: '07:00-08:15', 'after-school': '15:30-18:00', evening: '18:00-21:00' }, slotsWeekend: {}, tasks: [], plans: [], events: [] };
+const plain: DaySpace = { ...sp, id: 'p', slots: {} };
+const e = (title: string, f: Partial<DayEntry> = {}): DayEntry => ({
+  key: title, space: 'p', date: D, band: 'todo', title, name: null, task: null, line: null, event: null, until: null, continued: false,
+  mark: { kind: 'line', space: 'p', period: '2026-W50', list: 'thu' }, time: null, slot: null, who: null, effort: null, important: false,
+  done: false, pressure: 'none', from: null, deadline: null, aim: null, lastDone: null, stale: false, note: null, ...f,
+});
+const titles = (l: DayEntry[]) => l.map(x => x.title);
+
+test('parts: the default ones, or from slots (first from midnight, each to the next start)', () => {
+  assert.equal(partsOf(undefined, D), DEFAULT_PARTS);
+  assert.deepEqual(partsOf(sp, D).map(p => `${p.label} ${p.start}-${p.end}`), ['Morning 00:00-15:30', 'After school 15:30-18:00', 'Evening 18:00-24:00']);
+});
+
+test('an entry goes to a part by time, or by its slot in its own Space', () => {
+  assert.equal(partOf(e('a', { time: '13:00' }), DEFAULT_PARTS, [plain])?.name, 'day');
+  assert.equal(partOf(e('b', { space: 's', slot: 'after-school' }), DEFAULT_PARTS, [sp])?.name, 'day');
+  assert.equal(partOf(e('c', { slot: 'evening' }), DEFAULT_PARTS, [plain])?.name, 'evening'); // by name
+  assert.equal(partOf(e('d'), DEFAULT_PARTS, [plain]), null);
+});
+
+test('the lanes at 14:50: next, must-dos, planned now, what is left, the parts and anytime', () => {
+  const all = [
+    e('swim', { time: '09:00', done: true, band: 'schedule' }),
+    e('call', { time: '10:00' }), // a timed task not done: missed
+    e('reading', { slot: 'morning' }), // a part that is over
+    e('piano', { time: '15:30', band: 'schedule' }),
+    e('dinner', { time: '18:00', band: 'schedule' }),
+    e('practice', { slot: 'evening', effort: 30 }),
+    e('photos', { slot: 'day' }),
+    e('rent', { deadline: D, pressure: 'deadline' }),
+    e('sink'),
+  ];
+  const L = layoutToday(all, '14:50', DEFAULT_PARTS, [plain]);
+  assert.equal(L.next?.entry.title, 'piano');
+  assert.equal(L.next?.inMinutes, 40);
+  assert.deepEqual(titles(L.must), ['rent']);
+  assert.equal(L.current?.name, 'day');
+  assert.deepEqual(titles(L.planned), ['photos']);
+  assert.deepEqual(titles(L.left), ['call', 'reading']);
+  assert.deepEqual(L.parts.map(p => `${p.part.name}:${p.state}:${titles(p.entries).join(',')}`), ['morning:past:swim', 'day:now:', 'evening:later:dinner,practice']);
+  assert.deepEqual(titles(L.anytime), ['sink']);
+});
+
+test('in the evening, its efforts move to Now; timed ones stay in Today', () => {
+  const L = layoutToday([e('practice', { slot: 'evening' }), e('later', { time: '21:00', band: 'schedule' }), e('last', { time: '22:00', band: 'schedule' })], '19:00', DEFAULT_PARTS, [plain]);
+  assert.deepEqual(titles(L.planned), ['practice']);
+  assert.deepEqual(titles(L.parts.find(p => p.part.name === 'evening')!.entries), ['last']);
+  assert.equal(L.next?.entry.title, 'later');
+});
+
+test('an event on now is next, with 0 minutes', () => {
+  const ev = { path: 'x', calendar: 'c', title: 'Meeting', name: null, who: null, start: `${D} 14:00`, end: `${D} 15:00`, repeat: null, except: [], location: null, url: null };
+  const L = layoutToday([e('meeting', { time: '14:00', band: 'schedule', event: ev, until: `${D} 15:00` })], '14:30', DEFAULT_PARTS, [plain]);
+  assert.equal(L.next?.inMinutes, 0);
+});

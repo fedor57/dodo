@@ -16,6 +16,7 @@ A task is a small file. Most of the value comes from a short title and the right
   - **cadence**: about how often, "weekly", "4 days" (vacuuming, groceries). Waiting only makes it stale.
   - **aim**: a weekly target, "5x/week", "3h/week" (practice, reading, sport). No debt, no streaks.
   - One of `at`, `deadline`, `cadence`, `aim` per task. `days`, `slot`, `effort` and `rotate` say when and how it is usually done.
+  - **Plan efforts for a part of the day, not a time**: `slot` (on the task) or `@slot` (a plan line) = `morning`, `day` (the main part, between morning and evening) or `evening`, or the Space's own slots when it has them. Give a time (`at`, `@HH:MM`) only when it is fixed. A planned effort shows in Now on the person's board during its part of the day, and as left over after it.
 - **name**: what the family calls the thing, 1-2 words, at most 30 characters ("Kiefer", "Maths 40-42"), shown in place of the title on boxes and the board. With a short title it is rarely needed: write one only when the title is still longer than about 20 characters or the family calls it something else; never replace a name that is set (a person may have written it).
 - **notes**: Markdown context: details, amounts, addresses, links, the relevant part of a letter. Link other tasks or projects as `[[projects/home/fix-the-sink]]`.
 - **source**: where it came from (a URL). While processing a request it is set to the issue for you.

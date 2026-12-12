@@ -4,7 +4,7 @@ import { fail } from '../errors.ts';
 import { findTask, findProject, type TaskPatch, type ProjectPatch } from '../engine.ts';
 import { memberLabel } from './shape.ts';
 import { splitSecId } from '../../shared/ids.ts';
-import { parseAt, parseCadence, parseAim, parseEffort, parseDays, ROTATE, type RhythmFields } from '../../shared/rhythm.ts';
+import { parseAt, parseCadence, parseAim, parseEffort, parseDays, ROTATE, slotNames, type RhythmFields } from '../../shared/rhythm.ts';
 import { COLORS } from '../../shared/model.ts';
 import type * as ApiT from '../../shared/types.ts';
 import type { Space } from '../store.ts';
@@ -86,8 +86,8 @@ export function taskFields(body: Body, data: Space['data'], s: Space): TaskPatch
   if (has('name')) t.name = body.name == null ? null : oneLine(body.name, 'name', 30, '') || null;
   if (has('slot')) {
     const v = body.slot == null ? '' : oneLine(body.slot, 'slot', 50, '');
-    const slots = Object.keys({ ...s.data.space.slots, ...s.data.space.slots_weekend });
-    t.slot = !v ? null : slots.includes(v) ? v : fail(400, `slot must be one of: ${slots.join(', ') || '(no slots in space.yaml)'}`);
+    const slots = slotNames(s.data.space.slots, s.data.space.slots_weekend);
+    t.slot = !v ? null : slots.includes(v) ? v : fail(400, `slot must be one of: ${slots.join(', ')}`);
   }
   if (has('days')) {
     const list = Array.isArray(body.days) ? body.days.map(String) : body.days ? [String(body.days)] : [];

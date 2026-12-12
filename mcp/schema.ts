@@ -75,7 +75,7 @@ export const TASK_FIELDS: Record<keyof TaskFieldArgs, JsonSchema> = {
   cadence: STR_OR_NULL('Soft interval of a routine: "weekly", "4 days". Waiting makes it stale, never overdue.'),
   aim: STR_OR_NULL('Weekly target of a routine: "5x/week", "3h/week". No debt, no streaks.'),
   days: { type: ['string', 'array', 'null'], items: { type: 'string' }, description: 'Preferred weekdays: ["mon", "wed"], "weekdays", "weekends".' },
-  slot: STR_OR_NULL('Preferred slot of the day, one of the Space slots (dodo_overview).'),
+  slot: STR_OR_NULL('The part of the day it is planned for: one of the Space slots (dodo_overview), or morning, day (the main part, between morning and evening) or evening in a Space without slots. An effort with a slot shows in Now on the person\'s board during that part of the day.'),
   effort: STR_OR_NULL('Duration of one go: "30m", "1h30m".'),
   rotate: STR_OR_NULL('With several people in who: take turns, "weekly".'),
   until: STR_OR_NULL('YYYY-MM-DD: a repeating task or routine is planned up to this date (e.g. a term). It stops there; a week before, Review asks whether to extend it. null: no end.'),

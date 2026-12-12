@@ -462,9 +462,24 @@ mark { background: var(--accent-soft); color: inherit; border-radius: 2px; }
 .dash-list { margin: 4px 0 10px; }
 .dash-empty { padding: 4px 0 8px; }
 
-/* One flow in columns, filled top to bottom then across; the height is set to the screen by fitDashboard(). */
-.flow { columns: 230px; column-gap: 12px; column-fill: auto; overflow: hidden; margin-top: 12px; }
-.flow.free { column-fill: balance; overflow: visible; }
+/* The personal board: three lanes (Now, Today, Coming); each lane's height is set to the screen by
+   fitDashboard(). On a phone the lanes scroll sideways, one at a time, the next one peeking in. */
+.lanes { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) minmax(0, 1fr); gap: 0 20px; margin-top: 8px; }
+.lane { min-width: 0; }
+.lane-head { font-size: 16px; font-weight: 700; padding: 6px 0; border-bottom: 2px solid var(--text); margin-bottom: 8px; }
+.lane-now .lane-head { border-color: var(--accent); color: var(--accent-text); }
+.lane-flow { overflow: hidden; }
+.lane-flow.free { overflow: visible; }
+.box.next { min-height: 64px; border-color: var(--accent); }
+.box.next .b-title, .box.next .b-title::first-line { font-size: 18px; line-height: 24px; }
+.box.next .b-detail { color: var(--accent-text); font-weight: 600; }
+.part-head { display: flex; align-items: baseline; gap: 8px; margin: 10px 0 4px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--text3); }
+.part-head:first-child { margin-top: 0; }
+.part-head span { font-weight: 400; letter-spacing: 0; text-transform: none; }
+.part-head.now { color: var(--accent-text); }
+.dl.past .dl-title { color: var(--text3); }
+.now-line { display: flex; align-items: center; gap: 6px; margin: 4px 0 8px; color: var(--accent-text); font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.now-line::after { content: ''; flex: 1; height: 2px; background: var(--accent); border-radius: 1px; }
 
 .fam-grid { display: grid; grid-template-columns: repeat(var(--cols), minmax(180px, 1fr)); gap: 0 12px; margin-top: 8px; overflow-x: auto; }
 .fam-col { min-width: 0; }
@@ -489,7 +504,8 @@ mark { background: var(--accent-soft); color: inherit; border-radius: 2px; }
 #view.mid { max-width: 1200px; }
 @media (max-width: 767px) {
   #view.wide { padding: 0 16px calc(96px + env(safe-area-inset-bottom)); }
-  .flow { columns: auto; }
+  .lanes { display: grid; grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 86%; gap: 0 14px; overflow-x: auto; scroll-snap-type: x mandatory; overscroll-behavior-x: contain; }
+  .lane { scroll-snap-align: start; }
   .fam-grid { grid-template-columns: repeat(var(--cols), minmax(160px, 1fr)); }
 }
 .review-link { display: inline-flex; align-items: center; gap: 6px; margin: 10px 0 4px; color: var(--d-overdue); font-size: 13px; font-weight: 600; text-decoration: none; }

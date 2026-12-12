@@ -13,7 +13,8 @@ import { assembleDay, boardWho, concernsMember, forAll, detailOf, dueNow, type D
 import { addDays, fromYmd, ymd, WD_SHORT, WD_LONG, MON_SHORT } from '../shared/dates.ts';
 import { effectivePriority } from '../shared/model.ts';
 import { alertText, currentMessages, messageFor, parseAlert, parseShow, type Showing } from '../shared/messages.ts';
-import { ALL_BOARD, boardKey, boardSpaceIds, boardsFor, findBoard, shownElsewhere } from '../shared/boards.ts';
+import { ALL_BOARD, boardKey, boardSpaceIds, boardsFor, findBoard, primarySpace, shownElsewhere } from '../shared/boards.ts';
+import { layoutToday, partOf, partsOf, startOf, type DayPart } from '../shared/today.ts';
 import type { BoardDef, BoardMessage, Task } from '../shared/types.ts';
 import type { SpaceMeta } from './core.ts';
 
@@ -56,19 +57,19 @@ const langOf = (s: string) => (/[\u0400-\u04FF]/.test(s) ? 'ru' : 'en');
  * tap (the task's panel, or the entry's menu), as on the wall board. The box grows with its
  * content; long effort gives it some extra height. `who`: show who it is for (several people;
  * 'always': also one person). */
-function box(e: DayEntry, { who = false as boolean | 'always' } = {}): string {
+function box(e: DayEntry, { who = false as boolean | 'always', extra = '', cls: more = '' } = {}): string {
   shown.set(entryKey(e), e);
-  const detail = [detailOf({ ...e, time: null }, shortDay), who ? whoLabel(e, who === 'always') : ''].filter(Boolean).join(' · ');
+  const detail = [extra, detailOf({ ...e, time: null }, shortDay), who ? whoLabel(e, who === 'always') : ''].filter(Boolean).join(' · ');
   const t = boxTitle(e);
-  const cls = ['box', 'fit-item', sizeOf(e) === 'big' && 's-big', e.done && 'done', e.important && 'important', dueNow(e) && 'due-now', e.from && 'carried', e.stale && 'stale'].filter(Boolean).join(' ');
+  const cls = ['box', 'fit-item', more, sizeOf(e) === 'big' && 's-big', e.done && 'done', e.important && 'important', dueNow(e) && 'due-now', e.from && 'carried', e.stale && 'stale'].filter(Boolean).join(' ');
   return `<div class="${cls}" style="--band:${bandColor(e)}" data-entry="${esc(entryKey(e))}" title="${esc(e.title)}">
     <div class="b-main" data-action="entry-open"><div class="b-title${t.named ? ' named' : ''}" lang="${langOf(t.text)}">${e.time ? `<span class="b-time">${esc(e.time)}</span>` : ''}${lockMark(e)}${mdInline(t.text, { links: false })}</div>${detail ? `<div class="b-detail">${esc(detail)}</div>` : ''}</div></div>`;
 }
 
 /** A list line: day, time, short title, who. */
-function listLine(e: DayEntry, { day = true, time = true, who = false as boolean | 'always' } = {}): string {
+function listLine(e: DayEntry, { day = true, time = true, who = false as boolean | 'always', cls = '' } = {}): string {
   shown.set(entryKey(e), e);
-  return `<div class="dl${e.done ? ' done' : ''}" data-entry="${esc(entryKey(e))}" data-action="entry-open">
+  return `<div class="dl${e.done ? ' done' : ''}${cls ? ' ' + cls : ''}" data-entry="${esc(entryKey(e))}" data-action="entry-open">
     ${day ? `<span class="dl-day">${esc(wd(e.date))}</span>` : ''}${time && e.time ? `<span class="dl-time">${esc(e.time)}</span>` : ''}
     <span class="dl-title" title="${esc(e.title)}">${lockMark(e)}${esc(e.name || e.title)}</span>${who && whoLabel(e, who === 'always') ? `<span class="dl-who">${esc(whoLabel(e, who === 'always'))}</span>` : ''}</div>`;
 }
@@ -127,15 +128,19 @@ const nextBoxes = (later: DayEntry[], who: boolean | 'always' = false): string[]
 /** The overdue tail as one box: the count, a link to the Overdue screen. Kept when the rest is cut. */
 const overdueBox = (n: number) => (n ? `<a class="box fit-item keep overdue-box" href="#/review"><div class="b-main"><div class="b-title named">${n} overdue</div><div class="b-detail">Re-date or drop them in Review →</div></div></a>` : '');
 
-/** A personal board: one flow (messages, the schedule in time order, to-dos, the overdue count,
- * the coming days) in as many columns as the width allows, cut to the screen height. Across the
- * board's Spaces: all of them, or those it names. */
+/** A personal board (shared/today.ts): three lanes, left to right by how much they matter now.
+ * Now: messages, what is on or next, must-dos, what is left from a part of the day that is over.
+ * Today: the parts of the day (past ones as crossed-out lines), then anytime to-dos and the overdue
+ * count. Coming: tomorrow and the rest of the week. Each lane is cut to the screen height; on a
+ * phone the lanes scroll sideways. Across the board's Spaces: all of them, or those it names. */
 export function viewDashboard(b: BoardDef): string {
   shown.clear();
   const me = S.user!.email;
   const t0 = todayStr();
   const ids = b.spaces === 'all' ? null : boardSpaceIds(b, S.spaces);
   const sps = daySpaces(ids ?? undefined);
+  const home = primarySpace(me, S.spaces);
+  const parts = partsOf(home ? daySpaces([home.id])[0] : undefined, t0);
   const mine = (e: DayEntry) => concernsMember(e, me);
   const today = assembleDay(sps, t0, t0, { carry: true }).filter(mine);
   const next = Array.from({ length: 6 }, (_, i) => shift(t0, i + 1));
@@ -144,19 +149,44 @@ export function viewDashboard(b: BoardDef): string {
   const shownTasks = new Set(today.flatMap(e => (e.task ? [tkey(e.task)] : [])));
   const overdue = overdueOf(me, shownTasks).filter(t => !ids || ids.includes(t.space));
   const d = new Date();
+  const now = nowLocal().slice(11);
   const title = isDefault(b) ? null : b.title;
-  const items = [
+  const L = layoutToday(today, now, parts, sps);
+  const nowLane = [
     ...messages.map(messageBox),
-    ...today.filter(e => e.band === 'schedule').map(e => box(e, { who: true })),
-    ...today.filter(e => e.band === 'todo').map(e => box(e, { who: true })),
-    overdueBox(overdue.length),
-    ...nextBoxes(later),
+    L.next ? box(L.next.entry, { who: true, cls: 'next keep', extra: inText(L.next.inMinutes) }) : '',
+    ...L.must.map(e => box(e, { who: true })),
+    ...L.planned.map(e => box(e, { who: true, extra: thisPart(L.current!) })),
+    ...L.left.map(e => box(e, { who: true, extra: e.time ? 'missed' : leftFrom(partOf(e, parts, sps)!) })),
   ].filter(Boolean);
+  const head = (text: string, sub = '', cls = '') => `<div class="part-head fit-item${cls}">${esc(text)}${sub ? ` <span>${esc(sub)}</span>` : ''}</div>`;
+  const todayLane: string[] = L.allDay.map(e => box(e, { who: true }));
+  for (const { part, state, entries } of L.parts) {
+    const span = part.end === '24:00' ? `from ${part.start}` : part.start === '00:00' ? `until ${part.end}` : `${part.start}–${part.end}`;
+    todayLane.push(head(part.label, span, state === 'now' ? ' now' : state === 'past' ? ' past' : ''));
+    let marked = state !== 'now';
+    for (const e of entries) {
+      const start = startOf(e, sps) ?? '99';
+      if (!marked && start > now) { todayLane.push(`<div class="now-line fit-item"><span>${esc(now)}</span></div>`); marked = true; }
+      todayLane.push(e.done || state === 'past' || (e.time && start < now) ? listLine(e, { day: false, cls: e.done ? '' : 'past' }) : box(e, { who: true }));
+    }
+    if (!marked) todayLane.push(`<div class="now-line fit-item"><span>${esc(now)}</span></div>`);
+  }
+  if (L.anytime.length) todayLane.push(head('To do'), ...L.anytime.map(e => (e.done ? listLine(e, { day: false }) : box(e, { who: true }))));
+  todayLane.push(overdueBox(overdue.length));
+  const coming = nextBoxes(later).filter(Boolean);
+  const lane = (name: string, label: string, items: string[], empty: string) =>
+    `<section class="lane lane-${name}"><div class="lane-head">${label}</div><div class="lane-flow" data-fit="${name}">${items.filter(Boolean).join('') || `<div class="faint dash-empty">${empty}</div>`}</div></section>`;
   const date = `${WD_LONG[d.getDay()]}, ${d.getDate()} ${MON_SHORT[d.getMonth()]}`;
   return `<div class="view-head"><div style="flex:1"><h1>${title ? esc(title) : date}</h1>${title ? `<div class="view-sub">${date}</div>` : ''}</div>
       <a class="btn small outline" href="#/week?person=${enc(me)}${ids ? `&board=${enc(boardKey(b))}` : ''}">My week</a></div>
-    <div class="flow" data-fit="today">${items.join('') || '<div class="faint dash-empty">Nothing for today</div>'}</div>`;
+    <div class="lanes">${lane('now', 'Now', nowLane, 'Nothing urgent')}${lane('today', 'Today', todayLane, 'Nothing planned')}${lane('coming', 'Coming', coming, 'Nothing this week')}</div>`;
 }
+/** Detail lines of efforts planned for a part of the day: now, and left over. */
+const thisPart = (p: DayPart): string => ({ morning: 'this morning', day: 'today', evening: 'tonight' })[p.name] ?? `this ${p.label.toLowerCase()}`;
+const leftFrom = (p: DayPart): string => ({ day: 'left from the day' })[p.name] ?? `left from the ${p.label.toLowerCase()}`;
+/** How soon: "now", "in 40 min", "in 2 h 10 min". */
+const inText = (m: number): string => (m <= 0 ? 'now' : m < 60 ? `in ${m} min` : `in ${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`);
 
 const sundayOf = (d: string) => shift(d, (7 - fromYmd(d).getDay()) % 7);
 

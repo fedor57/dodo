@@ -196,3 +196,12 @@ export const pressureOf = (r: Rhythm): Pressure => (r.at ? 'at' : r.deadline ? '
 
 /** A routine: a pressure that repeats. Never done itself; its occurrences are, in plan files. */
 export const isRoutine = (r: Rhythm): boolean => !!r.cadence || !!r.aim || (!!r.at && isRecurringAt(r.at));
+
+/** The parts of the day a Space without slots plans for (shared/today.ts): morning, day (the main
+ * part of the day, between morning and evening) and evening. */
+export const DEFAULT_SLOTS = ['morning', 'day', 'evening'] as const;
+/** The slot names a Space accepts: its own, or the default parts of the day. */
+export const slotNames = (slots: Record<string, string>, weekend: Record<string, string>): string[] => {
+  const own = Object.keys({ ...slots, ...weekend });
+  return own.length ? own : [...DEFAULT_SLOTS];
+};

@@ -256,7 +256,11 @@ let fitTimer = 0;
 addEventListener('resize', () => { window.clearTimeout(fitTimer); fitTimer = window.setTimeout(fitDashboard, 100); });
 // Re-render at midnight so "Today" moves on.
 let day = ymd(new Date());
-setInterval(() => { if (ymd(new Date()) !== day) { day = ymd(new Date()); render(); } }, 60000);
+// A new day re-renders everything; on a personal board every minute too ("in 40 min", the now line).
+setInterval(() => {
+  if (ymd(new Date()) !== day) { day = ymd(new Date()); render(); }
+  else if (S.view.name === 'today' && boardOf(S.view.params)?.view === 'personal' && !document.hidden) render();
+}, 60000);
 
 // ---------- boot ----------
 $('menu-btn')!.innerHTML = icon.menu();

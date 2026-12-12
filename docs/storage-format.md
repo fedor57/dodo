@@ -351,7 +351,7 @@ color: teal
 timezone: Europe/London
 plan: week             # off (default) | week: plan files with day lines
 boards: [mine, family/home]  # primary Space only: the person's boards, in sidebar order
-slots:                 # named parts of a day, for `slot` and `@slot`
+slots:                 # named parts of a day, for `slot` and `@slot` (none: morning, day, evening)
   morning: 07:00-08:15
   after-school: 15:30-18:00
   evening: 18:00-21:00

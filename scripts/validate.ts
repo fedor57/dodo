@@ -11,7 +11,7 @@ import { parseProject, parseSpace, serializeProject, serializeSpace, slugify, LI
 import { parseYaml } from '../server/yaml.ts';
 import { parseTask, serializeTask } from '../server/kinds/task.ts';
 import { parseRecurrence } from '../shared/dates.ts';
-import { parseAt, parseCadence, parseAim, parseEffort, parseDays } from '../shared/rhythm.ts';
+import { parseAt, parseCadence, parseAim, parseEffort, parseDays, slotNames } from '../shared/rhythm.ts';
 import { SAFE_NAME } from '../server/store.ts';
 import type { Dirent } from 'node:fs';
 import type { ProjectFile, SpaceFile, TaskFile } from '../server/types.ts';
@@ -119,7 +119,7 @@ export function validateSpace(dir: string, { fix = false }: { fix?: boolean } = 
       if (v && !ok(v)) warn(`${file}: ${k} "${v}" is not understood`);
     }
     if (t.days.length && !parseDays(t.days)) warn(`${file}: days ${JSON.stringify(t.days)} are not weekdays`);
-    if (t.slot && !Object.hasOwn({ ...space?.slots, ...space?.slots_weekend }, t.slot)) warn(`${file}: slot ${t.slot} is not in space.yaml`);
+    if (t.slot && !slotNames(space?.slots ?? {}, space?.slots_weekend ?? {}).includes(t.slot)) warn(`${file}: slot ${t.slot} is not in space.yaml`);
     if (t.repeat && !parseRecurrence(t.repeat)) warn(`${file}: repeat "${t.repeat}" is not understood`);
     if (t.repeat && !t.due) error(`${file}: repeat without due`);
     if (raw.title == null) warn(`${file}: no title (the file name is used)`);

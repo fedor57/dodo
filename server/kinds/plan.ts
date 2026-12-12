@@ -6,7 +6,7 @@
 import { parseYaml, dumpYaml, isPlainObject } from '../yaml.ts';
 import { str, trimEnd, multiline, parseComments, commentsOut } from '../format.ts';
 import { parsePlanLine, formatPlanLine, isBad, type LineContext } from '../../shared/lines.ts';
-import { WEEKDAYS, periodKind } from '../../shared/rhythm.ts';
+import { WEEKDAYS, periodKind, slotNames } from '../../shared/rhythm.ts';
 import type { Yaml, YamlMap, PlanFile, PlanEntry, SpaceFile, TaskComment } from '../types.ts';
 
 import { GOAL_COLUMNS } from '../../shared/types.ts';
@@ -39,7 +39,7 @@ function entries(v: Yaml | undefined, ctx: LineContext): PlanEntry[] {
 
 /** What lines of a Space are checked against: its slot names and members' names. */
 export const lineContext = (space: SpaceFile): LineContext =>
-  ({ slots: Object.keys({ ...space.slots, ...space.slots_weekend }), members: space.members.map(m => m.name).filter(Boolean) });
+  ({ slots: slotNames(space.slots, space.slots_weekend), members: space.members.map(m => m.name).filter(Boolean) });
 
 /** text: the file; period: "2026-W49" (from the file name); ctx: slots and members to check lines against. */
 export function parsePlan(text: string, period: string, ctx: LineContext = {}): PlanFile {
