@@ -47,6 +47,13 @@ test('the lanes at 14:50: next, must-dos, planned now, what is left, the parts a
   assert.deepEqual(titles(L.left), ['call', 'reading']);
   assert.deepEqual(L.parts.map(p => `${p.part.name}:${p.state}:${titles(p.entries).join(',')}`), ['morning:past:swim', 'day:now:', 'evening:later:dinner,practice']);
   assert.deepEqual(titles(L.anytime), ['sink']);
+  assert.deepEqual(titles(L.stillToday), []);
+});
+
+test('in the last part of the day, the anytime to-dos not done join Now', () => {
+  const L = layoutToday([e('sink'), e('swept', { done: true })], '19:00', DEFAULT_PARTS, [plain]);
+  assert.deepEqual(titles(L.stillToday), ['sink']);
+  assert.deepEqual(titles(L.anytime), ['swept']);
 });
 
 test('in the evening, its efforts move to Now; timed ones stay in Today', () => {

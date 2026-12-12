@@ -65,6 +65,8 @@ export interface TodayLayout {
   parts: { part: DayPart; state: 'past' | 'now' | 'later'; entries: DayEntry[] }[];
   /** to-dos without a time or slot */
   anytime: DayEntry[];
+  /** in the last part of the day: the anytime to-dos not done, moved to Now as "still today" */
+  stillToday: DayEntry[];
 }
 
 const minutes = (hhmm: string): number => +hhmm.slice(0, 2) * 60 + +hhmm.slice(3, 5);
@@ -113,5 +115,8 @@ export function layoutToday(entries: DayEntry[], now: string, parts: DayPart[], 
     if (slot) slot.entries.push(e); else anytime.push(e);
   }
   for (const x of byPart) x.entries.sort((a, b) => (startOf(a, spaces) ?? '99').localeCompare(startOf(b, spaces) ?? '99'));
-  return { next, must, current, planned, left, allDay, parts: byPart.filter(x => x.entries.length || x.state === 'now'), anytime };
+  // The last part of the day is the last chance for what nobody planned: it joins Now.
+  const lastPart = !!current && current === parts[parts.length - 1];
+  const stillToday = lastPart ? anytime.filter(e => !e.done && !e.event) : [];
+  return { next, must, current, planned, left, allDay, parts: byPart.filter(x => x.entries.length || x.state === 'now'), anytime: anytime.filter(e => !stillToday.includes(e)), stillToday };
 }

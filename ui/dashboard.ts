@@ -158,6 +158,7 @@ export function viewDashboard(b: BoardDef): string {
     ...L.must.map(e => box(e, { who: true })),
     ...L.planned.map(e => box(e, { who: true, extra: thisPart(L.current!) })),
     ...L.left.map(e => box(e, { who: true, extra: e.time ? 'missed' : leftFrom(partOf(e, parts, sps)!) })),
+    ...L.stillToday.map(e => box(e, { who: true, extra: 'still today' })),
   ].filter(Boolean);
   const head = (text: string, sub = '', cls = '') => `<div class="part-head fit-item${cls}">${esc(text)}${sub ? ` <span>${esc(sub)}</span>` : ''}</div>`;
   const todayLane: string[] = L.allDay.map(e => box(e, { who: true }));
