@@ -5,7 +5,7 @@ import { esc } from './markup.ts';
 import { icon } from './icons.ts';
 import { viewUpcoming, viewProject, viewSearch, viewProblems, rescheduleOverdue, toggleCollapsed } from './views.ts';
 import { viewPlan } from './plan.ts';
-import { viewDashboard, viewFamily, viewWeek, viewReview, reviewItems, viewMessages, openEntry, openMessage, dismissMessage, messageDialog, canChangeMessage, fitDashboard, showAll } from './dashboard.ts';
+import { viewBoard, boardOf, viewWeek, viewReview, reviewItems, viewMessages, openEntry, openMessage, dismissMessage, messageDialog, canChangeMessage, fitDashboard, showAll } from './dashboard.ts';
 import { renderSidebar } from './sidebar.ts';
 import { viewSecretary, loadIssues, sendCapture, openIssue, replyIssue } from './secretary.ts';
 import { enableDrag } from './drag.ts';
@@ -27,7 +27,7 @@ function parseHash(): View {
   const params = Object.fromEntries(new URLSearchParams(qs || ''));
   switch (parts[0]) {
     case 'inbox': return { name: 'inbox', params };
-    case 'board': case 'today': return { name: 'today', params };
+    case 'board': case 'today': return { name: 'today', params: parts[1] ? { ...params, space: parts[1], ...(parts[2] ? { name: parts[2] } : {}) } : params };
     case 'upcoming': return { name: 'upcoming', params };
     case 'search': return { name: 'search', params };
     case 'secretary': return { name: 'secretary', params };
@@ -36,7 +36,7 @@ function parseHash(): View {
     case 'week': return { name: 'week', params };
     case 'messages': return { name: 'messages', params };
     case 'project': return { name: 'project', params: { space: parts[1], id: parts.slice(2).join('/') } };
-    case 'space': return { name: 'space', params: { space: parts[1] } };
+    case 'space': return { name: 'today', params: { space: parts[1] } }; // older links: the Space's first board
     case 'plan': return { name: 'plan', params: { space: parts[1] } };
     case 'task': return { name: 'task', params: { space: parts[1], id: parts.slice(2).join('/') } };
     default: return { name: 'today', params };
@@ -63,7 +63,7 @@ function route() {
 function viewTitle() {
   const v = S.view;
   if (v.name === 'project') return projectOf(v.params.space, v.params.id)?.name || '';
-  if (v.name === 'space') return spaceOf(v.params.space)?.name || '';
+  if (v.name === 'today') return boardOf(v.params)?.title || 'Board';
   return ({ today: 'Board', upcoming: 'Upcoming', inbox: 'Inbox', search: 'Search', secretary: 'Secretary', problems: 'Data problems', review: 'Review', week: 'Week', messages: 'Messages', plan: 'Plan' } as Partial<Record<View['name'], string>>)[v.name] || '';
 }
 
@@ -81,19 +81,18 @@ function render() {
     case 'project': html = viewProject(v.params.space, v.params.id); break;
     case 'upcoming': html = viewUpcoming(); break;
     case 'search': html = viewSearch(); break;
-    case 'space': html = (spaceOf(v.params.space)?.members.length ?? 0) > 1 ? viewFamily(v.params.space) : viewDashboard(v.params.space); break;
     case 'review': html = viewReview(); break;
     case 'week': html = viewWeek(v.params); break;
     case 'messages': html = viewMessages(); break;
     case 'plan': html = viewPlan(v.params.space); break;
     case 'secretary': html = viewSecretary(); break;
     case 'problems': html = viewProblems(); break;
-    default: html = viewDashboard();
+    default: html = viewBoard(v.params);
   }
   const drafts = ['capture-text', 'reply-text'].map((id): [string, string | undefined] => [id, $<HTMLTextAreaElement>(id)?.value]); // keep drafts across re-renders
   $('view')!.innerHTML = html;
-  const fam = v.name === 'space' && (spaceOf(v.params.space)?.members.length ?? 0) > 1;
-  $('view')!.className = fam || v.name === 'week' ? 'wide' : v.name === 'today' || v.name === 'space' ? 'mid' : '';
+  const fam = v.name === 'today' && boardOf(v.params)?.view === 'family';
+  $('view')!.className = fam || v.name === 'week' ? 'wide' : v.name === 'today' ? 'mid' : '';
   fitDashboard();
   for (const [id, v] of drafts) if (v && $(id)) $<HTMLTextAreaElement>(id)!.value = v;
   $('topbar-title')!.textContent = viewTitle();

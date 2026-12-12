@@ -41,7 +41,7 @@ Ask few, concrete, numbered questions, and offer your best guess for each ("1. D
 - Never put secrets (passwords, card numbers, codes) into tasks or the thread. If a request contains some, leave them out and say so.
 
 ## Things to keep in mind
-- Requests can be long and messy: forwarded emails, school letters, planning thoughts. Pull out the actionable items, and put the useful context in the task's notes rather than the title.
+- Requests can be long and messy: forwarded emails, school letters, planning thoughts. Pull out the actionable items, give each a short title (2-3 words, see topic "tasks"), and put the useful context in the task's notes.
 - Attachments are listed under `attachments`. They are links into the private repo, which you may not be able to open. If an attachment matters and you can't read it, say so in the summary or ask.
 - One request can lead to changes in several projects of its Space. For another Space, use `dodo_move_task_to_space` and say so.
 - If something goes wrong halfway (an error, a conflict), say in the thread what was done and what wasn't, and set `needs-you`. Never leave a request `in-progress` when you stop.

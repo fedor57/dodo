@@ -5,7 +5,8 @@
 // the 2200 x 1650 design, scaled to the real screen.
 import crypto from 'node:crypto';
 import { localStamp } from './format.ts';
-import { stateOf } from './api/shape.ts';
+import { stateOf, boardsOf } from './api/shape.ts';
+import { findBoard, type BoardSpace } from '../shared/boards.ts';
 import { assembleDay, boardWho, detailOf, dueNow, forAll, type DayEntry, type DaySpace } from '../shared/day.ts';
 import { addDays, fromYmd, ymd, WD_SHORT, WD_LONG } from '../shared/dates.ts';
 import type { WeatherNow } from './weather.ts';
@@ -40,10 +41,15 @@ export interface BoardDay {
   names: Map<string, string>;
 }
 
-/** The Spaces of a board: its family Space, then those with `board: <it>`. */
+/** The Spaces of a device's board (shared/boards.ts): the board's own Space first, then the other
+ * Spaces it names, only shared ones: a personal Space never shows on the wall. */
 export const boardSpaces = (app: App, b: BoardConfig): Space[] => {
-  const home = app.spaces.find(s => s.id === b.space);
-  return home ? [home, ...app.spaces.filter(s => s !== home && s.data.space.board === home.id)] : [];
+  const all: BoardSpace[] = app.spaces.map(s => ({ id: s.id, members: s.data.space.members, boards: boardsOf(s), boardList: [] }));
+  const def = findBoard(all, b.board ?? b.space ?? '');
+  const home = def && app.spaces.find(s => s.id === def.space);
+  if (!def || !home) return [];
+  const ids = def.spaces === 'all' ? all.map(s => s.id) : def.spaces;
+  return [home, ...ids.flatMap(id => app.spaces.filter(s => s.id === id && s !== home && s.data.space.members.length > 1))];
 };
 
 export function boardDay(app: App, b: BoardConfig): BoardDay | null {

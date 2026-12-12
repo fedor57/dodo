@@ -9,6 +9,7 @@ import { group } from './views.ts';
 import { fromYmd, ymd, addDays, WD_SHORT } from '../shared/dates.ts';
 import { isBad, linkTarget } from '../shared/lines.ts';
 import { weekOf, weekDates, WEEKDAYS } from '../shared/rhythm.ts';
+import { familyIds } from '../shared/boards.ts';
 import type { Task } from '../shared/types.ts';
 import type { PlanLine } from '../shared/lines.ts';
 
@@ -34,7 +35,7 @@ export function ruleOf(t: Task): string {
 export function viewPlan(space: string): string {
   const sp = spaceOf(space);
   if (!sp) return `<div class="empty"><div class="big">Space not found</div></div>`;
-  const ids = [space, ...S.spaces.filter(s => s.board === space).map(s => s.id)]; // and the Spaces shown on its Board
+  const ids = familyIds(space, S.spaces); // and the Spaces its family board shows
   const items = S.tasks.filter(t => ids.includes(t.space) && isPlanned(t));
   S.listKeys = [];
   const shared = sp.members.length > 1;

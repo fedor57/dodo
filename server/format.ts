@@ -145,7 +145,7 @@ export function projectReadme(p: Pick<ProjectFile, '_readme' | 'description'>): 
 }
 
 // ---------- space.yaml ----------
-const SPACE_KEYS = ['name', 'color', 'timezone', 'plan', 'board', 'slots', 'slots_weekend', 'members', 'order'];
+const SPACE_KEYS = ['name', 'color', 'timezone', 'plan', 'boards', 'slots', 'slots_weekend', 'members', 'order'];
 const SLOT_RE = /^\d{1,2}:\d{2}-\d{1,2}:\d{2}$/;
 // slot name -> "HH:MM-HH:MM"; entries that are not a time range are left out (and kept in the file
 // only while dodo does not rewrite space.yaml).
@@ -157,7 +157,7 @@ export function parseSpace(text: string): SpaceFile {
   return {
     name: String(s.name ?? ''), color: (s.color || 'charcoal') as string, timezone: (s.timezone || 'UTC') as string,
     plan: s.plan === 'week' ? 'week' : 'off',
-    board: typeof s.board === 'string' && s.board.trim() ? s.board.trim() : null,
+    boards: Array.isArray(s.boards) ? s.boards.map(x => String(x ?? '').trim()).filter(Boolean) : [],
     slots: slotMap(s.slots), slots_weekend: slotMap(s.slots_weekend),
     // Members are checked by scripts/validate.ts (schemas/space.schema.json), not here.
     members: Array.isArray(s.members) ? (s.members as unknown as SpaceMember[]) : [],
@@ -170,7 +170,7 @@ export function serializeSpace(s: SpaceFile): string {
   return dumpYaml({
     name: s.name, color: s.color, timezone: s.timezone,
     plan: s.plan === 'off' ? undefined : s.plan,
-    board: s.board || undefined,
+    boards: s.boards.length ? s.boards : undefined,
     slots: Object.keys(s.slots).length ? s.slots : undefined,
     slots_weekend: Object.keys(s.slots_weekend).length ? s.slots_weekend : undefined,
     members: (s.members || []).map(({ email, name, role, ...rest }) => ({ email, name, role, ...rest })),

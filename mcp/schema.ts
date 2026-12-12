@@ -61,7 +61,7 @@ export const STR_OR_NULL = (d: string): JsonSchema => ({ type: ['string', 'null'
 /** A choice of words: "a | b | c", and the words as its enum. */
 const oneOf = (words: readonly string[]): JsonSchema => S('string', words.join(' | '), { enum: [...words] });
 export const TASK_FIELDS: Record<keyof TaskFieldArgs, JsonSchema> = {
-  title: S('string', 'One line.'),
+  title: S('string', 'The shortest form that names it for someone who knows the context, usually 2-3 words ("Dentist Sam", "Council tax"), not a sentence; details (what, why, with whom, amounts, links) go in notes.'),
   due: STR_OR_NULL('When to work on it (the plan): YYYY-MM-DD or YYYY-MM-DD HH:MM, Space timezone. null clears it (and repeat).'),
   repeat: STR_OR_NULL('Recurrence phrase, e.g. "every 25th", "every mon,wed", "every! 3 days"; due is the current occurrence.'),
   deadline: STR_OR_NULL('Hard date YYYY-MM-DD. null clears it.'),
@@ -70,7 +70,7 @@ export const TASK_FIELDS: Record<keyof TaskFieldArgs, JsonSchema> = {
   section: STR_OR_NULL('Section name within the project; null for none.'),
   parent: STR_OR_NULL('Id of the parent task, to make this a sub-task; null to un-nest.'),
   who: { type: ['string', 'array', 'null'], items: { type: 'string' }, description: 'Who it concerns: "All", a member name or email, or a list of them (one done for all). null or [] = not decided yet (shown as everyone).' },
-  name: STR_OR_NULL('What the family calls the thing, 1-2 words, at most 30 characters ("Kiefer" for "Go with Sam to the Anselm Kiefer exhibition"): shown on dashboard boxes and the wall board in place of the title. Write one when the title is longer than about 20 characters; never replace one that is set.'),
+  name: STR_OR_NULL('What the family calls the thing, 1-2 words, at most 30 characters ("Kiefer" for "Go with Sam to the Anselm Kiefer exhibition"): shown on dashboard boxes and the wall board in place of the title. Rarely needed with a short title: write one only when the title is longer than about 20 characters; never replace one that is set.'),
   at: STR_OR_NULL('Fixed time agreed with others: "2026-12-03 10:00" (once) or "every tue 17:00" (a routine). Never moved by the planner.'),
   cadence: STR_OR_NULL('Soft interval of a routine: "weekly", "4 days". Waiting makes it stale, never overdue.'),
   aim: STR_OR_NULL('Weekly target of a routine: "5x/week", "3h/week". No debt, no streaks.'),

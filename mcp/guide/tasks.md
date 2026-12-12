@@ -1,8 +1,8 @@
 # Tasks in dodo: choosing the fields
 
-A task is a small file. Most of the value comes from a clear title and the right project. Leave fields empty rather than guessing.
+A task is a small file. Most of the value comes from a short title and the right project. Leave fields empty rather than guessing.
 
-- **title**: one line that starts with a verb and is specific: "Book dentist for Sam", not "Dentist". No dates, priorities or project names in it: those have fields.
+- **title**: the shortest form that names the thing for someone who knows the context, usually 2-3 words: "Dentist Sam", "Council tax", "Kiefer exhibition", "Fix the sink". It is the item's name in lists, on boxes and on the board, not a sentence. Everything else goes in **notes**: what exactly, why, with whom, amounts, addresses, links, the wording of a letter. No dates, priorities or project names in it either: those have fields. Too long: "Book a dentist appointment for Sam's check-up" (7 words); right: title "Dentist Sam", notes "Check-up; book online, Sam prefers after school".
 - **project / section**: pick from `dodo_overview`. Prefer an existing project over making a new one. Use the Inbox only when nothing fits and the Space's conventions name no default.
 - **due**: when to *work on* it (the plan). Add a time only if the person gave one. Recurring things get `repeat` ("every 25th", "every mon", "every! 2 weeks" = counted from completion) with `due` as the next occurrence.
 - **deadline**: the hard date by which it must be done (a payment date, a homework hand-in). Can be set together with `due`.
@@ -16,7 +16,7 @@ A task is a small file. Most of the value comes from a clear title and the right
   - **cadence**: about how often, "weekly", "4 days" (vacuuming, groceries). Waiting only makes it stale.
   - **aim**: a weekly target, "5x/week", "3h/week" (practice, reading, sport). No debt, no streaks.
   - One of `at`, `deadline`, `cadence`, `aim` per task. `days`, `slot`, `effort` and `rotate` say when and how it is usually done.
-- **name**: what the family calls the thing, 1-2 words, at most 30 characters ("Kiefer", "Maths 40-42"). The title explains; the name is the handle people already use. Write one when the title is longer than about 20 characters; never replace a name that is set (a person may have written it).
+- **name**: what the family calls the thing, 1-2 words, at most 30 characters ("Kiefer", "Maths 40-42"), shown in place of the title on boxes and the board. With a short title it is rarely needed: write one only when the title is still longer than about 20 characters or the family calls it something else; never replace a name that is set (a person may have written it).
 - **notes**: Markdown context: details, amounts, addresses, links, the relevant part of a letter. Link other tasks or projects as `[[projects/home/fix-the-sink]]`.
 - **source**: where it came from (a URL). While processing a request it is set to the issue for you.
 - **Sub-tasks** (`parent`): for steps of one thing ("Plan the trip" → "Book flights", "Book hotel"). Don't nest more than two levels.

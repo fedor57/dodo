@@ -20,7 +20,7 @@
       "type": "string",
       "minLength": 1
     },
-    "board": { "type": "string", "minLength": 1, "description": "Id of another Space whose family Board also shows this Space's entries (e.g. a child's study Space on the family Board)" },
+    "boards": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "In a person's primary Space: the boards in their sidebar, in order; \"name\" (boards/<name>.yaml here) or \"space/name\" (another Space's)" },
     "plan": {
       "enum": ["off", "week"],
       "description": "Day planning: off (default), or week files with day lines (plan/YYYY-Www.yaml)"

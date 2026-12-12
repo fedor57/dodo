@@ -31,6 +31,7 @@ projects/
         xray.yaml
 plan/2026-W49.yaml         # a week's plan: day lines (and goals); also plan/2026-12.yaml, plan/2026.yaml
 messages/cutlets.yaml      # a message for the family board, one file each
+boards/family.yaml         # a board: a view over Spaces (optional)
 sources/calendar/<cal>/    # calendar events, written only by the calendar sync
 context/                   # free Markdown for the planner: timetables, term dates, holidays
 archive/2026/…             # done tasks and deleted projects, same relative paths
@@ -83,7 +84,7 @@ comments:
 
 | Field | Meaning | Default |
 |---|---|---|
-| `title` | Task text, one line | from the file name |
+| `title` | The item's short name, usually 2-3 words ("Dentist Sam"); details go in `notes` | from the file name |
 | `name` | What the family calls it, 1-2 words (≤ 30 characters), shown on boxes and the board instead of the title; written by a person or the agent, never overwritten | none |
 | `who` | Who it concerns: a member's name (or email) from `space.yaml`, a list (`[Sam, Robin]`), or `All`. One `done` for all: anyone concerned can complete it; for "each does their own" use sub-tasks. `assignee` (older files) is read as `who` | none (in a shared Space: everyone) |
 | `at` | Fixed time (see Routines) | none |
@@ -253,6 +254,32 @@ notes: Music school Saturdays only: see context/music-school.md
   line on another day adds that day (`@HH:MM` moves the start).
 - A one-off whose time has passed is removed at the next change of messages.
 
+## Boards: `boards/<name>.yaml`
+
+A board is a view over Spaces: one flow for whoever looks, or a column per member of its Space
+(and All). A board names the Spaces it shows (pull); a Space does not know which boards show it.
+dodo only reads these files: a person or an agent writes them.
+
+```yaml
+# boards/home.yaml in the family Space
+title: Home                  # default: the Space's name (family), "My board" (personal)
+view: family                 # family | personal; default: family in a shared Space, else personal
+spaces: [study, misha]       # Space ids (config ids); its own Space is always first.
+                             # default: its own Space (family) or `all` (personal): every Space
+                             # the viewer can see
+```
+
+- A Space without board files has one built-in board, `board`: a family board of itself in a
+  shared Space, everything the viewer can see in a personal one.
+- Referred to as `<space>/<name>`, or `<space>` for its first board (by name).
+- A person's **primary Space** is the one they are the only member of. Its `space.yaml` may list
+  their boards in sidebar order (`boards: [mine, family/home]`: a name alone is a board of the
+  primary Space). The first is their default. Without a list: their own board, then the board of
+  each shared Space not named on another family board.
+- A viewer sees only the Spaces of a board they can see. A wall board (`boards` in the server
+  config: device, token, `board: <space>/<name>`) shows only the shared Spaces of its board.
+- A Space named on another Space's family board has no Plan of its own: it is in that Space's.
+
 ## Calendar events: `sources/calendar/<calendar>/<name>.yaml`
 
 Written only by the calendar sync, one file per event or recurring series, kept from two weeks ago
@@ -323,7 +350,7 @@ name: Family
 color: teal
 timezone: Europe/London
 plan: week             # off (default) | week: plan files with day lines
-board: family          # this Space is also shown on that Space's board
+boards: [mine, family/home]  # primary Space only: the person's boards, in sidebar order
 slots:                 # named parts of a day, for `slot` and `@slot`
   morning: 07:00-08:15
   after-school: 15:30-18:00

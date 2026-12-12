@@ -1,7 +1,7 @@
 // The in-memory model of a Space, as the server holds it after parsing the files (format.ts).
 // Paths are repo-relative with "/": a task is its file path without ".yaml", a project its folder.
 // The API shapes (shared/types.ts) are built from these in api/shape.ts.
-import type { Priority, Role, PlanEntry } from '../shared/types.ts';
+import type { Priority, Role, PlanEntry, BoardView } from '../shared/types.ts';
 import type { Weekday } from '../shared/rhythm.ts';
 import type { Space } from './store.ts';
 import type { OAuth } from './oauth.ts';
@@ -187,8 +187,8 @@ export interface SpaceFile {
   color: string;
   timezone: string;
   plan: PlanMode;
-  /** another Space (id) whose family Board also shows this Space's entries, e.g. a child's study Space */
-  board: string | null;
+  /** the boards its member uses, in order: "name" (boards/<name>.yaml here) or "space/name" */
+  boards: string[];
   /** slot name -> "HH:MM-HH:MM", in display order; slots_weekend for Saturday and Sunday */
   slots: Record<string, string>;
   slots_weekend: Record<string, string>;
@@ -210,6 +210,17 @@ export interface SpaceData {
   messages: Map<string, MessageFile>;
   /** calendar events by path */
   events: Map<string, EventFile>;
+  /** board definitions by name (boards/<name>.yaml) */
+  boards: Map<string, BoardFile>;
+}
+
+/** boards/<name>.yaml (docs/storage-format.md, Boards); unset fields take the defaults there. */
+export interface BoardFile {
+  name: string;
+  title: string | null;
+  view: BoardView | null;
+  spaces: string[] | 'all' | null;
+  extra: YamlMap;
 }
 
 /** Who a change is made for: the person, the agent acting for them, the request it belongs to. */
@@ -247,12 +258,14 @@ export interface Config {
   lights?: LightConfig[];
 }
 
-/** A wall board: a family Space (and the Spaces shown on its Board), for a device with a token. */
+/** A wall board: a device with a token, showing one board of a Space (only its shared Spaces). */
 export interface BoardConfig {
   /** names the device in commits ("Via: Board kitchen") and in the token file */
   name: string;
-  /** the family Space; Spaces with `board: <space>` are shown with it */
-  space: string;
+  /** the board it shows: "space/name", or "space" for that Space's first board */
+  board?: string;
+  /** older configs: the Space, as `board: <space>` */
+  space?: string;
   /** SHA-256 of the device token (scripts/board-token.ts makes one) */
   sha256: string;
   /** the kind pattern of a Space's boxes; default: the family Space "home", others "personal" */

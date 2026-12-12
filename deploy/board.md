@@ -16,7 +16,7 @@ A wall board is an E Ink tablet in kiosk mode showing `/board`. How the board wo
 
 ## Access
 
-1. `npm run board-token -- --space <family space> --name kitchen` makes a device token: the token
+1. `npm run board-token -- --board <space>/<board> --name kitchen` makes a device token: the token
    goes to a private file (never print it), only its SHA-256 into `boards` in `data/config.json`.
 2. In Cloudflare Access, bypass `/board` (and its sub-paths) for the site: the token is the board's
    sign-in. The board works the same without a tunnel; the device stays at home either way.
@@ -30,7 +30,7 @@ A wall board is an E Ink tablet in kiosk mode showing `/board`. How the board wo
 
 | Key | |
 |---|---|
-| `name`, `space`, `sha256` | the board, its family Space (Spaces with `board: <it>` in `space.yaml` show with it), the token's hash |
+| `name`, `board`, `sha256` | the device, the board it shows (`<space>/<board name>` from `boards/` in that Space, or `<space>` for its first board; [Boards](../docs/storage-format.md#boards)), the token's hash. Only shared Spaces of that board show; older configs have `space` instead of `board` |
 | `kinds` | `{ "<space id>": "school" }`: the left band of that Space's boxes (school / home / personal) |
 | `weather` | `{ "latitude": …, "longitude": … }` |
 | `night` | quiet hours, `"22:00-06:30"` by default |

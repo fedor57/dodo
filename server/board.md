@@ -14,7 +14,8 @@ history, no editing.
   `space.yaml` order). Each column is one flow, top to bottom: messages, today's Schedule boxes,
   today's To do boxes, then **Tomorrow** (lines with times) and **Coming up** (the days after:
   weekday, no times). The days come from `shared/day.ts`, as on the web dashboards; the board's
-  Spaces are its family Space plus every Space with `board: <it>`. A personal Space never shows.
+  Spaces are those its board file names (`board` in the config: `<space>/<name>`, docs/storage-format.md
+  Boards), only the shared ones: a personal Space never shows.
 - **A week** (`/board/week?person=…`, or everyone's without `person`): a tap on a name or on All.
   Goes back to the family day after 3 minutes without a touch.
 - **The night screen** in the quiet hours (`night`, default 22:00-06:30): the date and the first

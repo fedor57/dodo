@@ -2,7 +2,8 @@
 import { S, openTasks, treeOf, writable, multiSpace, problemCount } from './core.ts';
 import { esc, hash } from './markup.ts';
 import { icon } from './icons.ts';
-import { reviewItems, showingNow } from './dashboard.ts';
+import { reviewItems, showingNow, myBoards, boardOf, boardHref } from './dashboard.ts';
+import { boardKey, shownElsewhere } from '../shared/boards.ts';
 import type { Project } from '../shared/types.ts';
 
 // A sidebar count: a number, '' for none, or one that can be highlighted.
@@ -16,6 +17,9 @@ export function renderSidebar() {
   const active = (name: string, params: Record<string, string> = {}) => v.name === name && Object.entries(params).every(([k, x]) => v.params[k] === x) ? ' active' : '';
   const nav = (href: string, ic: string, label: string, cnt: Count = '', cls = '') => `<a class="nav-item${cls}" href="${href}"><span class="ic">${ic}</span><span class="label">${label}</span><span class="count${typeof cnt === 'object' && cnt.alert ? ' alert' : ''}">${typeof cnt === 'object' ? cnt.n : cnt}</span></a>`;
   const favs = S.projects.filter(p => p.favorite);
+  // Boards are views, listed at the top (shared/boards.ts): the list in the user's primary Space,
+  // or their own board and each family board.
+  const boards = myBoards(), cur = v.name === 'today' ? boardOf(v.params) : undefined;
 
   let html = `
     <div class="sb-user"><span class="avatar">${esc((S.user?.name || '?')[0].toUpperCase())}</span><span class="name">${esc(S.user?.name || '')}</span>
@@ -23,7 +27,7 @@ export function renderSidebar() {
       ${S.auth === 'cloudflare' ? `<a class="icon-btn" href="/cdn-cgi/access/logout" title="Sign out">${icon.logout(16)}</a>` : ''}</div>
     <button class="nav-item add" data-action="quick-add" style="width:100%"><span class="ic">${icon.plus(20)}</span><span class="label">Add task</span></button>
     ${nav('#/search', icon.search(), 'Search', '', active('search'))}
-    ${nav('#/board', icon.today(), 'Board', '', active('today'))}
+    ${boards.map(b => nav(boardHref(b), b.view === 'family' ? icon.people() : icon.today(), esc(boards.length > 1 ? b.title : 'Board'), '', cur && boardKey(cur) === boardKey(b) ? ' active' : '')).join('')}
     ${nav('#/review', icon.inbox(), 'Review', { n: rv.inbox.length + rv.overdue.length + rv.ending.length || '', alert: rv.overdue.length > 0 }, active('review') || active('inbox'))}
     ${nav('#/upcoming', icon.upcoming(), 'Upcoming', '', active('upcoming'))}
     ${S.spaces.some(s => s.members.length > 1) ? nav('#/messages', icon.megaphone(), 'Messages', S.spaces.reduce((n, s) => n + (s.members.length > 1 ? showingNow(s).length : 0), 0) || '', active('messages')) : ''}
@@ -38,12 +42,11 @@ export function renderSidebar() {
     const key = 'space:' + sp.id;
     const collapsed = S.collapsed[key];
     html += `<div class="sb-group"><div class="sb-head">
-        <a class="label" href="#/space/${sp.id}" title="Board of ${esc(sp.name)}" style="text-decoration:none">${multiSpace() ? esc(sp.name) : 'My Projects'}</a>
+        <span class="label">${multiSpace() ? esc(sp.name) : 'My Projects'}</span>
         ${writable(sp.id) ? `<button class="hover-btn" data-action="add-project" data-space="${sp.id}" title="Add project">${icon.plus(16)}</button>` : ''}
         <button class="hover-btn chev${collapsed ? ' collapsed' : ''}" data-action="toggle" data-key="${key}" title="Collapse">${icon.chevron(16)}</button></div>`;
     if (!collapsed) {
-      html += nav(`#/space/${sp.id}`, sp.members.length > 1 ? icon.people() : icon.person(), 'Board', '', active('space', { space: sp.id }));
-      if (!sp.board) html += nav(`#/plan/${sp.id}`, icon.repeat(), 'Plan', '', active('plan', { space: sp.id }));
+      if (!shownElsewhere(sp.id, S.spaces)) html += nav(`#/plan/${sp.id}`, icon.repeat(), 'Plan', '', active('plan', { space: sp.id }));
       let hideBelow = null;
       for (const { p, depth, hasChildren } of treeOf(sp.id)) {
         if (hideBelow !== null && depth > hideBelow) continue;

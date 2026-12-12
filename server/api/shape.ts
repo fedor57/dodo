@@ -10,6 +10,7 @@ import { addDays, ymd } from '../../shared/dates.ts';
 import { spaceConventions } from '../requests.ts';
 import { secId } from '../../shared/ids.ts';
 import { isMemberNamed } from '../../shared/model.ts';
+import { boardDefs } from '../../shared/boards.ts';
 import type * as ApiT from '../../shared/types.ts';
 import type { Space } from '../store.ts';
 import type { EventFile, MessageFile, People, PlanFile, Project, Task } from '../types.ts';
@@ -76,6 +77,10 @@ export const apiEvent = (s: Space, e: EventFile): ApiT.CalEvent => ({
 export const apiMessage = (s: Space, m: MessageFile): ApiT.BoardMessage => ({ ...asMessage(s.id, m), who: apiPeople(s, m.who) });
 export const messagesOut = (s: Space): ApiT.BoardMessage[] => [...s.data.messages.values()].map(m => apiMessage(s, m));
 
+/** The boards defined in a Space (shared/boards.ts). */
+export const boardsOf = (s: Space): ApiT.BoardDef[] =>
+  boardDefs(s.id, s.data.space.name, s.data.space.members.length > 1, [...s.data.boards.values()].sort((a, b) => a.name.localeCompare(b.name)));
+
 /** Everything the app shows of a Space; done tasks only from the last 14 days. */
 export function stateOf(s: Space, role: ApiT.Role): ApiT.SpaceState {
   const cutoff = localStamp(s.data.space.timezone, new Date(Date.now() - 14 * 864e5));
@@ -83,7 +88,7 @@ export function stateOf(s: Space, role: ApiT.Role): ApiT.SpaceState {
   return {
     id: s.id, role, repo: s.repo, version: s.version,
     name: d.space.name, color: d.space.color, timezone: d.space.timezone,
-    plan: d.space.plan, board: d.space.board, slots: d.space.slots, slotsWeekend: d.space.slots_weekend,
+    plan: d.space.plan, boards: boardsOf(s), boardList: d.space.boards, slots: d.space.slots, slotsWeekend: d.space.slots_weekend,
     members: d.space.members.map(m => ({ email: m.email, name: m.name, role: m.role })),
     projects: d.projects.map(p => apiProject(s, p)),
     sections: d.projects.flatMap(p => apiSections(s, p)),

@@ -130,8 +130,11 @@ export interface SpaceState {
   color: string;
   timezone: string;
   plan: PlanMode;
-  /** the Space (id) whose Board also shows this Space's entries */
-  board: string | null;
+  /** the boards defined in this Space (boards/<name>.yaml), or its built-in one when it has none */
+  boards: BoardDef[];
+  /** space.yaml `boards`: the boards its member uses, in sidebar order ("name" here, "space/name"
+   * elsewhere); read only in a person's primary Space (shared/boards.ts). Empty: the default list. */
+  boardList: string[];
   /** slot name -> "HH:MM-HH:MM" (weekdays; slotsWeekend for Saturday and Sunday) */
   slots: Record<string, string>;
   slotsWeekend: Record<string, string>;
@@ -303,6 +306,20 @@ export interface PlanOp {
   note?: string | null;
   review?: string | null;
 }
+
+/** A board (docs/storage-format.md, Boards): a view over Spaces. It names the Spaces it shows
+ * (pull); a Space does not know which boards show it. */
+export interface BoardDef {
+  /** the Space it is defined in, and its name there: "<space>/<name>" refers to it */
+  space: string;
+  name: string;
+  title: string;
+  /** family: All and a column per member of its Space; personal: one flow for whoever looks */
+  view: BoardView;
+  /** the Spaces it shows (ids), its own first; "all": every Space the viewer can see */
+  spaces: string[] | 'all';
+}
+export type BoardView = 'family' | 'personal';
 
 /** A message for the board (messages/<name>.yaml, docs/storage-format.md, Messages). */
 export interface BoardMessage {

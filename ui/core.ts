@@ -10,7 +10,7 @@ export type SpaceMeta = Omit<SpaceState, 'projects' | 'sections' | 'tasks'>;
 export interface ViewParams { space?: string; id?: string; from?: string; q?: string; [k: string]: string | undefined }
 export type View =
   | { name: 'project' | 'task'; params: ViewParams & { space: string; id: string } }
-  | { name: 'space' | 'plan'; params: ViewParams & { space: string } }
+  | { name: 'plan'; params: ViewParams & { space: string } }
   | { name: 'today' | 'inbox' | 'upcoming' | 'search' | 'secretary' | 'problems' | 'review' | 'week' | 'messages'; params: ViewParams };
 
 export type Filter = 'all' | 'mine' | `space:${string}` | `person:${string}`;

@@ -122,7 +122,7 @@ const tagOf = (html: string): string => sha256(html.replace(/ nonce="[^"]*"/g, '
 async function render(app: App, b: BoardConfig, url: URL): Promise<{ status: number; html: string }> {
   await Promise.race([Promise.all(boardSpaces(app, b).map(s => s.maybeRefresh())), new Promise(r => setTimeout(r, 3000))]);
   const d = boardDay(app, b);
-  if (!d) return { status: 500, html: `<p>The board's Space "${b.space}" is not configured.</p>` };
+  if (!d) return { status: 500, html: `<p>The board "${b.board ?? b.space}" is not configured.</p>` };
   if (url.pathname !== '/board' && url.pathname !== '/board/week') return { status: 404, html: '<p>Not found</p>' };
   const night = nightState(isNight(b, d.now) && !d.alerts.length, awake.get(b.name) ?? 0, Date.now()); // an alert wakes it
   let html: string;

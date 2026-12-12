@@ -13,7 +13,8 @@ import { assembleDay, boardWho, concernsMember, forAll, detailOf, dueNow, type D
 import { addDays, fromYmd, ymd, WD_SHORT, WD_LONG, MON_SHORT } from '../shared/dates.ts';
 import { effectivePriority } from '../shared/model.ts';
 import { alertText, currentMessages, messageFor, parseAlert, parseShow, type Showing } from '../shared/messages.ts';
-import type { BoardMessage, Task } from '../shared/types.ts';
+import { ALL_BOARD, boardKey, boardSpaceIds, boardsFor, findBoard, shownElsewhere } from '../shared/boards.ts';
+import type { BoardDef, BoardMessage, Task } from '../shared/types.ts';
 import type { SpaceMeta } from './core.ts';
 
 // ---------- data ----------
@@ -85,6 +86,24 @@ const nowLocal = () => { const d = new Date(); return `${todayStr()} ${String(d.
 export const showingNow = (sp: SpaceMeta): Showing[] => currentMessages(sp.messages, sp.plans, nowLocal());
 
 
+// ---------- boards ----------
+/** The boards in the sidebar, the first the default (shared/boards.ts). */
+export const myBoards = (): BoardDef[] => boardsFor(S.user!.email, S.spaces);
+/** The board a view shows: params space and name, or the default. */
+export function boardOf(params: { space?: string; name?: string; board?: string }): BoardDef | undefined {
+  if (params.board) return findBoard(S.spaces, params.board);
+  if (params.space) return findBoard(S.spaces, params.name ? `${params.space}/${params.name}` : params.space);
+  return myBoards()[0] ?? ALL_BOARD;
+}
+const isDefault = (b: BoardDef): boolean => boardKey(b) === boardKey(myBoards()[0] ?? ALL_BOARD);
+export const boardHref = (b: BoardDef): string => (isDefault(b) || !b.space ? '#/board' : `#/board/${enc(b.space)}/${enc(b.name)}`);
+/** A board: a column per person, or one flow. */
+export function viewBoard(params: { space?: string; name?: string }): string {
+  const b = boardOf(params);
+  if (!b) return `<div class="empty"><div class="big">Board not found</div></div>`;
+  return b.view === 'family' ? viewFamily(b) : viewDashboard(b);
+}
+
 // ---------- personal dashboard ----------
 /** The overdue tail of a person: open tasks whose key date has passed, most recently overdue first. */
 export function overdueOf(email: string | null, exclude: Set<string> = new Set()): Task[] {
@@ -109,22 +128,23 @@ const nextBoxes = (later: DayEntry[], who: boolean | 'always' = false): string[]
 const overdueBox = (n: number) => (n ? `<a class="box fit-item keep overdue-box" href="#/review"><div class="b-main"><div class="b-title named">${n} overdue</div><div class="b-detail">Re-date or drop them in Review →</div></div></a>` : '');
 
 /** A personal board: one flow (messages, the schedule in time order, to-dos, the overdue count,
- * the coming days) in as many columns as the width allows, cut to the screen height. Across all
- * Spaces (the Board), or of one personal Space (its Board). */
-export function viewDashboard(space?: string): string {
+ * the coming days) in as many columns as the width allows, cut to the screen height. Across the
+ * board's Spaces: all of them, or those it names. */
+export function viewDashboard(b: BoardDef): string {
   shown.clear();
   const me = S.user!.email;
   const t0 = todayStr();
-  const sps = daySpaces(space ? [space] : undefined);
+  const ids = b.spaces === 'all' ? null : boardSpaceIds(b, S.spaces);
+  const sps = daySpaces(ids ?? undefined);
   const mine = (e: DayEntry) => concernsMember(e, me);
   const today = assembleDay(sps, t0, t0, { carry: true }).filter(mine);
   const next = Array.from({ length: 6 }, (_, i) => shift(t0, i + 1));
   const later = next.flatMap(d => assembleDay(sps, d, t0).filter(mine)).filter(e => e.band === 'schedule' || e.date <= sundayOf(t0));
-  const messages = S.spaces.filter(s => !space || s.id === space).flatMap(showingNow).filter(x => !Array.isArray(x.message.who) || messageFor(x.message, me));
+  const messages = S.spaces.filter(s => !ids || ids.includes(s.id)).flatMap(showingNow).filter(x => !Array.isArray(x.message.who) || messageFor(x.message, me));
   const shownTasks = new Set(today.flatMap(e => (e.task ? [tkey(e.task)] : [])));
-  const overdue = overdueOf(me, shownTasks).filter(t => !space || t.space === space);
+  const overdue = overdueOf(me, shownTasks).filter(t => !ids || ids.includes(t.space));
   const d = new Date();
-  const sp = space ? spaceOf(space) : undefined;
+  const title = isDefault(b) ? null : b.title;
   const items = [
     ...messages.map(messageBox),
     ...today.filter(e => e.band === 'schedule').map(e => box(e, { who: true })),
@@ -133,28 +153,30 @@ export function viewDashboard(space?: string): string {
     ...nextBoxes(later),
   ].filter(Boolean);
   const date = `${WD_LONG[d.getDay()]}, ${d.getDate()} ${MON_SHORT[d.getMonth()]}`;
-  return `<div class="view-head"><div style="flex:1"><h1>${sp ? esc(sp.name) : date}</h1>${sp ? `<div class="view-sub">${date}</div>` : ''}</div>
-      <a class="btn small outline" href="#/week?person=${enc(me)}${space ? `&space=${enc(space)}` : ''}">My week</a></div>
+  return `<div class="view-head"><div style="flex:1"><h1>${title ? esc(title) : date}</h1>${title ? `<div class="view-sub">${date}</div>` : ''}</div>
+      <a class="btn small outline" href="#/week?person=${enc(me)}${ids ? `&board=${enc(boardKey(b))}` : ''}">My week</a></div>
     <div class="flow" data-fit="today">${items.join('') || '<div class="faint dash-empty">Nothing for today</div>'}</div>`;
 }
 
 const sundayOf = (d: string) => shift(d, (7 - fromYmd(d).getDay()) % 7);
 
 // ---------- family dashboard ----------
-/** The family dashboard: a column per person (and All), each one flow like the personal dashboard. */
-export function viewFamily(space: string): string {
+/** The family dashboard: a column per member of the board's Space (and All), each one flow like the
+ * personal dashboard, across the Spaces the board names. */
+export function viewFamily(b: BoardDef): string {
   shown.clear();
-  const sp = spaceOf(space);
+  const space = b.space, sp = spaceOf(space);
   if (!sp) return `<div class="empty"><div class="big">Space not found</div></div>`;
   const t0 = todayStr();
-  const sps = daySpaces([space, ...S.spaces.filter(s => s.board === space).map(s => s.id)]); // and Spaces shown on this Board
+  const ids = boardSpaceIds(b, S.spaces), key = enc(boardKey(b));
+  const sps = daySpaces(ids);
   const placed = (e: DayEntry): DayEntry => ({ ...e, who: boardWho(e, sps, space) });
   const today = assembleDay(sps, t0, t0, { carry: true }).map(placed);
   const later = Array.from({ length: 6 }, (_, i) => shift(t0, i + 1)).flatMap(d => assembleDay(sps, d, t0).map(placed))
     .filter(e => e.band === 'schedule' || e.date <= sundayOf(t0));
   const cols: { email: string | null; name: string }[] = [{ email: null, name: 'All' }, ...sp.members.map(m => ({ email: m.email, name: m.name }))];
   const inCol = (c: { email: string | null }) => (e: DayEntry) => (c.email ? Array.isArray(e.who) && e.who.includes(c.email) : forAll(e));
-  const onBoard = [sp, ...S.spaces.filter(s => s.board === space)].flatMap(showingNow); // as the wall board
+  const onBoard = S.spaces.filter(s => ids.includes(s.id)).flatMap(showingNow); // as the wall board
   const msgs = (c: { email: string | null }) => onBoard.filter(x => messageFor(x.message, c.email));
   const d = new Date();
   const col = (c: { email: string | null; name: string }) => {
@@ -165,11 +187,11 @@ export function viewFamily(space: string): string {
       ...mine.filter(e => e.band === 'todo').map(e => box(e, { who: !c.email })),
       ...nextBoxes(later.filter(inCol(c))),
     ].filter(Boolean);
-    return `<div class="fam-col"><div class="fam-head"><a href="#/week?space=${enc(space)}${c.email ? `&person=${enc(c.email)}` : ''}">${esc(c.name)}</a></div>
+    return `<div class="fam-col"><div class="fam-head"><a href="#/week?board=${key}${c.email ? `&person=${enc(c.email)}` : ''}">${esc(c.name)}</a></div>
       <div class="fam-flow" data-fit="fam:${esc(c.email || 'all')}">${items.join('')}</div></div>`;
   };
-  return `<div class="view-head"><div style="flex:1"><h1>${esc(sp.name)}</h1><div class="view-sub">${WD_LONG[d.getDay()]}, ${d.getDate()} ${MON_SHORT[d.getMonth()]}</div></div>
-      <a class="btn small outline" href="#/week?space=${enc(space)}">Week</a></div>
+  return `<div class="view-head"><div style="flex:1"><h1>${esc(b.title)}</h1><div class="view-sub">${WD_LONG[d.getDay()]}, ${d.getDate()} ${MON_SHORT[d.getMonth()]}</div></div>
+      <a class="btn small outline" href="#/week?board=${key}">Week</a></div>
     <div class="fam-grid" style="--cols:${cols.length}">${cols.map(col).join('')}</div>`;
 }
 
@@ -214,20 +236,23 @@ export function showAll(elt: HTMLElement): void {
 }
 
 // ---------- week ----------
-/** A person's week (person), or the whole Space's (space without person: everyone, each entry
- * saying who it is for). Yesterday and the six days ahead. */
-export function viewWeek(params: { space?: string; person?: string }): string {
+/** A person's week (person), or the whole board's (a family board without person: everyone, each
+ * entry saying who it is for). Over a board's Spaces (board, or space: its first board), else all.
+ * Yesterday and the six days ahead. */
+export function viewWeek(params: { space?: string; board?: string; person?: string }): string {
   shown.clear();
-  const all = !!params.space && !params.person;
+  const b = params.board || params.space ? boardOf({ board: params.board ?? params.space }) : undefined;
+  const fam = b?.view === 'family' ? b : undefined;
+  const all = !!fam && !params.person;
   const email = params.person || S.user!.email;
   const t0 = todayStr();
-  const sps = daySpaces(params.space ? [params.space, ...S.spaces.filter(s => s.board === params.space).map(s => s.id)] : undefined);
-  const name = all ? spaceOf(params.space!)?.name ?? params.space! : params.space ? memberName(params.space, email) : email === S.user!.email ? S.user!.name : email;
+  const sps = daySpaces(b && b.spaces !== 'all' ? boardSpaceIds(b, S.spaces) : undefined);
+  const name = all ? fam!.title : fam ? memberName(fam.space, email) : email === S.user!.email ? S.user!.name : email;
   const days = Array.from({ length: 7 }, (_, i) => shift(t0, i - 1));
-  const back = params.space ? `#/space/${enc(params.space)}` : '#/board';
+  const back = b ? boardHref(b) : '#/board';
   const who = all ? 'always' : false;
   const cols = days.map(d => {
-    const day = assembleDay(sps, d, t0).map(e => (params.space ? { ...e, who: boardWho(e, sps, params.space) } : e)).filter(e => all || concernsMember(e, email));
+    const day = assembleDay(sps, d, t0).map(e => (fam ? { ...e, who: boardWho(e, sps, fam.space) } : e)).filter(e => all || concernsMember(e, email));
     const dow = fromYmd(d).getDay(); // weekends lightly shaded; a fat line after Sunday, between two weeks
     return `<div class="wk-day${d === t0 ? ' today' : ''}${dow === 0 || dow === 6 ? ' weekend' : ''}${dow === 0 && d !== days[6] ? ' week-end' : ''}"><div class="wk-head">${esc(dayName(d))} <span class="faint">${fromYmd(d).getDate()}</span></div>
       ${day.filter(e => e.band === 'schedule').map(e => box(e, { who })).join('')}${day.filter(e => e.band === 'todo').map(e => box(e, { who })).join('')}</div>`;
@@ -362,7 +387,7 @@ export async function dismissMessage(elt: HTMLElement): Promise<void> {
 /** The Spaces messages can be posted to: shared ones the user can change. */
 /** Anyone in a shared Space posts there, viewers too; a family board's Space comes first. */
 export const messageSpaces = () => {
-  const home = (id: string) => S.spaces.some(o => o.board === id);
+  const home = (id: string) => !shownElsewhere(id, S.spaces);
   return S.spaces.filter(s => s.members.length > 1).sort((a, b) => Number(home(b.id)) - Number(home(a.id)));
 };
 /** A viewer changes, dismisses and removes only the messages they posted. */

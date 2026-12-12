@@ -10,11 +10,12 @@ import { parseTask } from './kinds/task.ts';
 import { parsePlan, lineContext } from './kinds/plan.ts';
 import { parseMessage, MESSAGES } from './kinds/message.ts';
 import { parseEvent, EVENTS } from './kinds/event.ts';
+import { parseBoard, BOARDS } from './kinds/board.ts';
 import { linkName } from '../shared/lines.ts';
 import { PERIOD_RE } from '../shared/rhythm.ts';
 import { nowIso } from '../shared/model.ts';
 import type { Problem, Role, SyncState } from '../shared/types.ts';
-import type { Actor, Config, EventFile, MessageFile, PlanFile, Project, SpaceConfig, SpaceData, SpaceFile, Task } from './types.ts';
+import type { Actor, BoardFile, Config, EventFile, MessageFile, PlanFile, Project, SpaceConfig, SpaceData, SpaceFile, Task } from './types.ts';
 
 export type TokenFor = (repo: string) => Promise<string | null>;
 export interface SpaceOptions { gitAuthor?: { name: string; email: string } | undefined; tokenFor?: TokenFor | null | undefined }
@@ -175,7 +176,14 @@ export class Space {
         try { events.set(p, parseEvent(await readText(p + '.yaml'), p)); } catch (err) { problems.push({ file: p + '.yaml', message: (err as Error).message }); }
       }
     }
-    this.data = { space, projects, tasks, plans, messages, events };
+    // Boards: boards/<name>.yaml.
+    const boards = new Map<string, BoardFile>();
+    for (const e of await list(BOARDS)) {
+      if (!e.isFile() || !e.name.endsWith('.yaml')) continue;
+      const name = e.name.slice(0, -5);
+      try { boards.set(name, parseBoard(await readText(`${BOARDS}/${e.name}`), name)); } catch (err) { problems.push({ file: `${BOARDS}/${e.name}`, message: (err as Error).message }); }
+    }
+    this.data = { space, projects, tasks, plans, messages, events, boards };
     this.problems = problems;
     for (const x of problems) console.error(`[${this.id}] ${x.file}: ${x.message}`);
     this.version++;

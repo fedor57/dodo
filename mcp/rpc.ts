@@ -18,6 +18,7 @@ export const VERSION = '0.2.0';
 
 export const INSTRUCTIONS = `dodo is the user's family task manager. Each Space is a git repo of task files; these tools change them through the dodo server, which keeps file names, links and history right.
 Call dodo_overview first to learn the Spaces, projects and sections. Task ids are paths ("projects/home/fix-the-sink"); a title change renames the file, so use the id returned by the last call.
+Titles are short names, usually 2-3 words ("Dentist Sam"), not sentences: details go in notes.
 Fields use the files' vocabulary: due (the plan) "YYYY-MM-DD" or "YYYY-MM-DD HH:MM", deadline (hard date), priority p1-p3, repeat as a phrase.
 Several changes that belong together (one request, a cleanup): use dodo_apply, which saves them as one commit or not at all.
 Default planning lives in the task (due, repeat, at, deadline, until); a Space with day planning also has week plan files (dodo_plan_get, dodo_plan_apply) for one week's exceptions, and a family board with short messages, one-off or repeating (dodo_messages). Calendar events (dodo_list_events) are read-only except who they are for and a short name (dodo_update_event). Read dodo_guide topic "tasks" before choosing fields.

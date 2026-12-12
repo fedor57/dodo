@@ -109,7 +109,7 @@ a record without `who` concerns everyone.
 | Surface | Who looks | Shows |
 |---|---|---|
 | Personal dashboard | one person, own phone or computer | every Space they can see, personal records marked with a lock |
-| Family dashboard | anyone, in the browser | the family Space and the Spaces shown with it |
+| Family dashboard | anyone, in the browser | the Spaces its board names (the family Space first), of those the viewer can see |
 | Wall board | the family, from across the room | the board's Spaces only, never a personal Space |
 | Person week | one person, or anyone tapping a name on the board | the next days, one column each |
 
