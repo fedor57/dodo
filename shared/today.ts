@@ -1,5 +1,5 @@
 // The personal board's today (docs/product.md §7): where each of today's entries goes. Three lanes,
-// left to right by how much they matter now: Now (what is on or next, must-dos, the efforts planned
+// left to right by how much they matter now: Now (what is on or next in this part of the day, must-dos, the efforts planned
 // for this part of the day, what is left from a part that is over), Today (the parts of the day, then anytime to-dos) and Coming. An
 // entry is in one lane only. Pure: the web app draws it (ui/dashboard.ts).
 import { weekdayOf } from './rhythm.ts';
@@ -51,8 +51,9 @@ export function partOf(e: DayEntry, parts: DayPart[], spaces: DaySpace[]): DayPa
 export const isMust = (e: DayEntry): boolean => !e.done && (dueNow(e) || e.important || e.task?.priority === 1);
 
 export interface TodayLayout {
-  /** what is on now, or the next timed entry (not done), with minutes until it starts (0: on now) */
-  next: { entry: DayEntry; inMinutes: number } | null;
+  /** timed entries (not done) on now or still to come in this part of the day, by start, each
+   * with minutes until it starts (0: on now); none of those: the next timed entry, if any */
+  next: { entry: DayEntry; inMinutes: number }[];
   /** must-dos; the efforts planned for the part of the day it is now; what is left from a part
    * that is over (or a timed task whose time has passed) */
   must: DayEntry[];
@@ -80,14 +81,17 @@ export function layoutToday(entries: DayEntry[], now: string, parts: DayPart[], 
   const allDay = entries.filter(e => e.event && !e.time);
   allDay.forEach(e => taken.add(e));
 
-  // Next: an event on now, else the first timed entry not done that starts from now on.
+  // On or next: the timed entries not done that are on now (in any part) or start from now on in
+  // this part of the day; none of those: the first one that starts later.
+  const current = parts.find(p => stateOf(p) === 'now') ?? null;
   const endOf = (e: DayEntry): string | null => (e.until && e.until.slice(0, 10) === e.date && e.until.length > 10 ? pad(e.until.slice(11, 16)) : null);
-  const timed = entries.filter(e => e.time && !e.done && !taken.has(e));
-  const on = timed.find(e => pad(e.time!) <= now && (endOf(e) ?? '') > now);
-  const upcoming = timed.find(e => pad(e.time!) >= now);
-  const nx = on ?? upcoming;
-  const next = nx ? { entry: nx, inMinutes: Math.max(0, minutes(pad(nx.time!)) - minutes(now)) } : null;
-  if (nx) taken.add(nx);
+  const timed = entries.filter(e => e.time && !e.done && !taken.has(e)).sort((a, b) => pad(a.time!).localeCompare(pad(b.time!)));
+  const isOn = (e: DayEntry): boolean => pad(e.time!) <= now && (endOf(e) ?? '') > now;
+  const upcoming = timed.filter(e => pad(e.time!) >= now);
+  let nx = timed.filter(e => isOn(e) || (pad(e.time!) >= now && !!current && pad(e.time!) < current.end));
+  if (!nx.length) nx = upcoming.slice(0, 1);
+  const next = nx.map(entry => ({ entry, inMinutes: Math.max(0, minutes(pad(entry.time!)) - minutes(now)) }));
+  nx.forEach(e => taken.add(e));
 
   const must = entries.filter(e => !taken.has(e) && isMust(e));
   must.forEach(e => taken.add(e));
@@ -95,7 +99,6 @@ export function layoutToday(entries: DayEntry[], now: string, parts: DayPart[], 
   // Efforts (a task or plan line, not an event, not done) planned for a part of the day: in Now
   // while it is that part, and after it, left over. A timed one whose time has passed is left too.
   const open = (e: DayEntry): boolean => !taken.has(e) && !e.done && !e.event;
-  const current = parts.find(p => stateOf(p) === 'now') ?? null;
   const planned = entries.filter(e => open(e) && !e.time && !!current && partOf(e, parts, spaces) === current);
   planned.forEach(e => taken.add(e));
   const left = entries.filter(e => {

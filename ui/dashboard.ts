@@ -129,7 +129,7 @@ const nextBoxes = (later: DayEntry[], who: boolean | 'always' = false): string[]
 const overdueBox = (n: number) => (n ? `<a class="box fit-item keep overdue-box" href="#/review"><div class="b-main"><div class="b-title named">${n} overdue</div><div class="b-detail">Re-date or drop them in Review →</div></div></a>` : '');
 
 /** A personal board (shared/today.ts): three lanes, left to right by how much they matter now.
- * Now: messages, what is on or next, must-dos, what is left from a part of the day that is over.
+ * Now: messages, what is on or next in this part of the day, must-dos, what is left from a part of the day that is over.
  * Today: the parts of the day (past ones as crossed-out lines), then anytime to-dos and the overdue
  * count. Coming: tomorrow and the rest of the week. Each lane is cut to the screen height; on a
  * phone the lanes scroll sideways. Across the board's Spaces: all of them, or those it names. */
@@ -154,7 +154,7 @@ export function viewDashboard(b: BoardDef): string {
   const L = layoutToday(today, now, parts, sps);
   const nowLane = [
     ...messages.map(messageBox),
-    L.next ? box(L.next.entry, { who: true, cls: 'next keep', extra: inText(L.next.inMinutes) }) : '',
+    ...L.next.map(n => box(n.entry, { who: true, cls: 'next keep', extra: inText(n.inMinutes) })),
     ...L.must.map(e => box(e, { who: true })),
     ...L.planned.map(e => box(e, { who: true, extra: thisPart(L.current!) })),
     ...L.left.map(e => box(e, { who: true, extra: e.time ? 'missed' : leftFrom(partOf(e, parts, sps)!) })),

@@ -117,7 +117,8 @@ The same function assembles "the day of P on D" for all of them; only the layout
 items stay where they were, crossed out, until the day ends: a day board shows what got done.
 
 The **personal dashboard** is three lanes, left to right by how much they matter now, so the top
-left is always the most urgent thing: **Now** (messages, what is on or next with "in 40 min",
+left is always the most urgent thing: **Now** (messages, a card for each thing on now or still to
+come in this part of the day with "in 40 min", else the next one,
 must-dos: a deadline today, a `!` line, p1; the efforts planned for this part of the day; and what
 is left from a part that is over), **Today** (the parts of the day with a "now" line, past items
 as crossed-out lines, then anytime to-dos and the overdue count) and **Coming**. Daily planning is
