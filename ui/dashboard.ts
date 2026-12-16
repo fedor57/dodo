@@ -176,12 +176,17 @@ export function viewDashboard(b: BoardDef): string {
   if (L.anytime.length) todayLane.push(head('To do'), ...L.anytime.map(e => (e.done ? listLine(e, { day: false }) : box(e, { who: true }))));
   todayLane.push(overdueBox(overdue.length));
   const coming = nextBoxes(later).filter(Boolean);
-  const lane = (name: string, label: string, items: string[], empty: string) =>
-    `<section class="lane lane-${name}"><div class="lane-head">${label}</div><div class="lane-flow" data-fit="${name}">${items.filter(Boolean).join('') || `<div class="faint dash-empty">${empty}</div>`}</div></section>`;
+  // On a phone an empty lane is hidden (.lane.empty), so the sideways scroll has fewer stops; with
+  // every lane empty, Today stays to say so.
+  const lanes = { now: nowLane.filter(Boolean), today: todayLane.filter(Boolean), coming };
+  const allEmpty = !lanes.now.length && !lanes.today.length && !lanes.coming.length;
+  const shownLanes = allEmpty ? 1 : Object.values(lanes).filter(l => l.length).length;
+  const lane = (name: keyof typeof lanes, label: string, items: string[], empty: string) =>
+    `<section class="lane lane-${name}${!items.length && !(allEmpty && name === 'today') ? ' empty' : ''}"><div class="lane-head">${label}</div><div class="lane-flow" data-fit="${name}">${items.filter(Boolean).join('') || `<div class="faint dash-empty">${empty}</div>`}</div></section>`;
   const date = `${WD_LONG[d.getDay()]}, ${d.getDate()} ${MON_SHORT[d.getMonth()]}`;
   return `<div class="view-head"><div style="flex:1"><h1>${title ? esc(title) : date}</h1>${title ? `<div class="view-sub">${date}</div>` : ''}</div>
       <a class="btn small outline" href="#/week?person=${enc(me)}${ids ? `&board=${enc(boardKey(b))}` : ''}">My week</a></div>
-    <div class="lanes">${lane('now', 'Now', nowLane, 'Nothing urgent')}${lane('today', 'Today', todayLane, 'Nothing planned')}${lane('coming', 'Coming', coming, 'Nothing this week')}</div>`;
+    <div class="lanes${shownLanes === 1 ? ' single' : ''}">${lane('now', 'Now', lanes.now, 'Nothing urgent')}${lane('today', 'Today', lanes.today, 'Nothing planned')}${lane('coming', 'Coming', lanes.coming, 'Nothing this week')}</div>`;
 }
 /** Detail lines of efforts planned for a part of the day: now, and left over. */
 const thisPart = (p: DayPart): string => ({ morning: 'this morning', day: 'today', evening: 'tonight' })[p.name] ?? `this ${p.label.toLowerCase()}`;

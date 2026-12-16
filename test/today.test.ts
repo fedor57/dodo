@@ -67,6 +67,12 @@ test('nothing timed left in this part: Now shows the next one from a later part'
   assert.deepEqual(L.next.map(n => `${n.entry.title}:${n.inMinutes}`), ['dinner:240']);
 });
 
+test('what starts more than 4 h from now is not in Now, even in this part of the day', () => {
+  const L = layoutToday([e('standup', { time: '11:00', band: 'schedule' }), e('meeting', { time: '15:45', band: 'schedule' })], '00:30', DEFAULT_PARTS, [plain]);
+  assert.deepEqual(L.next, []);
+  assert.deepEqual(L.parts.map(p => `${p.part.name}:${titles(p.entries).join(',')}`), ['morning:standup', 'day:meeting']);
+});
+
 test('an event on now is next, with 0 minutes', () => {
   const ev = { path: 'x', calendar: 'c', title: 'Meeting', name: null, who: null, start: `${D} 14:00`, end: `${D} 15:00`, repeat: null, except: [], location: null, url: null };
   const L = layoutToday([e('meeting', { time: '14:00', band: 'schedule', event: ev, until: `${D} 15:00` })], '14:30', DEFAULT_PARTS, [plain]);

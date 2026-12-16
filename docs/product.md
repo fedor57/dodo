@@ -118,7 +118,8 @@ items stay where they were, crossed out, until the day ends: a day board shows w
 
 The **personal dashboard** is three lanes, left to right by how much they matter now, so the top
 left is always the most urgent thing: **Now** (messages, a card for each thing on now or still to
-come in this part of the day with "in 40 min", else the next one,
+come in this part of the day with "in 40 min", else the next one; nothing that starts more than
+4 hours from now;
 must-dos: a deadline today, a `!` line, p1; the efforts planned for this part of the day; and what
 is left from a part that is over), **Today** (the parts of the day with a "now" line, past items
 as crossed-out lines, then anytime to-dos and the overdue count) and **Coming**. Daily planning is
@@ -126,7 +127,7 @@ soft: an effort is planned for a part of the day, not a time (`slot: evening`, `
 in Today, is in Now while it is that part of the day, and stays there as left over when the part
 has passed undone. In the last part of the day, the to-dos nobody planned join Now too ("still
 today"): it is their last chance. The parts come from the person's primary Space's slots, else morning (until
-12:00), day (12:00-17:00) and evening. On a phone the lanes scroll sideways, Now first.
+12:00), day (12:00-17:00) and evening. On a phone the lanes scroll sideways, Now first, and an empty lane is left out.
 
 The **wall board** is a guide to action for now and the near future, not a record: no past days,
 no history, no editing. It is calm by default and loud only when asked (§8).

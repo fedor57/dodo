@@ -52,7 +52,8 @@ export const isMust = (e: DayEntry): boolean => !e.done && (dueNow(e) || e.impor
 
 export interface TodayLayout {
   /** timed entries (not done) on now or still to come in this part of the day, by start, each
-   * with minutes until it starts (0: on now); none of those: the next timed entry, if any */
+   * with minutes until it starts (0: on now); none of those: the next timed entry, if any; never
+   * one that starts more than SOON from now */
   next: { entry: DayEntry; inMinutes: number }[];
   /** must-dos; the efforts planned for the part of the day it is now; what is left from a part
    * that is over (or a timed task whose time has passed) */
@@ -70,6 +71,8 @@ export interface TodayLayout {
   stillToday: DayEntry[];
 }
 
+/** How far ahead (minutes) something still to come counts as "now". */
+export const SOON = 4 * 60;
 const minutes = (hhmm: string): number => +hhmm.slice(0, 2) * 60 + +hhmm.slice(3, 5);
 
 /** Today's entries (already the person's) by lane. `now`: "HH:MM". */
@@ -82,13 +85,15 @@ export function layoutToday(entries: DayEntry[], now: string, parts: DayPart[], 
   allDay.forEach(e => taken.add(e));
 
   // On or next: the timed entries not done that are on now (in any part) or start from now on in
-  // this part of the day; none of those: the first one that starts later.
+  // this part of the day; none of those: the first one that starts later. What starts more than
+  // SOON from now is not "now" whatever the part (at 00:30, a 15:45 meeting waits in Today).
   const current = parts.find(p => stateOf(p) === 'now') ?? null;
   const endOf = (e: DayEntry): string | null => (e.until && e.until.slice(0, 10) === e.date && e.until.length > 10 ? pad(e.until.slice(11, 16)) : null);
   const timed = entries.filter(e => e.time && !e.done && !taken.has(e)).sort((a, b) => pad(a.time!).localeCompare(pad(b.time!)));
   const isOn = (e: DayEntry): boolean => pad(e.time!) <= now && (endOf(e) ?? '') > now;
-  const upcoming = timed.filter(e => pad(e.time!) >= now);
-  let nx = timed.filter(e => isOn(e) || (pad(e.time!) >= now && !!current && pad(e.time!) < current.end));
+  const soon = (e: DayEntry): boolean => pad(e.time!) >= now && minutes(pad(e.time!)) - minutes(now) <= SOON;
+  const upcoming = timed.filter(soon);
+  let nx = timed.filter(e => isOn(e) || (soon(e) && !!current && pad(e.time!) < current.end));
   if (!nx.length) nx = upcoming.slice(0, 1);
   const next = nx.map(entry => ({ entry, inMinutes: Math.max(0, minutes(pad(entry.time!)) - minutes(now)) }));
   nx.forEach(e => taken.add(e));
