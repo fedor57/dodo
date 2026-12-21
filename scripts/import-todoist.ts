@@ -318,7 +318,7 @@ export function todoistToFiles({ projects, sections, tasks }: Omit<Imported, 'wa
         path: p + '.yaml',
         text: serializeTask({
           path: p, extra: {}, title: t.content.replace(/\s*\n\s*/g, ' ').trim(), description: t.description.trim(), name: null, who: null,
-          at: null, cadence: null, aim: null, days: [], slot: null, effort: null, rotate: null, until: null,
+          at: null, cadence: null, aim: null, days: [], slot: null, effort: null, rotate: null, until: null, remind: [], remindAt: null, google: {},
           due: t.due?.date ?? null, repeat: t.due?.recurring ? t.due.string : null,
           priority: ([1, 2, 3, 4].includes(t.priority) ? t.priority : 4) as 1 | 2 | 3 | 4,
           section: !parentId && t.sectionId ? sectionName.get(t.sectionId) ?? null : null,

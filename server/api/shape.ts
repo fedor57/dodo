@@ -37,7 +37,7 @@ export const apiTask = (s: Space, t: Task): ApiT.Task => ({
   projectId: t.project, sectionId: t.section ? secId(t.project, t.section) : null, parentId: t.parent,
   priority: t.priority,
   due: t.due ? { date: t.due, string: t.repeat || '', recurring: !!t.repeat } : null,
-  deadline: t.deadline || null, who: apiPeople(s, t.who), source: apiSource(t.source),
+  deadline: t.deadline || null, who: apiPeople(s, t.who), remind: t.remind.map(n => memberEmail(s, n)!), remindAt: t.remindAt, source: apiSource(t.source),
   name: t.name, at: t.at, cadence: t.cadence, aim: t.aim, days: t.days, slot: t.slot, effort: t.effort, rotate: t.rotate, until: t.until,
   comments: t.comments.map(c => ({ author: c.author, postedAt: c.at, text: c.text })),
   done: t.done ? stampToIso(doneStamp(s.data, t), s.data.space.timezone) : null, created: t.created || null, updated: t.updated || null,

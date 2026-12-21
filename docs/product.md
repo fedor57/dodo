@@ -145,6 +145,16 @@ itself with the message in huge type and beeps every two minutes, like a microwa
 finished, until someone taps Done. The board cannot know who is in the room, so the alert is bound
 to a time window, and to a sound anyone nearby can act on ("Ella, your pass!").
 
+A message's alert is for whoever is in the room. A **reminder** is for one person, wherever they
+are: a bell on a task (`remind`). dodo does not build its own notifications; it puts the task into
+the person's own Google Tasks with a date and a time, and Google's apps push it to the phone and show
+it in Google Calendar. Google Tasks is only the channel, not a second copy of dodo: only tasks with
+a bell go there. The mirror is the same task, bound by its id, not a copy: ticking it, renaming it
+or moving its deadline in Google is the person's decision, and dodo takes it, as a done on one
+dashboard is a done for the whole family. Snoozing is the reminder's own business and stays in
+Google. Bells are individual: "who it concerns" (`who: All`) never wakes the whole family. A
+repeating task becomes a Google recurring task, so the pushes keep coming even when dodo is down.
+
 ## 9. Privacy
 
 - A personal Space is shown only on its owner's personal surfaces.

@@ -6,6 +6,7 @@ import { memberLabel } from './shape.ts';
 import { splitSecId } from '../../shared/ids.ts';
 import { parseAt, parseCadence, parseAim, parseEffort, parseDays, ROTATE, slotNames, type RhythmFields } from '../../shared/rhythm.ts';
 import { COLORS } from '../../shared/model.ts';
+import { REMIND_AT_RE } from '../kinds/task.ts';
 import type * as ApiT from '../../shared/types.ts';
 import type { Space } from '../store.ts';
 import type { Actor, Body, People, User } from '../types.ts';
@@ -72,6 +73,17 @@ export function taskFields(body: Body, data: Space['data'], s: Space): TaskPatch
   if (has('until')) t.until = body.until == null || DATE_RE.test(String(body.until)) ? (body.until as string | null | undefined) ?? null : fail(400, 'bad until');
   if (has('deadline')) t.deadline = body.deadline == null || DATE_RE.test(String(body.deadline)) ? (body.deadline as string | null | undefined) ?? null : fail(400, 'bad deadline');
   if (has('who')) t.who = whoField(s, body.who);
+  if (has('remind')) { // members by email or name; one by one (there is no "everyone")
+    const list: unknown[] = Array.isArray(body.remind) ? body.remind : body.remind ? [body.remind] : [];
+    t.remind = [...new Set(list.map(e => {
+      const m = s.data.space.members.find(m => m.email?.toLowerCase() === String(e).toLowerCase() || m.name.toLowerCase() === String(e).toLowerCase());
+      return m ? memberLabel(s, m.email)! : fail(400, `remind: ${e} is not a member`);
+    }))];
+  }
+  if (has('remindAt')) {
+    const v = body.remindAt == null ? '' : String(body.remindAt).trim().replace('T', ' ');
+    t.remindAt = !v ? null : REMIND_AT_RE.test(v) ? v : fail(400, 'remindAt must be HH:MM or YYYY-MM-DD HH:MM');
+  }
   // The rhythm fields: text as the file writes it; a value dodo cannot read is refused here.
   const rhythm: [keyof TaskPatch & keyof RhythmFields, (v: string) => unknown, string][] = [
     ['at', parseAt, 'a date and time or "every <day> HH:MM"'], ['cadence', parseCadence, 'an interval like "weekly" or "4 days"'],

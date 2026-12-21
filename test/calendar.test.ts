@@ -171,3 +171,21 @@ test('calendar: no limit ahead', () => {
   const far = rawFromIcs(['BEGIN:VCALENDAR', 'BEGIN:VEVENT', 'UID:far@x', 'SUMMARY:Wedding', 'DTSTART;VALUE=DATE:20280909', 'END:VEVENT', 'END:VCALENDAR'].join('\r\n'), 'Europe/London');
   assert.deepEqual(eventsFrom(far, cal, space, TODAY).map(e => e.path), ['sources/calendar/family/2028-09-09-wedding']);
 });
+
+test('calendar sync: a copied event file loses the calendar id and is left alone', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dodo-cal-'));
+  fs.writeFileSync(path.join(dir, 'space.yaml'), 'name: Family\ntimezone: Europe/London\nmembers:\n  - email: a@x.y\n    name: Alex\n    role: owner\n');
+  execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: dir });
+  execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', 'add', '-A'], { cwd: dir });
+  execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'init'], { cwd: dir });
+  const S = await new Space({ id: 'family', path: dir }, { gitAuthor: { name: 't', email: 't@t' } }).load();
+  const raws = rawFromIcs(['BEGIN:VCALENDAR', 'BEGIN:VEVENT', 'UID:d1@x', 'SUMMARY:Dentist', 'DTSTART:20261208T100000Z', 'END:VEVENT', 'END:VCALENDAR'].join('\r\n'), 'Europe/London');
+  await applyCalendar(S, cal, raws, TODAY);
+  const file = 'sources/calendar/family/2026-12-08-dentist';
+  await S.change('copy', null, tx => tx.write(file + '-copy.yaml', fs.readFileSync(path.join(dir, file + '.yaml'), 'utf8')));
+  assert.deepEqual(await applyCalendar(S, cal, raws, TODAY), { added: 0, changed: 0, removed: 0, cleared: 0 });
+  assert.equal(S.data.events.get(file)!.id, 'family:d1@x');
+  assert.equal(S.data.events.get(file + '-copy')!.id, file + '-copy'); // no id of its own any more
+  assert.deepEqual(await applyCalendar(S, cal, raws, TODAY), { added: 0, changed: 0, removed: 0, cleared: 0 });
+  assert.ok(S.data.events.has(file + '-copy')); // kept
+});

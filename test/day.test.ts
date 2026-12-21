@@ -15,7 +15,7 @@ function task(id: string, f: Partial<Task> & { who?: Task['who'] } = {}): Task {
   return {
     space: 'family', id: `projects/${id}`, title: id.split('/').pop()!.replace(/-/g, ' '), name: null, description: '', projectId: `projects/${id.split('/')[0]}`,
     sectionId: null, parentId: null, priority: 4, due: null, deadline: null, who: null, source: null, comments: [], done: null, created: null, updated: null,
-    at: null, cadence: null, aim: null, days: [], slot: null, effort: null, rotate: null, until: null, ...f,
+    at: null, cadence: null, aim: null, days: [], slot: null, effort: null, rotate: null, until: null, remind: [], remindAt: null, ...f,
   };
 }
 const due = (date: string) => ({ date, string: '', recurring: false });

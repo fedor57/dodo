@@ -50,6 +50,7 @@ export type TaskFieldArgs = {
   project?: string | null; section?: string | null; parent?: string | null; who?: string | string[] | null;
   notes?: string | null; source?: string | null; name?: string | null; at?: string | null; cadence?: string | null;
   aim?: string | null; days?: string | string[] | null; slot?: string | null; effort?: string | null; rotate?: string | null; until?: string | null;
+  remind?: string | string[] | null; remind_at?: string | null;
 };
 export type RequestArg = { request?: number };
 export type RefArgs = { space: string; id: string } & RequestArg;
@@ -80,6 +81,8 @@ export const TASK_FIELDS: Record<keyof TaskFieldArgs, JsonSchema> = {
   rotate: STR_OR_NULL('With several people in who: take turns, "weekly".'),
   until: STR_OR_NULL('YYYY-MM-DD: a repeating task or routine is planned up to this date (e.g. a term). It stops there; a week before, Review asks whether to extend it. null: no end.'),
   notes: STR_OR_NULL('Markdown. Link other items as [[projects/home/fix-the-sink]].'),
+  remind: { type: ['string', 'array', 'null'], items: { type: 'string' }, description: 'Who gets a push on their phone (through their own Google Tasks): member names, one by one (there is no "All"; only members with Google Tasks connected get it). Only when someone asks to be reminded. null or [] = no reminder.' },
+  remind_at: STR_OR_NULL('When the push comes: "HH:MM" on the planned day, or "YYYY-MM-DD HH:MM". Default: due\'s time, else the slot\'s start, else the person\'s default (09:00 weekdays, 10:00 weekends); a task with only a deadline is reminded on the deadline day.'),
   source: STR_OR_NULL('Where it came from: a URL or a word (email, Todoist). With request, it defaults to the issue.'),
 };
 export const REQUEST = { request: S('number', 'The request (issue number in this Space) this change is for: the commit gets "Refs #N". Always pass it while processing a request.') };

@@ -6,6 +6,7 @@ import type { Weekday } from '../shared/rhythm.ts';
 import type { Space } from './store.ts';
 import type { OAuth } from './oauth.ts';
 import type { Google } from './google.ts';
+import type { Reminders } from './reminders.ts';
 import type { Weather } from './weather.ts';
 import type { Events } from './events.ts';
 
@@ -55,7 +56,13 @@ export interface TaskFile {
   section: string | null;
   /** "YYYY-MM-DD" */
   deadline: string | null;
+  /** members (names as written) who get a push through Google Tasks (server/reminders.ts) */
+  remind: string[];
+  /** when the push comes: "HH:MM" (on the planned day) or "YYYY-MM-DD HH:MM"; null = the default */
+  remindAt: string | null;
   source: string | null;
+  /** the Google Tasks mirrors: member name -> Google task id; written only by the sync */
+  google: Record<string, string>;
   /** local stamp when completed; `true` = completed, time unknown */
   done: string | true | null;
   /** `created` / `updated` as written in the file (imports), local stamps */
@@ -252,6 +259,8 @@ export interface Config {
   calendars?: CalendarConfig[];
   /** the Google OAuth client (a downloaded client JSON file), for connecting Google accounts */
   google?: { clientFile: string };
+  /** reminders through Google Tasks (server/reminders.ts): their state file, default data/reminders.json */
+  reminders?: { stateFile?: string; off?: boolean };
   /** wall boards (server/board.md, deploy/board.md): each opened with its own device token */
   boards?: BoardConfig[];
   /** the boards' frontlights, set over ADB on the local network (server/light.ts) */
@@ -313,8 +322,10 @@ export interface App {
   configPath: string;
   spaces: Space[];
   oauth: OAuth;
-  /** connected Google accounts (calendars) */
+  /** connected Google accounts (calendars, Google Tasks) */
   google: Google;
+  /** the Google Tasks reminders sync */
+  reminders: Reminders;
   /** API tokens for local tools by their sha256: config.apiTokens */
   apiTokens: Map<string, Who>;
   /** weather for the wall boards */

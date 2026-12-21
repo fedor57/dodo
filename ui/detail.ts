@@ -1,12 +1,12 @@
 // Task detail (modal on desktop, full screen on mobile) and project / section dialogs.
 import {
-  S, enc, currentKey, tkey, taskByKey, childrenOf, projectOf, sectionOf, spaceOf, writable, fmtDate, dateTone, named, treeOf,
+  S, enc, currentKey, tkey, taskByKey, childrenOf, projectOf, sectionOf, spaceOf, writable, fmtDate, dateTone, named, treeOf, remindable, remindLabel,
 } from './core.ts';
 import { api, mutate } from './api.ts';
 import { esc, md, mdInline, priorityColor, colorOf } from './markup.ts';
 import { icon } from './icons.ts';
 import { COLORS, byOrder } from '../shared/model.ts';
-import { openLayer, el, datePicker, priorityMenu, projectPicker, menu, confirmDialog, locationLabel } from './pickers.ts';
+import { openLayer, el, datePicker, priorityMenu, projectPicker, menu, confirmDialog, locationLabel, toast } from './pickers.ts';
 import { updateTask, completeTask, reopenTask, deleteTask, moveTask, duplicateTask, copyLink, addTask } from './actions.ts';
 import { taskRow } from './views.ts';
 import type { Layer } from './pickers.ts';
@@ -56,6 +56,15 @@ export function openDetail(t: Task): void {
     // Until: for repeating items (a recurring date, a fixed time, a cadence or an aim) or when set
     const repeats = !!(t.due?.recurring || (t.at && /^every/i.test(t.at)) || t.cadence || t.aim);
     const until = t.until ? `<span class="d-${dateTone(t.until) === 'overdue' ? 'overdue' : 'later'}" style="display:inline-flex;gap:4px;align-items:center">${icon.repeat(14)} ${esc(fmtDate(t.until))}</span>` : '<span class="faint">No end</span>';
+    // Reminder: a bell for each member with Google Tasks connected (each their own push)
+    const bells = remindable(t.space);
+    const remindFields = { due: t.due?.date ?? null, deadline: t.deadline, remindAt: t.remindAt, slot: t.slot };
+    const meIn = sp.members.some(m => m.email.toLowerCase() === S.user?.email.toLowerCase());
+    const reminder = bells.length
+      ? `<div class="prop"><div class="p-label">Reminder${t.remind.length ? ` <span class="faint">${esc(remindLabel(t.space, remindFields, t.remind[0]) || 'needs a date')}</span>` : ''}</div>
+        <div class="people">${bells.map(m => { const on = t.remind.some(e => e.toLowerCase() === m.email.toLowerCase()); return `<button class="person-toggle${on ? ' on' : ''}" data-bell="${esc(m.email)}" aria-pressed="${on}" ${ro ? 'disabled' : ''}>${icon.bell(12, on ? 'currentColor' : 'none')} ${esc(m.name)}</button>`; }).join('')}</div>
+        ${t.remind.length && !ro ? `<input class="detail-name remind-at" data-save="remindAt" value="${esc(t.remindAt || '')}" placeholder="Time: 09:30, or 2026-12-28 09:30" title="When the push comes; empty: the planned time, the slot's start or your default">` : ''}</div>`
+      : S.reminders.on && meIn && !ro ? prop('Reminder', '<a href="/google">Connect Google Tasks</a>') : '';
     const src = t.source?.url ? `<a href="${esc(t.source.url)}" target="_blank" rel="noopener">${esc(t.source.url.replace(/^https?:\/\/(www\.)?/, ''))}</a>` : t.source ? `<span class="muted">${esc(t.source.type)}</span>` : '<span class="faint">Created here</span>';
 
     box.innerHTML = `
@@ -83,6 +92,7 @@ export function openDetail(t: Task): void {
           ${prop('Project', p ? locationLabel(t.space, t.projectId, t.sectionId) : '', 'project')}
           ${prop('Date', due, 'date')}
           ${prop('Deadline', deadline, 'deadline')}
+          ${reminder}
           ${repeats || t.until ? prop('Planned until', until, 'until') : ''}
           ${prop('Priority', `<span style="color:${priorityColor(t.priority)}">${icon.flag(14, t.priority < 4 ? 'currentColor' : 'none')}</span> P${t.priority}`, 'priority')}
           ${sp.members.length > 1 ? `<div class="prop"><div class="p-label">Who${t.who == null ? ' <span class="faint">(not decided)</span>' : ''}</div><div class="people">${[{ email: 'all', name: 'All', on: t.who === 'all' }, ...sp.members.map(m => ({ email: m.email, name: m.name, on: named(t).includes(m.email) }))].map(m => `<button class="person-toggle${m.on ? ' on' : ''}" data-email="${esc(m.email)}" aria-pressed="${m.on}" ${ro ? 'disabled' : ''}>${esc(m.name)}</button>`).join('')}</div></div>` : ''}
@@ -133,6 +143,24 @@ export function openDetail(t: Task): void {
       const who = sp.members.map(m => m.email).filter(e => set.has(e));
       updateTask(t, { who: who.length ? who : null }).then(draw);
     }));
+    box.querySelectorAll<HTMLElement>('[data-bell]').forEach(b => b.addEventListener('click', () => { // one person's bell
+      const email = b.dataset.bell!; // rendered with each bell
+      const set = new Set(t.remind.map(e => e.toLowerCase()));
+      set.has(email.toLowerCase()) ? set.delete(email.toLowerCase()) : set.add(email.toLowerCase());
+      updateTask(t, { remind: sp.members.map(m => m.email).filter(e => set.has(e.toLowerCase())) }).then(draw);
+    }));
+    const remindAt = box.querySelector<HTMLInputElement>('[data-save=remindAt]');
+    if (remindAt) {
+      let saved = t.remindAt || '';
+      remindAt.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); remindAt.blur(); } };
+      remindAt.onchange = () => {
+        const v = remindAt.value.trim().replace(/(^|\s)(\d):/, (_, a: string, h: string) => `${a}0${h}:`); // 9:30 -> 09:30
+        if (v === saved) return;
+        if (v && !/^(\d{4}-\d{2}-\d{2} )?\d{2}:\d{2}$/.test(v)) { toast('A time as 09:30, or a date and time as 2026-12-28 09:30', { error: true }); return; }
+        saved = v;
+        updateTask(t, { remindAt: v || null }).then(draw);
+      };
+    }
     on('more', e => menu(e.currentTarget as Element, [
       { label: 'Duplicate', icon: icon.copy(16), onClick: () => duplicateTask(t) },
       { label: 'Copy link', icon: icon.link(16), onClick: () => copyLink(t) },

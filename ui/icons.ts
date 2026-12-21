@@ -8,6 +8,7 @@ export const icon = {
   upcoming: (s = 18) => svg('<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 9h16M8 3v4M16 3v4M8 13h2M12 13h2M16 13h0M8 16.5h2M12 16.5h2"/>', s),
   calendar: (s = 14) => svg('<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 9h16M8 3v4M16 3v4"/>', s),
   repeat: (s = 12) => svg('<path d="M17 2l3 3-3 3"/><path d="M4 11V9a4 4 0 0 1 4-4h12M7 22l-3-3 3-3"/><path d="M20 13v2a4 4 0 0 1-4 4H4"/>', s),
+  bell: (s = 14, fill = 'none') => svg(`<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z" fill="${fill}"/><path d="M10 20.5a2 2 0 0 0 4 0"/>`, s),
   target: (s = 14) => svg('<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4"/><circle cx="12" cy="12" r=".8" fill="currentColor"/>', s),
   flag: (s = 16, fill = 'none') => svg(`<path d="M5 21V4M5 4h11l-2 4 2 4H5" fill="${fill}"/>`, s),
   check: (s = 12) => svg('<path d="M5 12.5l4.5 4.5L19 7.5"/>', s, 'stroke-width="2.2"'),

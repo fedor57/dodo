@@ -34,7 +34,7 @@ const writeTask = (tx: Tx, t: TaskFile): Promise<void> => tx.write(t.path + '.ya
 // ---------- tasks ----------
 const TASK_FIELDS = [
   'title', 'name', 'description', 'priority', 'due', 'repeat', 'deadline', 'who', 'source', 'section',
-  'at', 'cadence', 'aim', 'days', 'slot', 'effort', 'rotate', 'until',
+  'at', 'cadence', 'aim', 'days', 'slot', 'effort', 'rotate', 'until', 'remind', 'remindAt',
 ] as const;
 type TaskField = typeof TASK_FIELDS[number];
 
@@ -57,7 +57,7 @@ export async function createTask(tx: Tx, data: SpaceData, f: TaskPatch & { title
   const t: TaskFile = {
     path: `${folder}/${slug}`, extra: {}, comments: [], description: '', priority: 4 as Priority, title: f.title, name: null, who: null,
     at: null, due: null, repeat: null, cadence: null, aim: null, days: [], slot: null, effort: null, rotate: null, until: null,
-    section: null, deadline: null, source: null, done: null, createdFile: null, updatedFile: null,
+    section: null, deadline: null, remind: [], remindAt: null, source: null, google: {}, done: null, createdFile: null, updatedFile: null,
   };
   assignFields(t, f, k => f[k] !== undefined);
   t.section = section;

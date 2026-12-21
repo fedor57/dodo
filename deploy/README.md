@@ -20,3 +20,12 @@
    only dodo's own OAuth tokens. `/oauth/authorize` (the consent page) stays behind the main application, so
    approving a client needs the normal sign-in. Check: `curl https://<host>/.well-known/oauth-protected-resource`
    answers JSON, and `curl -X POST https://<host>/mcp` answers 401.
+7. Google (optional): calendars and reminders. In Google Cloud, create an OAuth client of type "Web application"
+   with `https://<host>/google/callback` as its redirect URI, download its JSON and name it in the config as
+   `"google": {"clientFile": "…"}`. The consent screen: External, **In production** (in Testing, refresh tokens
+   expire after 7 days; unverified, people see "Google hasn't verified this app" once; up to 100 users).
+   - Calendars: an owner connects an account on `/google` and adds calendars to `calendars` in the config.
+   - Reminders (Google Tasks, server/reminders.ts): enable the **Tasks MCP API** in the project and, on the OAuth
+     client, "Use this client for an AI-powered agent". Each member connects their own account on `/google`
+     ("Connect Google Tasks", the bell in the app's sidebar). The sync keeps its state in `data/reminders.json`;
+     `"reminders": {"off": true}` switches it off.

@@ -1,5 +1,5 @@
 // Quick add: one text field with live EN/RU parsing, highlighted tokens and chips.
-import { S, writable, homeSpace, inboxOf, fmtDate, dateTone, spaceOf } from './core.ts';
+import { S, writable, homeSpace, inboxOf, fmtDate, dateTone, spaceOf, remindable, remindLabel } from './core.ts';
 import { esc, priorityColor } from './markup.ts';
 import { icon } from './icons.ts';
 import { parseQuickAdd } from '../shared/quickadd.ts';
@@ -27,7 +27,9 @@ export function openQuickAdd(defaults: QuickAddDefaults = {}): Layer | void {
     due: defaults.date ? { date: defaults.date, string: '', recurring: false } : null,
   };
   // who: one person, 'all', or '' (not decided); several people are set in the task's details
-  const st: { skip: TokenType[]; manual: Partial<Picked>; parsed: QuickAdd<ReturnType<typeof parseProjects>[number]> | null; who: string } = { skip: [], manual: {}, parsed: null, who: '' };
+  const st: { skip: TokenType[]; manual: Partial<Picked>; parsed: QuickAdd<ReturnType<typeof parseProjects>[number]> | null; who: string; bell: boolean } = { skip: [], manual: {}, parsed: null, who: '', bell: false };
+  // The bell: a reminder for me through Google Tasks, when I have it connected in that Space
+  const myBell = (space: string) => remindable(space).find(m => m.email.toLowerCase() === S.user?.email.toLowerCase());
   // st.parsed is set by the first draw(), before anything else reads it.
   const getParsed = () => { if (!st.parsed) throw new Error('quick add not drawn yet'); return st.parsed; };
   const projects = parseProjects();
@@ -80,7 +82,8 @@ export function openQuickAdd(defaults: QuickAddDefaults = {}): Layer | void {
     chips.innerHTML = `
       <button class="chip-btn${v.due ? ' set' : ''}" data-k="date">${v.due ? `<span class="d-${dateTone(v.due.date.slice(0, 10))}" style="display:inline-flex;gap:4px;align-items:center">${icon.calendar(14)}${esc(fmtDate(v.due.date))}${v.due.recurring ? icon.repeat(12) : ''}</span>${x('due')}` : `${icon.calendar(14)} Date`}</button>
       <button class="chip-btn${v.deadline ? ' set' : ''}" data-k="deadline">${icon.target(14)} ${v.deadline ? `<span class="d-${dateTone(v.deadline) === 'overdue' ? 'overdue' : 'later'}">${esc(fmtDate(v.deadline))}</span>${x('deadline')}` : 'Deadline'}</button>
-      <button class="chip-btn${v.priority < 4 ? ' set' : ''}" data-k="priority"><span style="color:${priorityColor(v.priority)}">${icon.flag(14, v.priority < 4 ? 'currentColor' : 'none')}</span> ${v.priority < 4 ? `P${v.priority}${x('priority')}` : 'Priority'}</button>`;
+      <button class="chip-btn${v.priority < 4 ? ' set' : ''}" data-k="priority"><span style="color:${priorityColor(v.priority)}">${icon.flag(14, v.priority < 4 ? 'currentColor' : 'none')}</span> ${v.priority < 4 ? `P${v.priority}${x('priority')}` : 'Priority'}</button>
+      ${myBell(v.loc.space) ? `<button class="chip-btn${st.bell ? ' set' : ''}" data-k="bell" aria-pressed="${st.bell}" title="Remind me through Google Tasks">${icon.bell(14, st.bell ? 'currentColor' : 'none')} ${st.bell ? esc(remindLabel(v.loc.space, { due: v.due?.date ?? null, deadline: v.deadline, remindAt: null, slot: null }, S.user?.email) || 'Needs a date') : 'Remind me'}</button>` : ''}`;
     projBtn.innerHTML = locationLabel(v.loc.space, v.loc.projectId, v.loc.sectionId) + icon.chevron(14);
     drawWho(v.loc.space);
     submitBtn.disabled = !v.title.trim();
@@ -113,6 +116,7 @@ export function openQuickAdd(defaults: QuickAddDefaults = {}): Layer | void {
     if (b.dataset.k === 'date') datePicker(b, { value: v.due, onPick: due => setManual('due', due, 'date') });
     if (b.dataset.k === 'deadline') datePicker(b, { value: v.deadline, mode: 'deadline', onPick: d => setManual('deadline', d, 'deadline') });
     if (b.dataset.k === 'priority') priorityMenu(b, { value: v.priority, onPick: p => setManual('priority', p, 'priority') });
+    if (b.dataset.k === 'bell') { st.bell = !st.bell; draw(); input.focus(); }
   });
   projBtn.onclick = () => projectPicker(projBtn, {
     current: value().loc,
@@ -141,9 +145,9 @@ export function openQuickAdd(defaults: QuickAddDefaults = {}): Layer | void {
     if (!v.title.trim()) return;
     const body: NewTask = {
       space: v.loc.space, title: v.title, description: desc.value.trim(), projectId: v.loc.projectId, sectionId: v.loc.sectionId || null,
-      priority: v.priority, due: v.due, deadline: v.deadline, ...(st.who && !whoPick.hidden ? { who: st.who } : {}), ...(def.parentId && v.loc.space === def.space ? { parentId: def.parentId } : {}),
+      priority: v.priority, due: v.due, deadline: v.deadline, ...(st.who && !whoPick.hidden ? { who: st.who } : {}), ...(st.bell && myBell(v.loc.space) ? { remind: [myBell(v.loc.space)!.email] } : {}), ...(def.parentId && v.loc.space === def.space ? { parentId: def.parentId } : {}),
     };
-    input.value = ''; desc.value = ''; st.skip = []; st.manual = {}; st.who = ''; whoSpace = '';
+    input.value = ''; desc.value = ''; st.skip = []; st.manual = {}; st.who = ''; st.bell = false; whoSpace = '';
     draw();
     try {
       await addTask(body);

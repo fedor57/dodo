@@ -94,6 +94,9 @@ comments:
 | `priority` | `p1` (red), `p2` (orange), `p3` (blue); `1`/`2`/`3` are read as the same | none |
 | `section` | One of the project's `sections` | none |
 | `deadline` | Hard date | none |
+| `remind` | Who gets a push on their phone, through their own Google Tasks (see Reminders): members' names, one by one. There is no `All`: `who: All` never wakes the whole family | none |
+| `remind_at` | When the push comes: `"HH:MM"` on the planned day, or `"YYYY-MM-DD HH:MM"` | see Reminders |
+| `google` | Written only by the reminders sync: each person's Google Tasks mirror, `{Alex: <Google task id>}` | none |
 | `source` | Where it came from: a URL, a word (`Todoist`, `email`), or `[[sources/…]]` links to the synced records it is the same thing as (the task claims them: they are not shown on their own) | none |
 | `done` | Date + time of completion. Present = completed | absent |
 | `created` | Only for items older than their file (see below) | from git |
@@ -297,6 +300,42 @@ repeat: FREQ=WEEKLY;BYDAY=TU    # the calendar's own rule
 except: [2026-10-06]            # moved or cancelled occurrences (a moved one is its own file)
 url: https://…
 ```
+
+A copy of an event file (two files with one `id`) loses the id: the first file by name keeps it,
+the copy is rewritten without one and the sync leaves it alone.
+
+## Reminders: `remind`, `remind_at`, `google`
+
+dodo sends no notifications. A task with `remind: [Alex]` is mirrored into Alex's own Google Tasks
+(once they connected their account in the app) with a date and a time: Google pushes it to the phone
+and shows it in Google Calendar. When the push comes, the first rule that applies:
+
+1. `remind_at` with a date and time;
+2. `due` with a time;
+3. `remind_at` with a time only, on the `due` day;
+4. the start of the task's `slot` on the `due` day (`slots_weekend` at weekends), if the slot has a time;
+5. the person's default: 09:00 on weekdays, 10:00 at weekends;
+6. with no `due`, on the `deadline` day (at `remind_at`'s time or the default). To be reminded earlier, set `due`.
+
+No date at all: no reminder. A repeating task is a Google recurring task (`every! …` and repeats
+Google has no rule for: one occurrence at a time).
+
+```yaml
+title: Pay rent
+due: 2026-12-25
+repeat: every 25th
+remind: [Alex, Sam]
+remind_at: "08:30"
+google:              # written by the sync: the link to each mirror
+  Alex: dGFzaz…
+  Sam: c2VyaW…
+```
+
+`google` is the link, by identity: it moves with the file, so a renamed or moved task keeps its
+mirrors. A copy (two tasks with one id) loses it: the first task by path keeps the id, the copy
+gets mirrors of its own. Ticking, renaming or moving the deadline in Google changes the task;
+deleting the Google task removes that person from `remind`; a time moved in Google is a snooze and
+stays there.
 
 ## context/
 

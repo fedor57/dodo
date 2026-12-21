@@ -45,6 +45,8 @@ export class Space {
   problems: Problem[];
   pushTimer?: ReturnType<typeof setTimeout>;
   refreshing: Promise<void> | null = null;
+  /** called after each commit (server/reminders.ts runs a pass soon after) */
+  onCommit: (() => void) | null = null;
 
   constructor(cfg: SpaceConfig, { gitAuthor, tokenFor }: SpaceOptions = {}) {
     this.id = cfg.id;
@@ -226,6 +228,7 @@ export class Space {
     return this.exclusive(async () => {
       const tx = new Tx(this);
       let result: T;
+      let committed = false;
       try {
         result = await fn(tx, this.data);
         if (tx.touched.size) {
@@ -244,6 +247,7 @@ export class Space {
             ].filter(Boolean);
             await this.git(['commit', '-q', '-m', (typeof message === 'function' ? message() : message) + (trailers.length ? '\n\n' + trailers.join('\n') : '')]);
             this.schedulePush();
+            committed = true;
           }
         }
       } catch (e) {
@@ -254,6 +258,7 @@ export class Space {
         throw e;
       }
       if (tx.touched.size) await this.load();
+      if (committed) this.onCommit?.();
       return result;
     });
   }

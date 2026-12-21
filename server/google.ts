@@ -1,19 +1,25 @@
-// Google accounts, connected with OAuth 2.0 (web server flow) to read their calendars. The client
+// Google accounts, connected with OAuth 2.0 (web server flow): to read calendars, and for a
+// person's reminders through Google Tasks (server/reminders.ts). The client
 // (a Google Cloud OAuth client of type "Web application") is the JSON file Google lets you
 // download, named in data/config.json `google.clientFile`; refresh tokens are kept in
 // google-tokens.json next to the config (git-ignored, mode 600). Neither is ever logged.
-// Reading only for now (calendar.readonly); writing events and Google Tasks later will ask the
-// account again for the scopes it needs.
+// Each account remembers the dodo member who connected it (`owner`): their reminders go to it.
+// Calendars are read only (calendar.readonly); Google Tasks asks for the tasks scope, added to the
+// scopes the account already granted.
 import fs from 'node:fs/promises';
 import crypto from 'node:crypto';
 
 export const READ_SCOPES = ['openid', 'email', 'https://www.googleapis.com/auth/calendar.readonly'];
+export const TASKS_SCOPE = 'https://www.googleapis.com/auth/tasks';
+export const TASKS_SCOPES = ['openid', 'email', TASKS_SCOPE];
 const AUTH = 'https://accounts.google.com/o/oauth2/v2/auth';
 const TOKEN = 'https://oauth2.googleapis.com/token';
 export const CALENDAR_API = 'https://www.googleapis.com/calendar/v3';
 
 interface Client { client_id: string; client_secret: string }
-interface Account { refresh_token: string; scope: string; connected: string }
+interface Account { refresh_token: string; scope: string; connected: string; owner?: string }
+/** A connected account as the rest of the server sees it (no token). */
+export interface AccountInfo { email: string; scope: string; connected: string; owner: string | null }
 interface Stored { accounts: Record<string, Account> }
 
 const isObj = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
@@ -50,8 +56,16 @@ export class Google {
     await fs.writeFile(this.tokensFile, JSON.stringify(s, null, 2) + '\n', { mode: 0o600 });
   }
 
-  async accounts(): Promise<{ email: string; scope: string; connected: string }[]> {
-    return Object.entries((await this.load()).accounts).map(([email, a]) => ({ email, scope: a.scope, connected: a.connected }));
+  async accounts(): Promise<AccountInfo[]> {
+    return Object.entries((await this.load()).accounts).map(([email, a]) => ({ email, scope: a.scope, connected: a.connected, owner: a.owner ?? null }));
+  }
+
+  /** The Google account a dodo member gets reminders on: one they connected with the Tasks scope
+   * (an account connected before owners were kept counts for the member with its email). */
+  async tasksAccount(member: string): Promise<string | null> {
+    const m = member.toLowerCase();
+    const list = (await this.accounts()).filter(a => a.scope.split(' ').includes(TASKS_SCOPE));
+    return (list.find(a => a.owner === m) ?? list.find(a => !a.owner && a.email === m))?.email ?? null;
   }
 
   /** The consent page to send a person to. `redirect`: this server's /google/callback. */
@@ -83,13 +97,23 @@ export class Google {
     const s = await this.load();
     const refresh = typeof j.refresh_token === 'string' ? j.refresh_token : s.accounts[account]?.refresh_token;
     if (!refresh) throw new Error('Google sent no refresh token: remove dodo from the account\'s third-party access and connect again');
-    s.accounts[account] = { refresh_token: refresh, scope: typeof j.scope === 'string' ? j.scope : '', connected: new Date().toISOString() };
+    s.accounts[account] = { refresh_token: refresh, scope: typeof j.scope === 'string' ? j.scope : '', connected: new Date().toISOString(), owner: email.toLowerCase() };
     await this.save(s);
     this.access.set(account, { token: j.access_token, until: Date.now() + (Number(j.expires_in) || 3000) * 1000 - 60000 });
     return account;
   }
 
-  private async token(account: string): Promise<string> {
+  /** Forget an account: its refresh token is dropped here (the person can also remove dodo from
+   * the account's third-party access in Google). */
+  async disconnect(account: string): Promise<void> {
+    const s = await this.load();
+    delete s.accounts[account];
+    await this.save(s);
+    this.access.delete(account);
+  }
+
+  /** An access token for the account (refreshed when it is about to expire). */
+  async token(account: string): Promise<string> {
     const a = this.access.get(account);
     if (a && a.until > Date.now()) return a.token;
     const stored = (await this.load()).accounts[account];

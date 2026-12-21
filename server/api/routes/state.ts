@@ -26,14 +26,14 @@ export function stateRoutes({ route }: Router, app: App): void {
   // The state of what a user sees changes only when a Space reloads (its version moves) or the server
   // restarts (BOOT). Clients poll with ?since=<tag>; an unchanged state costs a tiny answer.
   const BOOT = Date.now().toString(36);
-  const stateTag = (list: User['visible']): string => `${BOOT}.${list.map(v => `${v.s.id}:${v.s.version}`).join(',')}`;
+  const stateTag = (list: User['visible']): string => `${BOOT}.${app.reminders.version}.${list.map(v => `${v.s.id}:${v.s.version}`).join(',')}`;
 
   route('GET', '/api/state', async ({ user, query }): Promise<ApiT.StateResponse> => {
     const list = inScope(user, query.space);
     await Promise.race([Promise.all(list.map(v => v.s.maybeRefresh())), new Promise(r => setTimeout(r, 3000))]);
     const tag = stateTag(list);
     if (query.since && query.since === tag) return { unchanged: true, tag };
-    return { tag, user: { email: user.email, name: user.name }, auth: authMode(config), github: githubConfigured(), today: ymd(new Date()), spaces: list.map(v => stateOf(v.s, v.role)) };
+    return { tag, user: { email: user.email, name: user.name }, auth: authMode(config), github: githubConfigured(), today: ymd(new Date()), spaces: list.map(v => stateOf(v.s, v.role)), reminders: await app.reminders.info() };
   });
 
   route('POST', '/api/sync', async ({ user, query }) => {

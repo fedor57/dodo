@@ -225,10 +225,19 @@ export interface SyncResult { added: number; changed: number; removed: number; c
  * part of the record. */
 export async function applyCalendar(s: Space, cal: CalendarConfig, raws: RawEvent[], todayIs?: string): Promise<SyncResult> {
   const r: SyncResult = { added: 0, changed: 0, removed: 0, cleared: 0 };
-  const msg = () => `Calendar ${cal.id}: ${[r.added && `${r.added} new`, r.changed && `${r.changed} changed`, r.removed && `${r.removed} removed`, r.cleared && `${r.cleared} past cleared`].filter(Boolean).join(', ')}`;
+  let unbound = 0;
+  const msg = () => `Calendar ${cal.id}: ${[r.added && `${r.added} new`, r.changed && `${r.changed} changed`, r.removed && `${r.removed} removed`, r.cleared && `${r.cleared} past cleared`, unbound && `${unbound} cop${unbound === 1 ? 'y' : 'ies'} unlinked`].filter(Boolean).join(', ')}`;
   return s.change(msg, null, async (tx, data) => {
     const today = todayIs ?? localStamp(data.space.timezone).slice(0, 10);
-    const mine = [...data.events.values()].filter(e => e.calendar === cal.id);
+    // A copy loses its binding: of files with one calendar id, the first (by name) keeps it, the
+    // others are written without one. A file without an id is not the sync's: it is left alone.
+    const mine: EventFile[] = [];
+    const ids = new Set<string>();
+    for (const e of [...data.events.values()].filter(e => e.calendar === cal.id && e.id !== e.path).sort((a, b) => a.path.localeCompare(b.path))) {
+      if (!ids.has(e.id)) { ids.add(e.id); mine.push(e); continue; }
+      await tx.write(e.path + '.yaml', serializeEvent(e).replace(/^id: .*\n/m, ''));
+      unbound++;
+    }
     const fresh = eventsFrom(raws, cal, data.space, today);
     const freshIds = new Set(fresh.map(f => f.id));
     const taken = new Set(mine.map(e => e.path));

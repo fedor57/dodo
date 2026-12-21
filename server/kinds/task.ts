@@ -9,8 +9,18 @@ import type { Yaml, YamlMap, TaskFile, People } from '../types.ts';
 /** The keys of a task file, in file order. */
 export const TASK_KEYS = [
   'title', 'name', 'who', 'at', 'due', 'repeat', 'cadence', 'aim', 'days', 'slot', 'effort', 'rotate', 'until',
-  'priority', 'section', 'deadline', 'source', 'done', 'created', 'updated', 'notes', 'comments',
+  'priority', 'section', 'deadline', 'remind', 'remind_at', 'source', 'done', 'created', 'updated', 'notes', 'comments', 'google',
 ];
+
+/** `remind_at`: "HH:MM" or "YYYY-MM-DD HH:MM". */
+export const REMIND_AT_RE = /^(\d{4}-\d{2}-\d{2} )?\d{2}:\d{2}$/;
+
+/** `google:` -> member name -> Google task id (anything else is dropped: the sync writes it). */
+function parseGoogle(v: Yaml | undefined): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (v && typeof v === 'object' && !Array.isArray(v)) for (const [k, id] of Object.entries(v)) if (typeof id === 'string' && id) out[k] = id;
+  return out;
+}
 
 // Priority in a file: p1 / p2 / p3 (1 / 2 / 3 are read too). In memory 1..4 (4 = none).
 export function parsePriority(v: unknown): Priority {
@@ -25,6 +35,13 @@ export function parsePeople(v: Yaml | undefined): People | null {
   return list.length ? list : null;
 }
 export const peopleOut = (p: People | null): Yaml => (p === 'all' ? 'All' : oneOrList(p ?? []));
+
+/** A `remind_at` as written ("9:30" reads as "09:30"). */
+function remindAt(v: Yaml | undefined): string | null {
+  if (v == null || v === '') return null;
+  const s = String(v).trim().replace('T', ' ').replace(/(^|\s)(\d):/, (_, a: string, h: string) => `${a}0${h}:`);
+  return REMIND_AT_RE.test(s) ? s : bad(`remind_at: not a time: ${v}`);
+}
 
 // text: a task .yaml file; path: repo-relative without ".yaml"; tz: the Space timezone.
 // In memory: due "YYYY-MM-DD[THH:MM]"; done / createdFile / updatedFile as local stamps (done
@@ -57,7 +74,10 @@ export function parseTask(text: string, path: string, tz = 'UTC'): TaskFile {
     priority: parsePriority(y.priority),
     section: str(y.section),
     deadline: y.deadline != null ? date('deadline', y.deadline).slice(0, 10) : null,
+    remind: names(y.remind).filter(n => n.toLowerCase() !== 'all'),
+    remindAt: remindAt(y.remind_at),
     source: str(y.source),
+    google: parseGoogle(y.google),
     done: y.done === true ? true : y.done != null && y.done !== false ? date('done', y.done) : null,
     createdFile: y.created != null ? date('created', y.created) : null,
     updatedFile: y.updated != null ? date('updated', y.updated) : null,
@@ -85,6 +105,8 @@ export function taskMeta(t: TaskFile): { [key: string]: Yaml } {
     priority: t.priority >= 1 && t.priority <= 3 ? `p${t.priority}` : null,
     section: t.section || null,
     deadline: t.deadline || null,
+    remind: oneOrList(t.remind),
+    remind_at: t.remindAt || null,
     source: t.source || null,
     done: t.done || null,
     created: t.createdFile || null,
@@ -93,6 +115,7 @@ export function taskMeta(t: TaskFile): { [key: string]: Yaml } {
   for (const k of Object.keys(t.extra || {})) if (!(k in m)) m[k] = t.extra[k]!;
   if (t.description) m.notes = multiline(t.description);
   if (t.comments?.length) m.comments = commentsOut(t.comments);
+  if (t.google && Object.keys(t.google).length) m.google = { ...t.google };
   return m;
 }
 

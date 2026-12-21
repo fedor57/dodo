@@ -1,7 +1,8 @@
 // Client state: S, its types, and lookups over it.
 import { fromYmd, startOfDay, ymd, fmtDate } from '../shared/dates.ts';
 import { byUrgency, projectTree } from '../shared/model.ts';
-import type { Task, Project, Section, SpaceState, Issue, IssueDetail, Due, People } from '../shared/types.ts';
+import type { Task, Project, Section, SpaceState, Issue, IssueDetail, Due, People, RemindersInfo } from '../shared/types.ts';
+import { remindMoment, REMIND_DEFAULTS, type RemindFields } from '../shared/reminders.ts';
 
 /** A Space as kept in S.spaces: its projects, sections and tasks live in the flat lists. */
 export type SpaceMeta = Omit<SpaceState, 'projects' | 'sections' | 'tasks'>;
@@ -33,6 +34,8 @@ export interface State {
   issues: Issue[];
   thread: Thread | null;
   renames: Record<string, string>;
+  /** who can get reminders through Google Tasks, and their default times */
+  reminders: RemindersInfo;
 }
 
 /** A task with a due date. */
@@ -48,6 +51,7 @@ export const S: State = {
   issues: [],
   thread: null, // the open request in the Secretary view: {key, data, error}
   renames: {}, // old task/project key -> new key (ids are paths, so renames and moves change them)
+  reminders: { on: false, people: {} },
 };
 
 export const saveCollapsed = () => localStorage.setItem('dodo-collapsed', JSON.stringify(S.collapsed));
@@ -115,3 +119,15 @@ export function dateTone(s: string | null | undefined): DateTone {
   return 'later';
 }
 export { fmtDate };
+
+// ---------- reminders (Google Tasks) ----------
+/** The Space's members who can get a reminder: those with Google Tasks connected. */
+export const remindable = (space: string): SpaceState['members'] =>
+  S.reminders.on ? (spaceOf(space)?.members ?? []).filter(m => m.email.toLowerCase() in S.reminders.people) : [];
+/** When a person's push comes for these fields, as the app shows it ("Monday 09:00"); '' with no date. */
+export function remindLabel(space: string, f: RemindFields, email?: string): string {
+  const sp = spaceOf(space);
+  if (!sp) return '';
+  const m = remindMoment(f, { slots: sp.slots, slotsWeekend: sp.slotsWeekend }, (email && S.reminders.people[email.toLowerCase()]) || REMIND_DEFAULTS);
+  return m ? fmtDate(m.replace(' ', 'T')) : '';
+}

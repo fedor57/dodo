@@ -26,6 +26,7 @@ export async function loadState({ ifChanged = false }: { ifChanged?: boolean } =
   S.user = st.user;
   S.github = st.github;
   S.auth = st.auth;
+  S.reminders = st.reminders;
   S.spaces = st.spaces.map(({ projects, sections, tasks, ...meta }) => meta);
   S.projects = st.spaces.flatMap(s => s.projects.map(p => ({ ...p, space: s.id })));
   S.sections = st.spaces.flatMap(s => s.sections.map(x => ({ ...x, space: s.id })));

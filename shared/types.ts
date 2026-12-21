@@ -69,6 +69,10 @@ export interface Task extends TaskRhythm {
   due: Due | null;
   deadline: Ymd | null;
   who: People | null;
+  /** members' emails who get a push through Google Tasks (shared/reminders.ts says when) */
+  remind: string[];
+  /** "HH:MM" (on the planned day) or "YYYY-MM-DD HH:MM"; null = the person's default */
+  remindAt: string | null;
   source: Source | null;
   comments: Comment[];
   done: IsoTime | null;
@@ -163,7 +167,31 @@ export type StateResponse =
     github: boolean;
     today: Ymd;
     spaces: SpaceState[];
+    reminders: RemindersInfo;
   };
+
+/** Who can get reminders: members with Google Tasks connected, and their default times. */
+export interface RemindersInfo {
+  /** off: the server has no Google client, or reminders are switched off */
+  on: boolean;
+  /** email -> the person's default times ("HH:MM") */
+  people: Record<string, { weekday: string; weekend: string }>;
+}
+
+/** A task in a connected person's Google Tasks that no dodo task is linked to. */
+export interface GoogleTask {
+  id: string;
+  list: string;
+  title: string;
+  notes: string;
+  /** "YYYY-MM-DD" */
+  date: string | null;
+  /** "HH:MM" */
+  time: string | null;
+  deadline: string | null;
+  /** the recurrence, as a dodo phrase when it reads as one ("every mon"), else Google's rule as JSON */
+  repeat: string | null;
+}
 
 /** GET /api/me */
 export interface Me {
@@ -224,6 +252,10 @@ export interface TaskFields {
   effort?: string | null;
   rotate?: string | null;
   until?: string | null;
+  /** members' emails (or names) who get a push through Google Tasks; [] / null: none */
+  remind?: string[] | string | null;
+  /** "HH:MM" or "YYYY-MM-DD HH:MM"; null: the default */
+  remindAt?: string | null;
 }
 
 /** The operations of POST /api/batch, in the order they are documented. */
@@ -502,6 +534,11 @@ export interface Endpoints {
   'POST /api/issues/:space/:number/comments': { body: { text: string; state?: IssueLabel }; response: { ok: true; url: string; state?: IssueLabel } };
   'POST /api/issues/:space/:number/state': { body: { state: IssueLabel }; response: { ok: true; state: IssueLabel } };
   'POST /api/issues/:space/:number/close': { body: { summary: string }; response: { ok: true; url: string; commits: number } };
+  // reminders (Google Tasks)
+  /** the signed-in person's open Google tasks that no dodo task is linked to */
+  'GET /api/reminders/unlinked': { response: GoogleTask[] };
+  /** link a Google task to a dodo task (id), or make one from it in the Space's Inbox (projectId: elsewhere) */
+  'POST /api/reminders/adopt': { body: RequestRef & { google: string; space: string; id?: string; projectId?: string }; response: TaskResult };
 }
 
 export type Endpoint = keyof Endpoints;
