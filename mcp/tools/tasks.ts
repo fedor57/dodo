@@ -3,12 +3,12 @@
 import { byUrgency, isMemberNamed } from '../../shared/model.ts';
 import { q } from '../context.ts';
 import { BATCH_OP, REF, REQUEST, S, TASK_FIELDS } from '../schema.ts';
-import { dateIn, errorMessage, fail, prune, taskOut } from '../shapes.ts';
+import { dateIn, errorMessage, fail, messageOut, prune, taskOut } from '../shapes.ts';
 import type { Task, TaskFields } from '../../shared/types.ts';
 import type { McpContext } from '../context.ts';
 import type { OperationArgs, RefArgs, RequestArg, TaskFieldArgs, Tool } from '../schema.ts';
 
-export function taskTools({ api, taskUrl, withRequest, spaces, spaceFor, resolveProject, fieldsIn }: McpContext): Tool[] {
+export function taskTools({ api, taskUrl, issueUrl, withRequest, spaces, spaceFor, resolveProject, fieldsIn }: McpContext): Tool[] {
   return [
     {
       name: 'dodo_list_tasks',
@@ -50,12 +50,19 @@ export function taskTools({ api, taskUrl, withRequest, spaces, spaceFor, resolve
     },
     {
       name: 'dodo_get_task',
-      description: 'One task with its full notes, comments and dates, plus its open sub-tasks.',
-      inputSchema: { type: 'object', properties: REF, required: ['space', 'id'] },
-      async run(a: RefArgs) {
+      description: 'One task with its full notes, comments and dates, plus its open sub-tasks. With history: its past changes (who, when, what lines) and the conversations of the requests they were made for, in the same call.',
+      inputSchema: { type: 'object', properties: { ...REF, history: S('boolean', 'Add the past changes and the requests behind them.') }, required: ['space', 'id'] },
+      async run(a: RefArgs & { history?: boolean }) {
         const t = await api('GET /api/tasks/:space/:id', taskUrl(a.space, a.id));
         const subs = (await api('GET /api/tasks', `/api/tasks?space=${q(a.space)}`)).filter(x => x.parentId === t.id);
-        return { ...taskOut(t, { full: true }), subtasks: subs.length ? subs.map(x => taskOut(x)) : undefined };
+        const task = { ...taskOut(t, { full: true }), subtasks: subs.length ? subs.map(x => taskOut(x)) : undefined };
+        if (!a.history) return task;
+        const changes = await api('GET /api/tasks/:space/:id/history', `${taskUrl(a.space, a.id)}/history`);
+        // The last few requests, for context: looked up, not taken on. One that can't be read is left out.
+        const numbers = [...new Set(changes.flatMap(c => c.request ?? []))].slice(0, 3);
+        const requests = (await Promise.all(numbers.map(n => api('GET /api/issues/:space/:number', `${issueUrl(a.space, n)}?peek=1`).catch(() => null))))
+          .flatMap(r => (r ? [{ number: r.number, title: r.title, state: r.state, messages: r.messages.map(messageOut) }] : []));
+        return prune({ ...task, history: changes, requests });
       },
     },
     {

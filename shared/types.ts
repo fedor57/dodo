@@ -178,6 +178,23 @@ export interface RemindersInfo {
   people: Record<string, { weekday: string; weekend: string }>;
 }
 
+/** The Settings page: Google and the signed-in person (GET /api/connections). */
+export interface Connections {
+  /** the server has a Google client */
+  google: boolean;
+  /** they own a Space, so they may connect calendars */
+  owner: boolean;
+  /** the Google account their reminders go to */
+  tasksAccount: string | null;
+}
+/** GET /api/connections/calendars */
+export interface CalendarConnections {
+  /** calendars shown in their Spaces (name: only an owner sees it) */
+  synced: { space: string; id: string; name?: string }[];
+  /** for an owner: the connected accounts, with the Space a calendar is shown in */
+  accounts: { email: string; error?: string; calendars: { id: string; name: string; primary?: true; space?: string }[] }[];
+}
+
 /** A task in a connected person's Google Tasks that no dodo task is linked to. */
 export interface GoogleTask {
   id: string;
@@ -407,6 +424,42 @@ export interface Issue {
   next: Next;
   /** a person answered the secretary's question */
   answered?: true;
+  /** what the signed-in person's own assistant is doing about it (server/assistants.ts) */
+  assistant?: AssistantStatus;
+}
+
+/** One change of a task, from its Space's git history (GET /api/tasks/:space/:id/history). */
+export interface TaskChange {
+  at: IsoTime;
+  /** the commit's subject: "Edit task: Dentist" */
+  subject: string;
+  by?: string;
+  /** the agent that made it */
+  via?: string;
+  /** the request (issue number) it was made for */
+  request?: number;
+  /** the changed lines of the task's file, with + and - */
+  lines?: string;
+}
+
+/** A request that waits for the secretary, as an agent that finished one hears about the next. */
+export interface Waiting { space: string; number: number; title: string }
+
+/** The person's assistant and one request: about to start, working, could not start, or has not
+ * finished in good time. url: its session. */
+export interface AssistantStatus {
+  status: 'queued' | 'working' | 'failed' | 'late';
+  url?: string;
+  error?: string;
+  /** working: since when, the last step seen ("Looking for “dentist”"), and whether it is thinking now */
+  since?: IsoTime;
+  step?: string;
+  thinking?: true;
+}
+/** Whether the signed-in person connected an assistant that dodo wakes for their requests. */
+export interface AssistantInfo {
+  connected: boolean;
+  since?: IsoTime;
 }
 
 export interface MessageAuthor {
@@ -479,6 +532,8 @@ export interface Endpoints {
   /** space: default the user's first writable Space */
   'POST /api/tasks': { body: TaskFields & RequestRef & { space?: string }; response: TaskResult };
   'GET /api/tasks/:space/:id': { response: Task };
+  /** the last changes, the newest first */
+  'GET /api/tasks/:space/:id/history': { response: TaskChange[] };
   'PATCH /api/tasks/:space/:id': { body: TaskFields & RequestRef; response: TaskResult };
   'DELETE /api/tasks/:space/:id': { body: RequestRef; response: { deleted: string[] } };
   /** due: the date of the instance being completed; a repeating task already past it is left as it is */
@@ -527,13 +582,26 @@ export interface Endpoints {
   /** no longer relevant: a one-off is removed, a repeating one is dismissed for `date` (default today) */
   'POST /api/messages/:space/dismiss': { body: RequestRef & { id: string; date?: string }; response: { ok: true } };
   // requests
-  'POST /api/capture': { body: { space: string; text: string; title?: string }; response: Issue };
-  /** ?space */
+  /** key: any text naming this send; the same key again answers with the first one's request */
+  'POST /api/capture': { body: { space: string; text: string; title?: string; key?: string }; response: Issue };
+  /** open requests; ?done=1: the last closed ones instead; ?space */
   'GET /api/issues': { response: Issue[] };
+  /** ?peek=1: an agent looks something up in it, not to work on it */
   'GET /api/issues/:space/:number': { response: IssueDetail };
-  'POST /api/issues/:space/:number/comments': { body: { text: string; state?: IssueLabel }; response: { ok: true; url: string; state?: IssueLabel } };
+  /** a person's reply reopens a closed request; note: a reply arrived that the agent has not read */
+  'POST /api/issues/:space/:number/comments': { body: { text: string; state?: IssueLabel; key?: string }; response: { ok: true; url: string; state?: IssueLabel; note?: string; waiting?: Waiting[] } };
   'POST /api/issues/:space/:number/state': { body: { state: IssueLabel }; response: { ok: true; state: IssueLabel } };
-  'POST /api/issues/:space/:number/close': { body: { summary: string }; response: { ok: true; url: string; commits: number } };
+  /** waiting (for an agent): the requests to do next */
+  'POST /api/issues/:space/:number/close': { body: { summary: string }; response: { ok: true; url: string; commits: number; note?: string; waiting?: Waiting[] } };
+  // the signed-in person's own assistant, woken for their requests (people in the browser only)
+  'GET /api/assistant': { response: AssistantInfo };
+  'POST /api/assistant': { body: { url: string; token: string }; response: AssistantInfo };
+  'DELETE /api/assistant': { response: AssistantInfo };
+  /** start it now for a waiting request */
+  'POST /api/assistant/wake': { body: { space: string; number: number }; response: { ok: true } };
+  // what is connected (Settings; people in the browser only)
+  'GET /api/connections': { response: Connections };
+  'GET /api/connections/calendars': { response: CalendarConnections };
   // reminders (Google Tasks)
   /** the signed-in person's open Google tasks that no dodo task is linked to */
   'GET /api/reminders/unlinked': { response: GoogleTask[] };

@@ -149,3 +149,19 @@ test('engine: a repeating task moves its deadline with it, and ends at until', a
   assert.match(fs.readFileSync(path.join(a, p + '.yaml'), 'utf8'), /^until: 2030-01-20$/m);
   fs.rmSync(tmp, { recursive: true, force: true });
 });
+
+test('history: a task\'s changes with their lines and requests, followed through a rename', async () => {
+  const { a } = setup();
+  const S = await new Space({ id: 'a', path: a }).load();
+  await S.change('Edit task: one', { ...me, client: 'Claude', request: 7 }, (tx, d) => engine.updateTask(tx, d, 'inbox/one', { deadline: '2026-12-31' }));
+  const id = await S.change('Rename: one', me, (tx, d) => engine.updateTask(tx, d, 'inbox/one', { title: 'First thing' }));
+  const h = await S.historyOf(id);
+  assert.deepEqual(h.map(c => c.subject), ['Rename: one', 'Edit task: one', 'init']);
+  assert.deepEqual([h[1]?.request, h[1]?.via, h[1]?.by], [7, 'Claude', 'O']);
+  assert.match(h[1]?.lines || '', /^\+deadline: .*2026-12-31/m);
+  assert.doesNotMatch(h[0]?.lines || '', /^(\+\+\+|---)/m);
+  // A new task much like another one does not get the other's history.
+  const add = (title: string) => S.change(`Add task: ${title}`, me, (tx, d) => engine.createTask(tx, d, { title, source: 'https://github.com/a/b/issues/1', project: 'inbox' }));
+  await add('Buy oat milk');
+  assert.deepEqual((await S.historyOf(await add('Buy oat bread'))).map(c => c.subject), ['Add task: Buy oat bread']);
+});

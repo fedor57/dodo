@@ -5,10 +5,9 @@ import { access } from '../../identity.ts';
 import { serializeEvent } from '../../kinds/event.ts';
 import { actor, oneLine, short, whoField } from '../input.ts';
 import { apiEvent } from '../shape.ts';
-import type { App } from '../../types.ts';
 import type { Router } from '../router.ts';
 
-export function eventRoutes({ route }: Router, _app: App): void {
+export function eventRoutes({ route }: Router): void {
   route('GET', '/api/events/:space', ({ user, params }) => {
     const s = access(user, params.space);
     return [...s.data.events.values()].map(e => apiEvent(s, e)).sort((a, b) => a.start.localeCompare(b.start));

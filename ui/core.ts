@@ -1,7 +1,7 @@
 // Client state: S, its types, and lookups over it.
 import { fromYmd, startOfDay, ymd, fmtDate } from '../shared/dates.ts';
 import { byUrgency, projectTree } from '../shared/model.ts';
-import type { Task, Project, Section, SpaceState, Issue, IssueDetail, Due, People, RemindersInfo } from '../shared/types.ts';
+import type { Task, Project, Section, SpaceState, Issue, IssueDetail, AssistantInfo, Due, People, RemindersInfo } from '../shared/types.ts';
 import { remindMoment, REMIND_DEFAULTS, type RemindFields } from '../shared/reminders.ts';
 
 /** A Space as kept in S.spaces: its projects, sections and tasks live in the flat lists. */
@@ -12,7 +12,7 @@ export interface ViewParams { space?: string; id?: string; from?: string; q?: st
 export type View =
   | { name: 'project' | 'task'; params: ViewParams & { space: string; id: string } }
   | { name: 'plan'; params: ViewParams & { space: string } }
-  | { name: 'today' | 'inbox' | 'upcoming' | 'search' | 'secretary' | 'problems' | 'review' | 'week' | 'messages'; params: ViewParams };
+  | { name: 'today' | 'inbox' | 'upcoming' | 'search' | 'secretary' | 'problems' | 'review' | 'week' | 'messages' | 'settings'; params: ViewParams };
 
 export type Filter = 'all' | 'mine' | `space:${string}` | `person:${string}`;
 
@@ -32,6 +32,12 @@ export interface State {
   collapsed: Record<string, boolean>;
   listKeys: string[];
   issues: Issue[];
+  /** the last closed requests (loaded on the Secretary page, and while `watching`) */
+  done: Issue[];
+  /** requests sent from the open add dialog, which shows how they are doing ("<space>/<number>") */
+  watching: Set<string>;
+  /** the user's own assistant that dodo wakes; null: not loaded yet */
+  assistant: AssistantInfo | null;
   thread: Thread | null;
   renames: Record<string, string>;
   /** who can get reminders through Google Tasks, and their default times */
@@ -48,7 +54,7 @@ export const S: State = {
   filter: 'all', // Today/Upcoming filter: all | mine | space:<id> | person:<email>
   collapsed: JSON.parse(localStorage.getItem('dodo-collapsed') || '{}') as Record<string, boolean>, // sidebar + group collapse state
   listKeys: [], // task keys in the order shown in the current view (for prev/next in detail)
-  issues: [],
+  issues: [], done: [], watching: new Set(), assistant: null,
   thread: null, // the open request in the Secretary view: {key, data, error}
   renames: {}, // old task/project key -> new key (ids are paths, so renames and moves change them)
   reminders: { on: false, people: {} },
@@ -59,6 +65,8 @@ export const saveCollapsed = () => localStorage.setItem('dodo-collapsed', JSON.s
 // ---------- rendering hooks (set by app.ts) ----------
 export const hooks: { render: () => void; toast?: (message: string, opts?: { error?: boolean }) => void } = { render: () => {} };
 export const rerender = () => hooks.render();
+/** Open dialogs that show live data: called after every render. */
+export const afterRender = new Set<() => void>();
 
 // ---------- lookups ----------
 // Ids are repo paths ("projects/home/fix-sink"); a key is "<space>/<id>".

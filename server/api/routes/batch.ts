@@ -11,14 +11,14 @@ import { taskOut } from '../shape.ts';
 import { addTask } from './tasks.ts';
 import { BATCH_OPS } from '../../../shared/types.ts';
 import type * as ApiT from '../../../shared/types.ts';
-import type { App, Body } from '../../types.ts';
+import type { Body } from '../../types.ts';
 import type { Router } from '../router.ts';
 
 /** A batch operation as sent: unchecked until the loop below looks at it. */
 type RawOp = { op?: unknown; id?: unknown; as?: unknown; text?: unknown; fields?: Body } | null | undefined;
 type OpResult = ApiT.BatchStep;
 
-export function batchRoutes({ route }: Router, _app: App): void {
+export function batchRoutes({ route }: Router): void {
   route('POST', '/api/batch', async ({ user, body }) => {
     const s = access(user, body.space, true);
     const ops: RawOp[] = Array.isArray(body.ops) && body.ops.length ? body.ops : fail(400, 'ops must be a non-empty list');

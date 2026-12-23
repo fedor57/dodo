@@ -13,8 +13,9 @@ import { parseEvent, EVENTS } from './kinds/event.ts';
 import { parseBoard, BOARDS } from './kinds/board.ts';
 import { linkName } from '../shared/lines.ts';
 import { PERIOD_RE } from '../shared/rhythm.ts';
+import { IssueRepo } from './github.ts';
 import { nowIso } from '../shared/model.ts';
-import type { Problem, Role, SyncState } from '../shared/types.ts';
+import type { Problem, Role, SyncState, TaskChange } from '../shared/types.ts';
 import type { Actor, BoardFile, Config, EventFile, MessageFile, PlanFile, Project, SpaceConfig, SpaceData, SpaceFile, Task } from './types.ts';
 
 export type TokenFor = (repo: string) => Promise<string | null>;
@@ -35,8 +36,11 @@ export class Space {
   id: string;
   dir: string;
   repo: string | null;
+  /** the requests in its repo; null without a repo or without GitHub access */
+  issues: IssueRepo | null;
   gitAuthor: { name: string; email: string };
-  tokenFor: TokenFor | null;
+  /** a GitHub token for this Space's repo, and only that one */
+  private token: () => Promise<string | null>;
   queue: Promise<unknown>;
   /** null until the first load succeeds (openSpaces skips a Space that never loads) */
   data!: SpaceData;
@@ -53,7 +57,9 @@ export class Space {
     this.dir = path.resolve(cfg.path);
     this.repo = cfg.repo || null; // "owner/name" on GitHub, for issues
     this.gitAuthor = gitAuthor || { name: 'dodo-bot', email: 'dodo-bot@users.noreply.github.com' };
-    this.tokenFor = tokenFor || null; // async repo => token | null
+    const repo = this.repo;
+    this.token = async () => (repo && tokenFor ? tokenFor(repo) : null);
+    this.issues = repo && tokenFor ? new IssueRepo(repo) : null;
     this.queue = Promise.resolve();
     this.version = 0;
     this.sync = { lastPull: 0, error: null, pending: false };
@@ -76,7 +82,7 @@ export class Space {
       '-c', 'credential.helper=', '-c', 'credential.https://github.com.helper=',
     ];
     if (this.repo && ['fetch', 'push', 'pull', 'ls-remote'].includes(args[0])) { // a remote without "repo" gets no credentials at all
-      const token = this.tokenFor ? await this.tokenFor(this.repo) : null;
+      const token = await this.token();
       if (!token) throw new Error(`no GitHub token for ${this.repo}: configure the GitHub App and install it on the repo`);
       pre.push('-c', `http.https://github.com/.extraheader=AUTHORIZATION: basic ${Buffer.from('x-access-token:' + token).toString('base64')}`);
     }
@@ -282,6 +288,24 @@ export class Space {
   async commitsFor(n: number): Promise<{ sha: string; subject: string }[]> {
     const out = await this.git(['log', '--reverse', '-E', `--grep=^(Refs|Closes|Fixes) #${Number(n)}([^0-9]|$)`, '--format=%H%x09%s']).catch(() => '');
     return out ? out.split('\n').map(l => { const [sha = '', subject = ''] = l.split('\t'); return { sha, subject }; }) : [];
+  }
+
+  /** A task's changes, the newest first: when, what (the commit's subject), who, for which request, and
+   * the changed lines of its file. Follows renames and moves. */
+  async historyOf(taskPath: string, max = 20): Promise<TaskChange[]> {
+    const out = await this.git(['log', '--follow', `-${max}`, '-p', '-U0', '--no-color', '--no-ext-diff', '--format=%x1e%cI%x1f%s%x1f%b%x1f', '--', `${taskPath}.yaml`]);
+    const changes: TaskChange[] = [];
+    for (const entry of out.split('\x1e').slice(1)) {
+      const [at = '', subject = '', body = '', diff = ''] = entry.split('\x1f');
+      const by = /^Co-authored-by: (.*?) </m.exec(body)?.[1], via = /^Via: (.+)$/m.exec(body)?.[1], request = /^Refs #(\d+)/m.exec(body)?.[1];
+      // --follow takes a new file that looks like another one for its copy and goes on with that
+      // one's history: the task was made here, and the lines compare it with the other.
+      const copy = /^copy from /m.test(diff);
+      const lines = copy ? '' : diff.split('\n').filter(l => /^[+-](?!\+\+ |-- )/.test(l)).join('\n');
+      changes.push({ at, subject, ...(by ? { by } : {}), ...(via ? { via } : {}), ...(request ? { request: Number(request) } : {}), ...(lines ? { lines: lines.slice(0, 1500) } : {}) });
+      if (copy) break;
+    }
+    return changes;
   }
 
   schedulePush(): void {

@@ -24,9 +24,9 @@ export function renderSidebar() {
   let html = `
     <div class="sb-user"><span class="avatar">${esc((S.user?.name || '?')[0].toUpperCase())}</span><span class="name">${esc(S.user?.name || '')}</span>
       <button class="icon-btn" data-action="theme" title="Theme">${document.documentElement.dataset.theme === 'dark' ? icon.moon(16) : icon.sun(16)}</button>
-      ${S.reminders.on ? `<a class="icon-btn" href="/google" title="Reminders (Google Tasks)">${icon.bell(16)}</a>` : ''}
+      <a class="icon-btn" href="#/settings" title="Settings" aria-label="Settings">${icon.gear(16)}</a>
       ${S.auth === 'cloudflare' ? `<a class="icon-btn" href="/cdn-cgi/access/logout" title="Sign out">${icon.logout(16)}</a>` : ''}</div>
-    <button class="nav-item add" data-action="quick-add" style="width:100%"><span class="ic">${icon.plus(20)}</span><span class="label">Add task</span></button>
+    <button class="nav-item add" data-action="quick-add" style="width:100%"><span class="ic">${icon.plus(20)}</span><span class="label">Add</span></button>
     ${nav('#/search', icon.search(), 'Search', '', active('search'))}
     ${boards.map(b => nav(boardHref(b), b.view === 'family' ? icon.people() : icon.today(), esc(boards.length > 1 ? b.title : 'Board'), '', cur && boardKey(cur) === boardKey(b) ? ' active' : '')).join('')}
     ${nav('#/review', icon.inbox(), 'Review', { n: rv.inbox.length + rv.overdue.length + rv.ending.length || '', alert: rv.overdue.length > 0 }, active('review') || active('inbox'))}

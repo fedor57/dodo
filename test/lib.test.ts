@@ -233,3 +233,8 @@ test('safety: hostile names and YAML keys are refused', async () => {
   assert.throws(() => parseYaml('a: {__proto__: 1}\n'), /not allowed/);
   assert.equal(({} as Record<string, unknown>).polluted, undefined);
 });
+
+test('markdown: code inside a link (a commit in a report)', async () => {
+  const { mdInline } = await import('../ui/markup.ts');
+  assert.equal(mdInline('[`abc1234`](https://github.com/a/b)'), '<a href="https://github.com/a/b" target="_blank" rel="noopener"><code>abc1234</code></a>');
+});

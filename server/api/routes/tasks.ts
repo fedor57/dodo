@@ -2,13 +2,13 @@
 import * as engine from '../../engine.ts';
 import { fail } from '../../errors.ts';
 import { findTask, projectAt, taskAt } from '../../engine.ts';
-import { issueUrl } from '../../github.ts';
+import { issueUrl } from '../../requests.ts';
 import { access, inScope } from '../../identity.ts';
 import { actor, commentText, DUE_RE, requestNo, short, taskFields } from '../input.ts';
 import { apiTask, taskOut } from '../shape.ts';
 import type * as ApiT from '../../../shared/types.ts';
 import type { Space, Tx } from '../../store.ts';
-import type { App, Body, User } from '../../types.ts';
+import type { Body, User } from '../../types.ts';
 import type { Router } from '../router.ts';
 
 /** Create a task inside a change: fields checked, a title required. A task made for a request
@@ -26,7 +26,7 @@ export async function createTask(user: User, s: Space, body: Body): Promise<ApiT
   return taskOut(s, path);
 }
 
-export function taskRoutes({ route }: Router, _app: App): void {
+export function taskRoutes({ route }: Router): void {
   route('GET', '/api/tasks', ({ user, query }) => inScope(user, query.space)
     .flatMap(({ s }) => s.data.tasks.filter(t => !t.done && (!query.projectId || t.project === query.projectId)).map(t => apiTask(s, t))));
 
@@ -39,6 +39,11 @@ export function taskRoutes({ route }: Router, _app: App): void {
   route('GET', '/api/tasks/:space/:id', ({ user, params }) => {
     const s = access(user, params.space);
     return apiTask(s, findTask(s.data, params.id));
+  });
+
+  route('GET', '/api/tasks/:space/:id/history', ({ user, params }) => {
+    const s = access(user, params.space);
+    return s.historyOf(findTask(s.data, params.id).path);
   });
 
   route('PATCH', '/api/tasks/:space/:id', async ({ user, params, body }) => {

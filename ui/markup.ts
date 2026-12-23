@@ -15,7 +15,9 @@ export function mdInline(text: string, { links = true }: { links?: boolean } = {
   s = s.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_, t: string, u: string) => keep(links ? `<a href="${safeUrl(u)}" target="_blank" rel="noopener">${t}</a>` : `<u>${t}</u>`));
   s = s.replace(/(^|[\s(])(https?:\/\/[^\s<)]+)/g, (_, pre: string, u: string) => pre + keep(links ? `<a href="${u}" target="_blank" rel="noopener">${u.length > 60 ? u.slice(0, 57) + '…' : u}</a>` : u));
   s = s.replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>').replace(/(^|[^*])\*([^*\s][^*]*)\*/g, '$1<i>$2</i>');
-  return s.replace(/\u0000(\d+)\u0000/g, (_, i: string) => stash[Number(i)]);
+  // A stashed link may hold stashed code in its text.
+  const restore = (x: string): string => x.replace(/\u0000(\d+)\u0000/g, (_, i: string) => restore(stash[Number(i)]));
+  return restore(s);
 }
 
 // Block markdown (descriptions): paragraphs, "- " lists, line breaks.

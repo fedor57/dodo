@@ -24,8 +24,8 @@
    with `https://<host>/google/callback` as its redirect URI, download its JSON and name it in the config as
    `"google": {"clientFile": "…"}`. The consent screen: External, **In production** (in Testing, refresh tokens
    expire after 7 days; unverified, people see "Google hasn't verified this app" once; up to 100 users).
-   - Calendars: an owner connects an account on `/google` and adds calendars to `calendars` in the config.
+   - Calendars: an owner connects an account in Settings, Calendars, and adds calendars to `calendars` in the config.
    - Reminders (Google Tasks, server/reminders.ts): enable the **Tasks MCP API** in the project and, on the OAuth
-     client, "Use this client for an AI-powered agent". Each member connects their own account on `/google`
-     ("Connect Google Tasks", the bell in the app's sidebar). The sync keeps its state in `data/reminders.json`;
+     client, "Use this client for an AI-powered agent". Each member connects their own account in
+     Settings, Task reminders. The sync keeps its state in `data/reminders.json`;
      `"reminders": {"off": true}` switches it off.

@@ -4,10 +4,9 @@ import { findProject, projectAt } from '../../engine.ts';
 import { access, inScope } from '../../identity.ts';
 import { actor, oneLine, parseSecId, short } from '../input.ts';
 import { apiSections } from '../shape.ts';
-import type { App } from '../../types.ts';
 import type { Router } from '../router.ts';
 
-export function sectionRoutes({ route }: Router, _app: App): void {
+export function sectionRoutes({ route }: Router): void {
   route('GET', '/api/sections', ({ user, query }) => inScope(user, query.space)
     .flatMap(({ s }) => s.data.projects.filter(p => !query.projectId || p.path === query.projectId).flatMap(p => apiSections(s, p))));
 

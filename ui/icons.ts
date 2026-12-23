@@ -9,6 +9,7 @@ export const icon = {
   calendar: (s = 14) => svg('<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 9h16M8 3v4M16 3v4"/>', s),
   repeat: (s = 12) => svg('<path d="M17 2l3 3-3 3"/><path d="M4 11V9a4 4 0 0 1 4-4h12M7 22l-3-3 3-3"/><path d="M20 13v2a4 4 0 0 1-4 4H4"/>', s),
   bell: (s = 14, fill = 'none') => svg(`<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z" fill="${fill}"/><path d="M10 20.5a2 2 0 0 0 4 0"/>`, s),
+  gear: (s = 16) => svg('<path d="M10.5 5.6L10.7 3.1L13.3 3.1L13.5 5.6L15.5 6.4L17.4 4.8L19.2 6.6L17.6 8.5L18.4 10.5L20.9 10.7L20.9 13.3L18.4 13.5L17.6 15.5L19.2 17.4L17.4 19.2L15.5 17.6L13.5 18.4L13.3 20.9L10.7 20.9L10.5 18.4L8.5 17.6L6.6 19.2L4.8 17.4L6.4 15.5L5.6 13.5L3.1 13.3L3.1 10.7L5.6 10.5L6.4 8.5L4.8 6.6L6.6 4.8L8.5 6.4z"/><circle cx="12" cy="12" r="2.8"/>', s),
   target: (s = 14) => svg('<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4"/><circle cx="12" cy="12" r=".8" fill="currentColor"/>', s),
   flag: (s = 16, fill = 'none') => svg(`<path d="M5 21V4M5 4h11l-2 4 2 4H5" fill="${fill}"/>`, s),
   check: (s = 12) => svg('<path d="M5 12.5l4.5 4.5L19 7.5"/>', s, 'stroke-width="2.2"'),

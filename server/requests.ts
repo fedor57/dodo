@@ -5,7 +5,9 @@
 //   <!-- dodo {"as":"secretary","email":"...","client":"Claude Code"} -->  for an agent acting for that person
 // Markers typed by users are removed before posting, so the last marker of a bot post is always ours.
 // Posts by GitHub users are matched to members by `githubLogin` in space.yaml.
-import type { IsoTime, IssueState, Message, MessageAuthor, Next, Role } from '../shared/types.ts';
+import { ISSUE_LABELS } from '../shared/types.ts';
+import { fail } from './errors.ts';
+import type { IsoTime, IssueLabel, IssueState, Message, MessageAuthor, Next, Role } from '../shared/types.ts';
 import type { SpaceMember } from './types.ts';
 
 const MARKER = /<!--\s*dodo\b[\s\S]*?-->/g;
@@ -43,6 +45,14 @@ export function secretaryFooter(user: Author): string {
 // Agents (API or OAuth tokens) speak as the secretary; people in the browser speak as themselves.
 export const footerFor = (user: Author): string => (user.client ? secretaryFooter(user) : personFooter(user));
 
+export const isIssueLabel = (s: unknown): s is IssueLabel => ISSUE_LABELS.some(x => x === s);
+/** A state label a client sent, checked (400 otherwise). */
+export const issueLabel = (s: unknown): IssueLabel => (isIssueLabel(s) ? s : fail(400, `state must be one of ${ISSUE_LABELS.join(', ')}`));
+
+/** Links to GitHub: a repo's issue, or any page of the repo (`commit/<sha>`, `blob/HEAD/<path>`). */
+export const repoUrl = (repo: string, page: string): string => `https://github.com/${repo}/${page}`;
+export const issueUrl = (repo: string, n: number): string => repoUrl(repo, `issues/${n}`);
+
 const WRITERS: Role[] = ['owner', 'editor'];
 
 // A raw post {login, type, body, at, url} -> a message with its author resolved.
@@ -73,6 +83,12 @@ export function attribute(space: WithMembers, post: Post, bot: string): Message 
     msg = { as: 'person', from: who(m, { login: post.login }), trusted: !!m && WRITERS.includes(m.role), verified: !!m };
   }
   return { ...msg, at: post.at, url: post.url, text: body.trim() };
+}
+
+/** Whose request it is: the member who wrote its first post (their email, lower case), or null. */
+export function requesterOf(space: WithMembers, first: Post, bot: string): string | null {
+  const m = attribute(space, first, bot);
+  return m.as === 'person' && m.verified && m.from.role ? m.from.email?.toLowerCase() ?? null : null;
 }
 
 // Whose turn: "secretary" (something to process or an answer to read), "you" (waits for a person), "none".

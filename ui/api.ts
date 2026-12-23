@@ -35,7 +35,8 @@ export async function loadState({ ifChanged = false }: { ifChanged?: boolean } =
 }
 
 // Run an optimistic change: apply locally, call the server, reconcile or roll back.
-export async function mutate<T>(apply: (() => void) | null, call: () => Promise<T>, { quiet = false }: { quiet?: boolean } = {}): Promise<T> {
+// quiet: don't reload the state after it; silent: the caller shows the error.
+export async function mutate<T>(apply: (() => void) | null, call: () => Promise<T>, { quiet = false, silent = false }: { quiet?: boolean; silent?: boolean } = {}): Promise<T> {
   const snapshot = { tasks: S.tasks, projects: S.projects, sections: S.sections };
   S.tasks = S.tasks.map(t => ({ ...t }));
   S.projects = S.projects.map(p => ({ ...p }));
@@ -51,7 +52,7 @@ export async function mutate<T>(apply: (() => void) | null, call: () => Promise<
   } catch (e) {
     Object.assign(S, snapshot);
     rerender();
-    hooks.toast?.((e as Error).message, { error: true });
+    if (!silent) hooks.toast?.((e as Error).message, { error: true });
     throw e;
   }
 }

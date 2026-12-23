@@ -6,7 +6,7 @@ import { createTask } from './tasks.ts';
 import { fromYmd, ymd, addDays } from '../../../shared/dates.ts';
 import { secId } from '../../../shared/ids.ts';
 import { parseQuickAdd } from '../../../shared/quickadd.ts';
-import type { App, User } from '../../types.ts';
+import type { User } from '../../types.ts';
 import type { Router } from '../router.ts';
 
 // Projects available to quick-add parsing for a user: [{key, name, space, id, sections}]
@@ -17,7 +17,7 @@ function quickAddProjects(user: User) {
   })));
 }
 
-export function dueRoutes({ route }: Router, _app: App): void {
+export function dueRoutes({ route }: Router): void {
   // Overview across spaces: open tasks with a date or deadline up to `to` (and everything overdue).
   route('GET', '/api/due', ({ user, query }) => {
     const from = query.from || ymd(new Date());

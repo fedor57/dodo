@@ -9,7 +9,7 @@ import { apiMessage, messagesOut } from '../shape.ts';
 import { alertText, defaultUntil, parseAlert } from '../../../shared/messages.ts';
 import { isMemberNamed } from '../../../shared/model.ts';
 import type { Space } from '../../store.ts';
-import type { App, Body, MessageFile, User } from '../../types.ts';
+import type { Body, MessageFile, User } from '../../types.ts';
 import type { Router } from '../router.ts';
 
 const STAMP_RE = /^\d{4}-\d{2}-\d{2}( \d{1,2}:\d{2})?$/;
@@ -47,7 +47,7 @@ function forChanging(user: User, space: unknown, id: unknown): { s: Space; m: Me
   return { s, m };
 }
 
-export function messageRoutes({ route }: Router, _app: App): void {
+export function messageRoutes({ route }: Router): void {
   route('GET', '/api/messages/:space', ({ user, params }) => messagesOut(access(user, params.space)));
 
   route('POST', '/api/messages/:space', async ({ user, params, body }) => {

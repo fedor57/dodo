@@ -5,10 +5,11 @@ import type { Priority, Role, PlanEntry, BoardView } from '../shared/types.ts';
 import type { Weekday } from '../shared/rhythm.ts';
 import type { Space } from './store.ts';
 import type { OAuth } from './oauth.ts';
-import type { Google } from './google.ts';
-import type { Reminders } from './reminders.ts';
+import type { Google, OwnGoogle } from './google.ts';
+import type { OwnReminders, Reminders } from './reminders.ts';
 import type { Weather } from './weather.ts';
 import type { Events } from './events.ts';
+import type { Assistant, Assistants } from './assistants.ts';
 
 /** A value parsed from YAML. */
 export type Yaml = string | number | boolean | null | Yaml[] | { [key: string]: Yaml };
@@ -309,13 +310,35 @@ export type BoardKind = 'home' | 'school' | 'personal';
 /** Who sent a request: the person, and the agent acting for them (null for a person in the browser). */
 export interface Who { email: string; client: string | null }
 
-/** A signed-in member: their name in the first Space they see, and the Spaces they see with their role. */
-export interface User { email: string; name: string; client: string | null; visible: { s: Space; role: Role }[] }
+/** A signed-in member, with everything a request of theirs can reach: identity.ts makes one from the
+ * sign-in for each request, and the API routes get this and nothing else (never the App). So what is
+ * not here (another person's Space, its name, repo and tokens, another person's assistant or Google
+ * account) can't be reached by a mistake in a route. */
+export interface User {
+  email: string;
+  /** their name in the first Space they see */
+  name: string;
+  /** the agent acting for them; null for the person in the browser */
+  client: string | null;
+  /** the Spaces they see, with their role */
+  visible: { s: Space; role: Role }[];
+  /** their own assistant */
+  assistant: Assistant;
+  /** their own Google accounts */
+  google: OwnGoogle;
+  reminders: OwnReminders;
+  /** the calendars synced into Spaces they see (an iCal address is a secret, so only that it is one) */
+  calendars: Omit<CalendarConfig, 'url'>[];
+  syncCalendars(spaceIds: string[]): Promise<void>;
+  /** the same for everyone */
+  server: { publicUrl: string; auth: 'cloudflare' | 'dev'; github: boolean };
+}
 
 /** A parsed JSON request body: unchecked, every route checks the fields it reads. */
 export type Body = { [key: string]: unknown };
 
-/** The running server's state, passed to everything that needs it (no module-level globals). */
+/** The running server's state, everyone's: for sign-in, background work and the boards. The API's
+ * routes don't get it (see User). */
 export interface App {
   config: Config;
   /** the config file: oauth.json and custom.css live next to it */
@@ -332,4 +355,6 @@ export interface App {
   weather: Weather;
   /** events between parts of the server that do not import each other (server/events.ts) */
   events: Events;
+  /** people's own assistants, woken for their requests */
+  assistants: Assistants;
 }

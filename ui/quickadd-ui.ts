@@ -1,16 +1,24 @@
-// Quick add: one text field with live EN/RU parsing, highlighted tokens and chips.
-import { S, writable, homeSpace, inboxOf, fmtDate, dateTone, spaceOf, remindable, remindLabel } from './core.ts';
+// The add dialog, with two tabs. Task: one text field with live EN/RU parsing, highlighted tokens and
+// chips. Secretary: free text that becomes a request. It stays open for the next one; what was added
+// is listed at the bottom with links, and requests show there how they are doing.
+import { S, writable, homeSpace, inboxOf, fmtDate, dateTone, spaceOf, remindable, remindLabel, multiSpace, afterRender, enc, rerender } from './core.ts';
 import { esc, priorityColor } from './markup.ts';
 import { icon } from './icons.ts';
 import { parseQuickAdd } from '../shared/quickadd.ts';
 import { openLayer, el, datePicker, priorityMenu, projectPicker, confirmDialog, toast, locationLabel } from './pickers.ts';
 import { addTask } from './actions.ts';
+import { loadAssistant } from './settings.ts';
+import { requestSpaces, sendRequest, issueKey, shortStatus } from './secretary.ts';
 import type { Layer, Loc } from './pickers.ts';
 import type { NewTask } from './actions.ts';
 import type { Due, Ymd } from '../shared/types.ts';
 import type { QuickAdd, TokenType } from '../shared/quickadd.ts';
 
-export interface QuickAddDefaults { space?: string; projectId?: string; sectionId?: string; parentId?: string; date?: string }
+export interface QuickAddDefaults { space?: string; projectId?: string; sectionId?: string; parentId?: string; date?: string; tab?: Tab; text?: string; /** the Space chosen for a request, when no other is given */ tellSpace?: string | undefined }
+type Tab = 'task' | 'secretary';
+/** One thing added in this dialog, as listed at its bottom. */
+interface Added { title: string; where: string; state: 'sending' | 'ok' | 'failed'; href?: string; request?: string; error?: string; restore: () => void }
+const TAB_KEY = 'dodo-add-tab', SPACE_KEY = 'dodo-secretary-space';
 // Values picked by hand (chips, project button); they win over the parsed text.
 interface Picked { due: Due | null; deadline: Ymd | null; priority: number; loc: Loc }
 
@@ -34,12 +42,29 @@ export function openQuickAdd(defaults: QuickAddDefaults = {}): Layer | void {
   const getParsed = () => { if (!st.parsed) throw new Error('quick add not drawn yet'); return st.parsed; };
   const projects = parseProjects();
 
-  const box = el(`<div class="modal"><div class="qa">
+  const targets = requestSpaces();
+  let tab: Tab = targets.length ? defaults.tab || (localStorage.getItem(TAB_KEY) === 'secretary' ? 'secretary' : 'task') : 'task';
+  const remembered = localStorage.getItem(SPACE_KEY);
+  const tellSpace = (targets.find(s => s.id === defaults.space) || targets.find(s => s.id === defaults.tellSpace) || targets.find(s => s.id === remembered) || targets.find(s => s.id === space) || targets[0])?.id;
+
+  const box = el(`<div class="modal add"><div class="qa-tabs">${targets.length
+      ? `<div role="tablist" class="tabs"><button role="tab" data-tab="task">Task</button><button role="tab" data-tab="secretary">Secretary</button></div>`
+      : '<b>Add task</b>'}<span class="grow"></span><button class="icon-btn" data-k="close" aria-label="Close">${icon.close(18)}</button></div>
+    <div data-pane="task"><div class="qa">
       <div class="qa-field"><div class="backdrop"></div><input placeholder="Task name" autocomplete="off" spellcheck="true" enterkeyhint="send"></div>
       <textarea class="qa-desc" rows="1" placeholder="Description"></textarea>
       <div class="qa-chips"></div></div>
     <div class="qa-foot"><button class="proj-btn" data-k="project"></button><select class="who-pick" data-k="who" aria-label="Who" hidden></select><span class="grow"></span>
-      <button class="btn secondary" data-k="cancel">Cancel</button><button class="btn primary" data-k="submit" disabled>Add task</button></div></div>`);
+      <button class="btn primary" data-k="submit" disabled>Add task</button></div></div>
+    <div data-pane="secretary"><div class="qa"><textarea class="qa-tell" rows="4" placeholder="Anything that isn't a ready task: notes, plans, a forwarded letter"></textarea></div>
+      <p class="qa-note" data-k="tell-note"></p>
+      <div class="qa-foot"><select class="plain" data-k="tell-space" aria-label="Where its tasks go"${targets.length > 1 ? '' : ' hidden'}>${targets.map(s => `<option value="${esc(s.id)}"${s.id === tellSpace ? ' selected' : ''}>${esc(s.name)} (${s.members.length > 1 ? 'shared' : 'only you'})</option>`).join('')}</select><span class="grow"></span>
+      <button class="btn primary" data-k="send" disabled>Send</button></div></div>
+    <div class="qa-log" aria-live="polite"></div></div>`);
+  const tell = box.querySelector<HTMLTextAreaElement>('.qa-tell')!;
+  const tellPick = box.querySelector<HTMLSelectElement>('[data-k=tell-space]')!;
+  const sendBtn = box.querySelector<HTMLButtonElement>('[data-k=send]')!;
+  const log = box.querySelector<HTMLElement>('.qa-log')!;
   const input = box.querySelector('input')!;
   const back = box.querySelector<HTMLElement>('.backdrop')!;
   const desc = box.querySelector<HTMLTextAreaElement>('.qa-desc')!;
@@ -131,14 +156,110 @@ export function openQuickAdd(defaults: QuickAddDefaults = {}): Layer | void {
     },
   });
 
+  // ---------- tabs: what is typed moves along ----------
+  const showTab = () => {
+    box.querySelectorAll<HTMLElement>('[data-pane]').forEach(p => { p.hidden = p.dataset.pane !== tab; });
+    box.querySelectorAll<HTMLElement>('[data-tab]').forEach(b => { b.setAttribute('aria-selected', String(b.dataset.tab === tab)); });
+  };
+  const focusField = () => (tab === 'task' ? input : tell).focus();
+  // Whose eyes, and when: a request is private, its tasks are seen by everyone in the Space.
+  const tellNote = box.querySelector<HTMLElement>('[data-k=tell-note]')!;
+  const drawTell = () => {
+    sendBtn.disabled = !tell.value.trim();
+    const sp = targets.find(s => s.id === tellPick.value), on = S.assistant?.connected;
+    tellNote.textContent = [on ? 'Your Claude starts at once.' : on === false ? 'It waits until you ask your assistant to process your dodo requests.' : '',
+      sp && sp.members.length > 1 ? `Only you see the request in dodo; its tasks go to ${sp.name}, for everyone there.` : ''].filter(Boolean).join(' ');
+  };
+  if (targets.length && !S.assistant) void loadAssistant().then(drawTell);
+  const switchTab = (to: Tab) => {
+    if (to !== tab) {
+      if (to === 'secretary') {
+        const text = [input.value, desc.value].filter(x => x.trim()).join('\n');
+        tell.value = [text, tell.value].filter(Boolean).join('\n');
+        input.value = ''; desc.value = '';
+      } else {
+        const [first = '', ...rest] = tell.value.trim().split('\n');
+        input.value = first; desc.value = rest.join('\n').trim();
+        tell.value = '';
+      }
+      tab = to;
+      localStorage.setItem(TAB_KEY, tab);
+      draw(); drawTell(); showTab();
+    }
+    focusField();
+  };
+  box.querySelectorAll<HTMLElement>('[data-tab]').forEach(b => { b.onclick = () => switchTab(b.dataset.tab as Tab); });
+
+  // ---------- what was added ----------
+  const added: Added[] = [];
+  const drawLog = () => {
+    const html = added.slice(0, 6).map((a, i) => {
+      const issue = a.request ? S.issues.find(x => issueKey(x) === a.request) || S.done.find(x => issueKey(x) === a.request) : undefined;
+      const status = a.state === 'sending' ? 'Sending…' : a.state === 'failed' ? '' : a.request ? (issue ? shortStatus(issue) : 'Sent') : a.where;
+      return `<div class="qa-added${a.state === 'failed' ? ' failed' : ''}">${a.href ? `<a href="${esc(a.href)}">${esc(a.title)}</a>` : `<span class="name">${esc(a.title)}</span>`}
+        ${a.state === 'failed' ? `<span class="why">${a.request === undefined && a.where ? 'Not added' : 'Not sent'}: ${esc(a.error)}</span><button class="link" data-restore="${i}">Edit</button>` : `<span class="faint">${esc(status)}</span>`}</div>`;
+    }).join('');
+    if (log.innerHTML !== html) log.innerHTML = html;
+  };
+  afterRender.add(drawLog);
+  const add = (a: Added) => { added.unshift(a); drawLog(); return a; };
+  log.addEventListener('click', e => {
+    const back = (e.target as Element).closest<HTMLElement>('[data-restore]');
+    if (back) { const [a] = added.splice(Number(back.dataset.restore), 1); a?.restore(); return drawLog(); }
+    const link = (e.target as Element).closest('a');
+    if (!link) return;
+    e.preventDefault();
+    leaveTo = link.getAttribute('href');
+    layer.close();
+  });
+
   let force = false;
+  let leaveTo: string | null = null; // a link in the list: go there once closed
   const layer = openLayer(box, {
     onClose: () => {
-      if (force || !input.value.trim()) return true;
-      confirmDialog('Discard unsaved changes?', 'The task you were writing will be lost.', { ok: 'Discard' }).then(ok => { if (ok) { force = true; layer.close(); } else input.focus(); });
-      return false;
+      if (!force && (input.value.trim() || tell.value.trim())) {
+        confirmDialog('Discard unsaved changes?', 'What you were writing will be lost.', { ok: 'Discard' }).then(ok => { if (ok) { force = true; layer.close(); } else { leaveTo = null; focusField(); } });
+        return false;
+      }
+      afterRender.delete(drawLog);
+      S.watching.clear();
+      const to = leaveTo;
+      if (to) setTimeout(() => { if (location.hash === to) dispatchEvent(new HashChangeEvent('hashchange')); else location.hash = to; });
+      return true;
     },
   });
+
+  // ---------- secretary ----------
+  // Put a text that could not be sent back in the form (above anything typed since).
+  const restoreTell = (text: string, sp: string) => {
+    switchTab('secretary');
+    tell.value = [text, tell.value].filter(x => x.trim()).join('\n\n');
+    tellPick.value = sp;
+    drawTell();
+  };
+  const send = async () => {
+    const text = tell.value.trim(), sp = tellPick.value;
+    if (!text) return;
+    tell.value = ''; // at once: a second press has nothing to send
+    drawTell();
+    tell.focus();
+    localStorage.setItem(SPACE_KEY, sp);
+    const a = add({ title: text.split('\n')[0]!.slice(0, 80), where: '', state: 'sending', restore: () => restoreTell(text, sp) });
+    try {
+      const issue = await sendRequest(sp, text);
+      a.state = 'ok'; a.request = issueKey(issue); a.href = `#/secretary?open=${enc(a.request)}`;
+      if (!layer.closed) S.watching.add(a.request);
+      rerender();
+    } catch (e) {
+      a.state = 'failed'; a.error = (e as Error).message;
+      if (layer.closed) toast(`Not sent: ${a.error}`, { error: true, timeout: 20000, action: 'Edit', onAction: () => { openQuickAdd({ tab: 'secretary', space: sp, text }); } });
+      else drawLog();
+    }
+  };
+  tell.addEventListener('input', drawTell);
+  tellPick.addEventListener('change', drawTell);
+  tell.addEventListener('keydown', e => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); send(); } });
+  sendBtn.onclick = send;
 
   const submit = async () => {
     const v = value();
@@ -147,13 +268,31 @@ export function openQuickAdd(defaults: QuickAddDefaults = {}): Layer | void {
       space: v.loc.space, title: v.title, description: desc.value.trim(), projectId: v.loc.projectId, sectionId: v.loc.sectionId || null,
       priority: v.priority, due: v.due, deadline: v.deadline, ...(st.who && !whoPick.hidden ? { who: st.who } : {}), ...(st.bell && myBell(v.loc.space) ? { remind: [myBell(v.loc.space)!.email] } : {}), ...(def.parentId && v.loc.space === def.space ? { parentId: def.parentId } : {}),
     };
+    const text = input.value, notes = desc.value;
+    const kept = { skip: st.skip, manual: st.manual, who: st.who, bell: st.bell };
     input.value = ''; desc.value = ''; st.skip = []; st.manual = {}; st.who = ''; st.bell = false; whoSpace = '';
     draw();
+    input.focus();
+    const p = S.projects.find(x => x.space === body.space && x.id === body.projectId);
+    const a = add({
+      title: v.title, where: `${p?.name || 'Inbox'}${multiSpace() ? ' · ' + spaceOf(body.space)?.name : ''}`, state: 'sending',
+      restore: () => {
+        switchTab('task');
+        if (!input.value.trim()) { Object.assign(st, kept); whoSpace = ''; }
+        input.value = [text, input.value].filter(x => x.trim()).join(' ');
+        desc.value = [notes, desc.value].filter(x => x.trim()).join('\n');
+        draw();
+      },
+    });
     try {
-      await addTask(body);
-      const p = S.projects.find(x => x.space === body.space && x.id === body.projectId);
-      toast(`Task added to ${p?.name || 'Inbox'}${S.spaces.length > 1 ? ' · ' + spaceOf(body.space)?.name : ''}`);
-    } catch { /* toast shown by mutate */ }
+      const t = await addTask(body, { silent: true });
+      a.state = 'ok'; a.href = `#/task/${enc(body.space)}/${t.id.split('/').map(enc).join('/')}`;
+      drawLog();
+    } catch (e) {
+      a.state = 'failed'; a.error = (e as Error).message;
+      if (layer.closed) toast(`Not added: ${a.error}`, { error: true, timeout: 20000, action: 'Edit', onAction: () => { openQuickAdd({ ...defaults, tab: 'task', text: [text, notes].filter(Boolean).join('\n') }); } });
+      else drawLog();
+    }
   };
 
   input.addEventListener('input', draw);
@@ -164,8 +303,12 @@ export function openQuickAdd(defaults: QuickAddDefaults = {}): Layer | void {
   desc.addEventListener('keydown', e => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); submit(); } });
   desc.addEventListener('input', () => { desc.style.height = 'auto'; desc.style.height = desc.scrollHeight + 'px'; });
   submitBtn.onclick = submit;
-  box.querySelector<HTMLElement>('[data-k=cancel]')!.onclick = () => layer.close();
-  draw();
-  input.focus();
+  box.querySelector<HTMLElement>('[data-k=close]')!.onclick = () => layer.close();
+  if (defaults.text) {
+    const [first = '', ...rest] = defaults.text.split('\n');
+    if (tab === 'secretary') tell.value = defaults.text; else { input.value = first; desc.value = rest.join('\n'); }
+  }
+  draw(); drawTell(); showTab();
+  focusField();
   return layer;
 }

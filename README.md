@@ -29,7 +29,7 @@ For local use set `"auth": {"mode": "dev", "devEmail": "you@example.com"}` in `d
 | Path | What |
 |---|---|
 | `server/server.ts` | Starts the server: config, Spaces, routes, UI build, HTTP, the background sync timer |
-| `server/config.ts`, `server/identity.ts`, `server/errors.ts` | Loading the config; who is asking (API tokens, OAuth, Cloudflare Access) and which Spaces they see; `HttpError` / `fail` |
+| `server/config.ts`, `server/identity.ts`, `server/errors.ts` | Loading the config; who is asking (API tokens, OAuth, Cloudflare Access) and the one `User` object their request gets: their Spaces, their own assistant and Google accounts, nothing else (API routes never see the whole server; `test/tenants.test.ts` tries to break this); `HttpError` / `fail` |
 | `server/api/` | The JSON API: `router.ts`, `input.ts` (checks of what clients send), `shape.ts` (the API's view of a Space), `routes/` (one file per group of routes) |
 | `server/http/` | Static files and CSP (`static.ts`), request bodies and JSON answers (`io.ts`), the remote MCP and its OAuth endpoints (`mcp.ts`), the wall board's routes (`board.ts`) |
 | `server/store.ts` | A Space = git working copy in [storage v3](docs/storage-format.md) (one YAML file per task, content only; created / updated from git); in-memory model, one commit per change (writes, moves, link rewrites), pull --rebase / push, newest file wins on conflicts |
@@ -39,7 +39,8 @@ For local use set `"auth": {"mode": "dev", "devEmail": "you@example.com"}` in `d
 | `server/calendar.ts`, `server/weather.ts` | Calendars as a read-only source (iCal → `sources/calendar/`); weather for the board |
 | `server/board.ts`, `server/light.ts` | The wall board: server-rendered E Ink pages, fitted, never scrolling ([server/board.md](server/board.md)); its frontlight over ADB |
 | `server/events.ts` | In-process events between parts that should not import each other (a board touch → the light) |
-| `server/github.ts` | Bot access to GitHub: GitHub App installation tokens or `GITHUB_TOKEN`; issues for the capture box |
+| `server/github.ts` | Bot access to GitHub: GitHub App installation tokens or `GITHUB_TOKEN`; one `IssueRepo` per Space for its requests, with tokens that open only that repo |
+| `server/assistants.ts` | "Wake my assistant": starts a person's own Claude cloud task when they send a request or reply; URL and token in `data/assistants.json` |
 | `ui/` | The web app (TypeScript, vanilla DOM), bundled by esbuild into `public/dist/` |
 | `public/` | What the browser loads: `index.html`, `app.css` (design tokens, see [docs/design.md](docs/design.md)), icons, the bundle |
 | `shared/` | Shared by the UI, server, MCP and scripts: the API types, dates + EN/RU parsing + recurrence, quick-add parser, ordering; the routine fields (`rhythm.ts`), plan lines (`lines.ts`), the day of a person or a family (`day.ts`), when messages show (`messages.ts`) |
@@ -112,11 +113,11 @@ ln -s "$PWD/skills/dodo-space" ~/.claude/skills/  # install the skill for Claude
 
 Done: sidebar with Spaces/favorites/nested projects and counts, Inbox / Today (overdue + reschedule, filter chips) / Upcoming (week strip, days) / Project (sections, subtasks sorted by priority and closeness of the deadline or date, drag to another section or onto a sidebar project to move) / Search (Cyrillic-aware) / Space overview per person / Secretary (capture → issue, open issues with state); quick add with live EN/RU parsing, inline highlights and chips; date picker (natural language, quick options, calendar, time, repeat); project picker; task detail (title, markdown description, subtasks, comments, project/date/deadline/priority/assignee/source, prev/next, duplicate, copy link, delete); complete with undo, recurring tasks move to the next date; projects and sections CRUD; light/dark/system theme; mobile drawer, FAB, bottom sheets, swipe right to complete / left to schedule; installable icon + manifest; keyboard `q`, `/`, `g i|t|u|s`, `Esc`; import from Todoist backup; storage v3 (plain YAML, content only, path ids, `[[links]]`, archive) with migration from v1 and v2; schemas + validator; git sync with merge.
 
-Secretary: capture box, requests with whose turn it is, the thread and replies in the app, MCP tools for processing requests (stdio and remote with OAuth).
+Secretary: requests from the add dialog, with whose turn it is, the thread and replies in the app (a reply to a finished request reopens it), the last finished ones (a click opens the thread with the report), a person's own Claude started by their requests (Settings, Secretary AI; dodo itself runs no model) with its steps shown live, MCP tools for processing requests (stdio and remote with OAuth).
 
 Dashboards (v1.0, December 2026): routines with a pressure (`at`, `cadence`, `aim`), week plan files with day lines, `who` and `name`; the personal Board, the family Board (a column per person), person and family weeks, the Plan of a Space, Review; calendars as a read-only source; messages for the board (one-off or repeating, with alerts); the E Ink wall board (device token, layouts, night screen, frontlight, weather, change polling, a service worker for outages); MCP tools for plans, events and messages.
 
-Not yet: webhooks (polls every 45 s instead), offline cache, task drag-and-drop on mobile, browsing `archive/` in the app, automatic secretary runs for capture-box requests.
+Not yet: webhooks (polls every 45 s instead), offline cache, task drag-and-drop on mobile, browsing `archive/` in the app, waking an assistant for requests and comments written on GitHub.
 
 ## License
 

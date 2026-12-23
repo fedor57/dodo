@@ -10,7 +10,7 @@ export function requestTools({ api, issueUrl }: McpContext): Tool[] {
   return [
     {
       name: 'dodo_requests',
-      description: 'Open requests to the secretary: GitHub issues in the Space repos (capture box, GitHub). next says whose turn it is: "secretary" = process it now (new, in progress, or a person answered your question), "you" = waiting for a person. Read dodo_guide topic "secretary" before processing.',
+      description: 'Your own open requests to the secretary (GitHub issues in the Space repos). Requests of other members are private to them and not listed. next says whose turn it is: "secretary" = process it now (new, in progress, or a person answered your question), "you" = waiting for a person. Read dodo_guide topic "secretary" before processing.',
       inputSchema: { type: 'object', properties: { space: S('string', 'Only this Space.') } },
       async run(a: { space?: string }) {
         const list = await api('GET /api/issues', a.space ? `/api/issues?space=${q(a.space)}` : '/api/issues');
@@ -38,14 +38,14 @@ export function requestTools({ api, issueUrl }: McpContext): Tool[] {
     },
     {
       name: 'dodo_request_state',
-      description: 'Set a request\'s state label: "in-progress" when you start on it, "needs-you" when waiting for an answer, "new" to hand it back. Reopens a closed request.',
+      description: 'Set a request\'s state label: "in-progress" when you start on it, "needs-you" when waiting for an answer, "new" to hand it back. Reopens a closed request. Rarely needed: dodo sets in-progress for a run it started, and dodo_request_reply and dodo_request_close set the state themselves.',
       inputSchema: { type: 'object', properties: { ...ISSUE, state: STATE }, required: ['space', 'number', 'state'] },
       async run(a: IssueArgs & { state: IssueLabel }) { return api('POST /api/issues/:space/:number/state', `${issueUrl(a.space, a.number)}/state`, { state: a.state }); },
     },
     {
       name: 'dodo_request_close',
-      description: 'Finish a request: dodo pushes the changes, posts your summary with links to every commit made with request = this number, and closes the issue. Use it also when there was nothing to do (say why).',
-      inputSchema: { type: 'object', properties: { ...ISSUE, summary: S('string', 'Markdown: what you did, as a short list with links to the tasks; what you decided and why; anything left for the person.') }, required: ['space', 'number', 'summary'] },
+      description: 'Finish a request: dodo posts your summary, adds links to every commit made with request = this number, and closes the issue. The answer lists the requests still waiting for you: none means you are done. Use it also when there was nothing to do (say why). A note in the result: a person wrote meanwhile and the request is still open; read it again.',
+      inputSchema: { type: 'object', properties: { ...ISSUE, summary: S('string', 'Markdown, the report people check your work by: each change on a line (created, changed, deleted) with a link to the task and the fields that matter; what you guessed or decided and why; anything left for the person.') }, required: ['space', 'number', 'summary'] },
       async run(a: IssueArgs & { summary: string }) { return api('POST /api/issues/:space/:number/close', `${issueUrl(a.space, a.number)}/close`, { summary: a.summary }); },
     },
   ];

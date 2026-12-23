@@ -6,10 +6,9 @@ import { findProject, projectAt } from '../../engine.ts';
 import { access, inScope } from '../../identity.ts';
 import { actor, parseSecId, projectFields, short } from '../input.ts';
 import { apiProject } from '../shape.ts';
-import type { App } from '../../types.ts';
 import type { Router } from '../router.ts';
 
-export function projectRoutes({ route }: Router, _app: App): void {
+export function projectRoutes({ route }: Router): void {
   route('GET', '/api/projects', ({ user, query }) => inScope(user, query.space)
     .flatMap(({ s }) => s.data.projects.map(p => apiProject(s, p))));
 

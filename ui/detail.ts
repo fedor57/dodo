@@ -64,7 +64,7 @@ export function openDetail(t: Task): void {
       ? `<div class="prop"><div class="p-label">Reminder${t.remind.length ? ` <span class="faint">${esc(remindLabel(t.space, remindFields, t.remind[0]) || 'needs a date')}</span>` : ''}</div>
         <div class="people">${bells.map(m => { const on = t.remind.some(e => e.toLowerCase() === m.email.toLowerCase()); return `<button class="person-toggle${on ? ' on' : ''}" data-bell="${esc(m.email)}" aria-pressed="${on}" ${ro ? 'disabled' : ''}>${icon.bell(12, on ? 'currentColor' : 'none')} ${esc(m.name)}</button>`; }).join('')}</div>
         ${t.remind.length && !ro ? `<input class="detail-name remind-at" data-save="remindAt" value="${esc(t.remindAt || '')}" placeholder="Time: 09:30, or 2026-12-28 09:30" title="When the push comes; empty: the planned time, the slot's start or your default">` : ''}</div>`
-      : S.reminders.on && meIn && !ro ? prop('Reminder', '<a href="/google">Connect Google Tasks</a>') : '';
+      : S.reminders.on && meIn && !ro ? prop('Reminder', '<a href="/#/settings/reminders" target="_blank">Connect Google Tasks</a>') : '';
     const src = t.source?.url ? `<a href="${esc(t.source.url)}" target="_blank" rel="noopener">${esc(t.source.url.replace(/^https?:\/\/(www\.)?/, ''))}</a>` : t.source ? `<span class="muted">${esc(t.source.type)}</span>` : '<span class="faint">Created here</span>';
 
     box.innerHTML = `

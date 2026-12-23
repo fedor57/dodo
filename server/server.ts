@@ -17,6 +17,7 @@ import { serveBoard } from './http/board.ts';
 import { Weather } from './weather.ts';
 import { Events } from './events.ts';
 import { Lights } from './light.ts';
+import { Assistants } from './assistants.ts';
 import { authenticate, tokenTable, userFor } from './identity.ts';
 import { errorReply, fail } from './errors.ts';
 import * as engine from './engine.ts';
@@ -31,6 +32,8 @@ import { projectRoutes } from './api/routes/projects.ts';
 import { sectionRoutes } from './api/routes/sections.ts';
 import { dueRoutes } from './api/routes/due.ts';
 import { issueRoutes } from './api/routes/issues.ts';
+import { assistantRoutes } from './api/routes/assistant.ts';
+import { connectionRoutes } from './api/routes/connections.ts';
 import { reminderRoutes } from './api/routes/reminders.ts';
 import { readBody, sameOrigin, sendJson } from './http/io.ts';
 import { buildUiOnStart, serveStatic } from './http/static.ts';
@@ -49,13 +52,13 @@ const reminders = Reminders.forGoogle(google, {
   stateFile: path.resolve(path.dirname(configPath), config.reminders?.stateFile || 'reminders.json'),
 });
 const app: App = { config, configPath, spaces, weather: new Weather(), events: new Events(), oauth: new OAuth(path.join(path.dirname(configPath), 'oauth.json')), apiTokens: tokenTable(config),
-  google, reminders };
+  google, reminders, assistants: new Assistants(path.join(path.dirname(configPath), 'assistants.json')) };
 for (const s of spaces) s.onCommit = () => reminders.soon();
 // The boards' frontlights: only a listener; without config.lights it never acts.
 new Lights(config.lights ?? []).listen(app.events);
 
 const router = createRouter();
-for (const routes of [stateRoutes, taskRoutes, batchRoutes, planRoutes, messageRoutes, eventRoutes, projectRoutes, sectionRoutes, dueRoutes, issueRoutes, reminderRoutes]) routes(router, app);
+for (const routes of [stateRoutes, taskRoutes, batchRoutes, planRoutes, messageRoutes, eventRoutes, projectRoutes, sectionRoutes, dueRoutes, issueRoutes, assistantRoutes, connectionRoutes, reminderRoutes]) routes(router); // never the app: a route has only its user (types.ts)
 
 await buildUiOnStart(app);
 

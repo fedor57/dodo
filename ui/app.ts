@@ -1,5 +1,5 @@
 // dodo web app: bootstrap, routing, event delegation, keyboard shortcuts, refresh.
-import { S, hooks, taskByKey, splitKey, currentKey, homeSpace, inboxOf, projectOf, spaceOf, writable, problemCount } from './core.ts';
+import { S, hooks, taskByKey, splitKey, currentKey, homeSpace, inboxOf, projectOf, spaceOf, writable, problemCount, afterRender } from './core.ts';
 import { loadState } from './api.ts';
 import { esc } from './markup.ts';
 import { icon } from './icons.ts';
@@ -7,7 +7,8 @@ import { viewUpcoming, viewProject, viewSearch, viewProblems, rescheduleOverdue,
 import { viewPlan } from './plan.ts';
 import { viewBoard, boardOf, viewWeek, viewReview, reviewItems, viewMessages, openEntry, openMessage, dismissMessage, messageDialog, canChangeMessage, fitDashboard, showAll } from './dashboard.ts';
 import { renderSidebar } from './sidebar.ts';
-import { viewSecretary, loadIssues, sendCapture, openIssue, replyIssue } from './secretary.ts';
+import { viewSecretary, loadIssues, showIssue, openIssue, replyIssue, wakeAssistant, tickElapsed } from './secretary.ts';
+import { viewSettings, loadSettings, loadAssistant, connectAssistant, disconnectAssistant, copyPrompt, copyText } from './settings.ts';
 import { enableDrag } from './drag.ts';
 import { openQuickAdd } from './quickadd-ui.ts';
 import { openDetail, refreshDetail, projectDialog, projectMenu, sectionDialog, sectionMenu } from './detail.ts';
@@ -35,6 +36,7 @@ function parseHash(): View {
     case 'review': case 'overdue': return { name: 'review', params };
     case 'week': return { name: 'week', params };
     case 'messages': return { name: 'messages', params };
+    case 'settings': return { name: 'settings', params: { ...params, ...(parts[1] ? { tab: parts[1] } : {}) } };
     case 'project': return { name: 'project', params: { space: parts[1], id: parts.slice(2).join('/') } };
     case 'space': return { name: 'today', params: { space: parts[1] } }; // older links: the Space's first board
     case 'plan': return { name: 'plan', params: { space: parts[1] } };
@@ -55,16 +57,18 @@ function route() {
   S.returnHash = location.hash;
   S.view = v;
   document.body.classList.remove('drawer');
-  if (v.name === 'secretary') loadIssues();
+  if (v.name === 'secretary') { loadIssues(); loadAssistant(); }
+  if (v.name === 'settings') loadSettings();
   render();
   $('main')!.scrollTop = 0;
+  if (v.name === 'secretary' && v.params.open) showIssue(v.params.open);
 }
 
 function viewTitle() {
   const v = S.view;
   if (v.name === 'project') return projectOf(v.params.space, v.params.id)?.name || '';
   if (v.name === 'today') return boardOf(v.params)?.title || 'Board';
-  return ({ today: 'Board', upcoming: 'Upcoming', inbox: 'Inbox', search: 'Search', secretary: 'Secretary', problems: 'Data problems', review: 'Review', week: 'Week', messages: 'Messages', plan: 'Plan' } as Partial<Record<View['name'], string>>)[v.name] || '';
+  return ({ today: 'Board', upcoming: 'Upcoming', inbox: 'Inbox', search: 'Search', secretary: 'Secretary', problems: 'Data problems', review: 'Review', week: 'Week', messages: 'Messages', plan: 'Plan', settings: 'Settings' } as Partial<Record<View['name'], string>>)[v.name] || '';
 }
 
 // ---------- render ----------
@@ -87,10 +91,13 @@ function render() {
     case 'plan': html = viewPlan(v.params.space); break;
     case 'secretary': html = viewSecretary(); break;
     case 'problems': html = viewProblems(); break;
+    case 'settings': html = viewSettings(v.params.tab); break;
     default: html = viewBoard(v.params);
   }
-  const drafts = ['capture-text', 'reply-text'].map((id): [string, string | undefined] => [id, $<HTMLTextAreaElement>(id)?.value]); // keep drafts across re-renders
+  const drafts = ['reply-text', 'fire-url', 'fire-token'].map((id): [string, string | undefined] => [id, $<HTMLTextAreaElement>(id)?.value]); // keep drafts across re-renders
+  const unfolded = [...document.querySelectorAll('#view details[id][open]')].map(d => d.id);
   $('view')!.innerHTML = html;
+  for (const id of unfolded) $(id)?.setAttribute('open', '');
   const fam = v.name === 'today' && boardOf(v.params)?.view === 'family';
   $('view')!.className = fam || v.name === 'week' ? 'wide' : v.name === 'today' ? 'mid' : '';
   fitDashboard();
@@ -100,6 +107,7 @@ function render() {
   if (focus && $(focus)) { $(focus)!.focus(); try { $<HTMLInputElement>(focus)!.setSelectionRange(caret ?? null, caret ?? null); } catch {} }
   renderSync();
   refreshDetail();
+  for (const f of afterRender) f();
 }
 hooks.render = render;
 
@@ -133,7 +141,10 @@ document.addEventListener('click', e => {
       e.preventDefault();
       const v = S.view;
       const ctx = v.name === 'project' ? { space: v.params.space, projectId: v.params.id } : v.name === 'inbox' ? { space: homeSpace() } : v.name === 'today' ? { date: ymd(new Date()) } : {};
-      openQuickAdd({ ...ctx, ...(a.dataset.space ? { space: a.dataset.space, projectId: a.dataset.project, sectionId: a.dataset.section } : {}), ...(a.dataset.date ? { date: a.dataset.date } : {}) });
+      // The + of the app opens the tab used last; on the Secretary page that one; "Add task" in a list: a task.
+      const inList = !!(a.dataset.space || a.dataset.date);
+      const board = v.name === 'today' || v.name === 'week' ? boardOf(v.params) : undefined;
+      openQuickAdd({ ...(board && (spaceOf(board.space)?.members.length ?? 0) > 1 ? { tellSpace: board.space } : {}), ...(inList ? { tab: 'task' as const } : v.name === 'secretary' ? { tab: 'secretary' as const } : {}), ...ctx, ...(a.dataset.space ? { space: a.dataset.space, projectId: a.dataset.project, sectionId: a.dataset.section } : {}), ...(a.dataset.date ? { date: a.dataset.date } : {}) });
       break;
     }
     case 'toggle': e.preventDefault(); e.stopPropagation(); toggleCollapsed(a.dataset.key!); break;
@@ -143,7 +154,11 @@ document.addEventListener('click', e => {
     case 'project-menu': projectMenu(a, a.dataset.space!, a.dataset.id!); break;
     case 'section-menu': sectionMenu(a, a.dataset.space!, a.dataset.id!); break;
     case 'add-section': sectionDialog({ space: a.dataset.space!, projectId: a.dataset.project! }); break;
-    case 'capture': sendCapture(); break;
+    case 'connect-assistant': connectAssistant(); break;
+    case 'disconnect-assistant': disconnectAssistant(); break;
+    case 'copy-text': copyText(a.dataset.text!); break;
+    case 'copy-prompt': copyPrompt(); break;
+    case 'wake-assistant': wakeAssistant(a.dataset.key!); break;
     case 'load-issues': loadIssues(); break;
     case 'open-issue': if (!target.closest('a')) openIssue(a.dataset.key!); break;
     case 'reply-issue': replyIssue(a.dataset.key!); break;
@@ -168,7 +183,6 @@ document.addEventListener('input', e => {
   }
 });
 document.addEventListener('keydown', e => {
-  if ((e.target as HTMLElement).id === 'capture-text' && e.key === 'Enter' && (e.metaKey || e.ctrlKey)) sendCapture();
   if ((e.target as HTMLElement).id === 'reply-text' && e.key === 'Enter' && (e.metaKey || e.ctrlKey) && S.thread) replyIssue(S.thread.key);
 });
 
@@ -236,21 +250,30 @@ matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { ap
 // ---------- refresh ----------
 // Tasks: a cheap "anything new?" poll (the server answers "unchanged" from a tag of Space versions).
 // Requests: every 20 s on the Secretary page, every 60 s elsewhere (for the "needs you" count).
+// While the secretary has a request and you look at it (that page, or the add dialog it was sent
+// from), both are asked every 3 s, and requests every second while your assistant works on one.
+const busy = () => S.issues.some(i => i.next === 'secretary' && (S.view.name === 'secretary' || S.watching.has(`${i.space}/${i.number}`)));
+let refreshing = false;
 async function refresh() {
-  if (document.hidden) return;
-  try { if (await loadState({ ifChanged: true })) render(); } catch (e) { console.warn('refresh failed', e); }
+  if (document.hidden || refreshing) return;
+  refreshing = true;
+  try { if (await loadState({ ifChanged: true })) render(); } catch (e) { console.warn('refresh failed', e); } finally { refreshing = false; }
 }
-let issuesAt = 0;
+let issuesAt = 0, asking = false;
 function refreshIssues(force = false) {
   if (document.hidden || !S.github) return;
-  const every = S.view.name === 'secretary' ? 20000 : 60000;
-  if (force || Date.now() - issuesAt >= every) { issuesAt = Date.now(); loadIssues({ quiet: true }); }
+  const live = busy() && S.issues.some(i => i.assistant?.status === 'queued' || i.assistant?.status === 'working');
+  const every = live ? 900 : busy() ? 2900 : S.view.name === 'secretary' ? 20000 : 60000;
+  if (asking || !(force || Date.now() - issuesAt >= every)) return;
+  issuesAt = Date.now(); asking = true;
+  loadIssues({ quiet: true }).finally(() => { asking = false; });
 }
 const wake = () => { if (Date.now() - (S.loadedAt || 0) > 5000) refresh(); refreshIssues(S.view.name === 'secretary'); };
 addEventListener('focus', wake);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) wake(); });
 setInterval(refresh, 15000);
-setInterval(refreshIssues, 5000);
+setInterval(() => { refreshIssues(); tickElapsed(); }, 1000);
+setInterval(() => { if (busy()) refresh(); }, 3000);
 addEventListener('hashchange', route);
 let fitTimer = 0;
 addEventListener('resize', () => { window.clearTimeout(fitTimer); fitTimer = window.setTimeout(fitDashboard, 100); });

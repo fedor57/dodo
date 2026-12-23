@@ -1,10 +1,14 @@
 // Who is asking and what they may see: API tokens, OAuth tokens (the remote MCP), Cloudflare
 // Access (or dev mode) for people in the browser; then the member and their Spaces.
+// userFor is the one place where everyone's things become one person's: see User in types.ts.
 import crypto from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
 import { verifyAccessJwt } from './auth.ts';
 import { authMode } from './config.ts';
+import { syncCalendars } from './calendar.ts';
 import { fail } from './errors.ts';
+import { githubConfigured } from './github.ts';
+import { OwnReminders } from './reminders.ts';
 import type { Space } from './store.ts';
 import type { App, Config, User, Who } from './types.ts';
 
@@ -53,7 +57,14 @@ export function userFor(app: App, who: Who | null | undefined): User | null {
   const visible = app.spaces.flatMap(s => { const role = s.roleOf(email); return role ? [{ s, role }] : []; });
   if (!visible.length) return null;
   const member = visible[0]!.s.data.space.members.find(m => m.email.toLowerCase() === email.toLowerCase());
-  return { email, name: member?.name || email, client: client || null, visible };
+  const ids = new Set(visible.map(v => v.s.id));
+  return {
+    email, name: member?.name || email, client: client || null, visible,
+    assistant: app.assistants.of(email), google: app.google.of(email), reminders: new OwnReminders(app.reminders, email, visible.map(v => v.s)),
+    calendars: (app.config.calendars || []).filter(c => ids.has(c.space)).map(({ url: _, ...c }) => c),
+    syncCalendars: spaceIds => syncCalendars(app, spaceIds.filter(id => ids.has(id))),
+    server: { publicUrl: (app.config.publicUrl || '').replace(/\/+$/, ''), auth: authMode(app.config), github: githubConfigured() },
+  };
 }
 
 /** A Space the user sees (404 otherwise); with write, one they may change (403 for a viewer). */

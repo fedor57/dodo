@@ -53,12 +53,12 @@ export function updateTask(t: Task, patch: TaskFields): Promise<TaskResult> {
   return mutate(() => { Object.assign(S.tasks.find(y => tkey(y) === tkey(t)) || {}, patch); }, () => api<TaskResult>('PATCH', url(t), patch));
 }
 
-export async function addTask(fields: NewTask): Promise<Task> {
+export async function addTask(fields: NewTask, { silent = false }: { silent?: boolean } = {}): Promise<Task> {
   const { space, ...rest } = fields;
   // A stand-in until the server answers: not a full Task (no assignee, source, ...; fields as sent).
   const temp = { id: 'tmp' + Math.random().toString(36).slice(2), space, done: null, comments: [], priority: 4, description: '', parentId: null, sectionId: null, due: null, deadline: null, ...rest };
   if (!temp.projectId) temp.projectId = inboxOf(space)?.id;
-  return mutate(() => { S.tasks.push(temp as unknown as Task); }, () => api<Task>('POST', '/api/tasks', fields));
+  return mutate(() => { S.tasks.push(temp as unknown as Task); }, () => api<Task>('POST', '/api/tasks', fields), { silent });
 }
 
 export async function deleteTask(t: Task): Promise<boolean> {

@@ -27,7 +27,7 @@ const isObj = (x: unknown): x is Record<string, unknown> => typeof x === 'object
 export class Google {
   tokensFile: string;
   clientFile: string | null;
-  private pending = new Map<string, { email: string; redirect: string; at: number }>();
+  private pending = new Map<string, { email: string; redirect: string; tasks: boolean; at: number }>();
   private access = new Map<string, { token: string; until: number }>();
 
   constructor(tokensFile: string, clientFile: string | null) {
@@ -60,6 +60,9 @@ export class Google {
     return Object.entries((await this.load()).accounts).map(([email, a]) => ({ email, scope: a.scope, connected: a.connected, owner: a.owner ?? null }));
   }
 
+  /** One member's side of it: only the accounts they connected themselves. */
+  of(member: string): OwnGoogle { return new OwnGoogle(this, member); }
+
   /** The Google account a dodo member gets reminders on: one they connected with the Tasks scope
    * (an account connected before owners were kept counts for the member with its email). */
   async tasksAccount(member: string): Promise<string | null> {
@@ -73,7 +76,7 @@ export class Google {
     const now = Date.now();
     for (const [k, p] of this.pending) if (now - p.at > 600000) this.pending.delete(k);
     const state = crypto.randomBytes(18).toString('base64url');
-    this.pending.set(state, { email, redirect, at: now });
+    this.pending.set(state, { email, redirect, tasks: scopes.includes(TASKS_SCOPE), at: now });
     const q = new URLSearchParams({
       client_id: (await this.client()).client_id, redirect_uri: redirect, response_type: 'code', scope: scopes.join(' '),
       access_type: 'offline', prompt: 'consent', include_granted_scopes: 'true', state,
@@ -81,8 +84,9 @@ export class Google {
     return `${AUTH}?${q}`;
   }
 
-  /** The callback: exchange the code, keep the refresh token. Returns the Google account's email. */
-  async finish(code: string, state: string, email: string): Promise<string> {
+  /** The callback: exchange the code, keep the refresh token. Returns the Google account's
+   * email, and whether this was for Google Tasks (else calendars). */
+  async finish(code: string, state: string, email: string): Promise<{ account: string; tasks: boolean }> {
     const p = this.pending.get(state);
     this.pending.delete(state);
     if (!p || p.email !== email || Date.now() - p.at > 600000) throw new Error('This sign-in link expired or was not started here: start again.');
@@ -100,7 +104,7 @@ export class Google {
     s.accounts[account] = { refresh_token: refresh, scope: typeof j.scope === 'string' ? j.scope : '', connected: new Date().toISOString(), owner: email.toLowerCase() };
     await this.save(s);
     this.access.set(account, { token: j.access_token, until: Date.now() + (Number(j.expires_in) || 3000) * 1000 - 60000 });
-    return account;
+    return { account, tasks: p.tasks };
   }
 
   /** Forget an account: its refresh token is dropped here (the person can also remove dodo from
@@ -143,4 +147,26 @@ export class Google {
     const items = isObj(j) && Array.isArray(j.items) ? j.items : [];
     return items.filter(isObj).map(c => ({ id: String(c.id ?? ''), summary: String(c.summaryOverride ?? c.summary ?? ''), accessRole: String(c.accessRole ?? ''), primary: c.primary === true }));
   }
+}
+
+/** Google as one dodo member uses it: their own accounts, never anyone else's. */
+export class OwnGoogle {
+  #google: Google;
+  #member: string;
+  constructor(google: Google, member: string) { this.#google = google; this.#member = member.toLowerCase(); }
+
+  configured(): boolean { return this.#google.configured(); }
+  /** The account their reminders go to. */
+  tasksAccount(): Promise<string | null> { return this.#google.tasksAccount(this.#member); }
+  /** The accounts they connected (one from before owners were kept: the account with their email). */
+  async accounts(): Promise<string[]> {
+    return (await this.#google.accounts()).filter(a => (a.owner ?? a.email) === this.#member).map(a => a.email);
+  }
+  async calendars(account: string): ReturnType<Google['calendars']> {
+    if (!(await this.accounts()).includes(account)) throw new Error('No such account');
+    return this.#google.calendars(account);
+  }
+  /** Sign in to one more account: the address to go to, then the callback's code and state. */
+  authUrl(redirect: string, scopes?: string[]): Promise<string> { return this.#google.authUrl(redirect, this.#member, scopes); }
+  finish(code: string, state: string): ReturnType<Google['finish']> { return this.#google.finish(code, state, this.#member); }
 }

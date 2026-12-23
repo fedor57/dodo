@@ -1,7 +1,7 @@
 // Reminders through Google Tasks. dodo sends no notifications itself: a task with `remind: [Alex]`
 // is mirrored into Alex's Google Tasks with a date and a time, so Google pushes it to the phone and
 // shows it in Google Calendar. Only tasks with `remind` are mirrored, and only for members who
-// connected their own Google account (server/google.ts, the /google page).
+// connected their own Google account (server/google.ts; in the app: Settings, Task reminders).
 //
 // Identity: the mirror's Google task id is written into the task file (`google: {Alex: <id>}`), so
 // renames and moves by anyone keep the link; a copy (two tasks with one id) loses it. Google gives
@@ -529,4 +529,23 @@ export class Reminders {
     this.soon(500);
     return target;
   }
+}
+
+/** Reminders as one member uses them: their own Google tasks, and who else in their Spaces has them on. */
+export class OwnReminders {
+  #all: Reminders;
+  #email: string;
+  #spaces: Space[];
+  constructor(all: Reminders, email: string, spaces: Space[]) { this.#all = all; this.#email = email; this.#spaces = spaces; }
+
+  /** Moves when anyone's connection changes (for the state's tag). */
+  get version(): Reminders['version'] { return this.#all.version; }
+  async info(): Promise<RemindersInfo> {
+    const known = new Set(this.#spaces.flatMap(s => s.data.space.members.map(m => m.email?.toLowerCase())));
+    const { on, people } = await this.#all.info();
+    return { on, people: Object.fromEntries(Object.entries(people).filter(([email]) => known.has(email.toLowerCase()))) };
+  }
+  unlinked(): Promise<GoogleTask[]> { return this.#all.unlinked(this.#email); }
+  adopt(gid: string, s: Space, actor: Actor, path: string | null, project: string | null): Promise<string> { return this.#all.adopt(this.#email, gid, s, actor, path, project); }
+  soon(ms?: number): void { this.#all.soon(ms); }
 }

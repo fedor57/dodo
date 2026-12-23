@@ -6,6 +6,7 @@ import { browserUser, tokenOwner, userFor } from '../identity.ts';
 import { inProcessApi, type Router } from '../api/router.ts';
 import { baseUrl, readBody, readForm, readText, sameOrigin, sendJson } from './io.ts';
 import { createMcp } from '../../mcp/tools.ts';
+import { stepDone, stepOf } from '../../mcp/steps.ts';
 import type { App } from '../types.ts';
 
 /** Answer /mcp, /oauth/* and /.well-known/oauth-*; false when the path is none of them. */
@@ -78,7 +79,14 @@ export async function serveMcpAndOAuth(app: App, router: Router, req: IncomingMe
     }
     let msg: unknown;
     try { msg = JSON.parse((await readText(req)) || 'null'); } catch { return json(400, { jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } }); }
-    const handle = createMcp({ api: inProcessApi(router, user) });
+    const rpc = createMcp({ api: inProcessApi(router, user) });
+    const handle = async (m: unknown) => { // each tool call is a step of the person's running assistant, if any
+      const step = stepOf(m);
+      if (!step) return rpc(m);
+      const finish = user.assistant.step(step);
+      let out: Awaited<ReturnType<typeof rpc>> = null;
+      try { out = await rpc(m); return out; } finally { finish(stepDone(m, out)); }
+    };
     if (Array.isArray(msg)) {
       const out = (await Promise.all(msg.map(handle))).filter(Boolean);
       if (!out.length) { res.writeHead(202); res.end(); return; }

@@ -5,10 +5,9 @@ import { applyPlanOps, readPlan, nowStamp } from '../../plans.ts';
 import { actor, limit, short } from '../input.ts';
 import { apiPlan } from '../shape.ts';
 import type * as ApiT from '../../../shared/types.ts';
-import type { App } from '../../types.ts';
 import type { Router } from '../router.ts';
 
-export function planRoutes({ route }: Router, _app: App): void {
+export function planRoutes({ route }: Router): void {
   route('GET', '/api/plan/:space/:period', ({ user, params }) => {
     const s = access(user, params.space);
     return apiPlan(s, readPlan(s.data, params.period));
