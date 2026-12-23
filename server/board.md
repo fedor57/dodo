@@ -18,7 +18,8 @@ history, no editing.
   Boards), only the shared ones: a personal Space never shows.
 - **A week** (`/board/week?person=…`, or everyone's without `person`): a tap on a name or on All,
   or on any empty area of that column (everything but the boxes and lines with details).
-  Goes back to the family day after 3 minutes without a touch.
+  A tap on anything there but an item, on any day, goes back to the family day; so do 3 minutes
+  without a touch.
 - **The night screen** in the quiet hours (`night`, default 22:00-06:30): the date and the first
   items of the coming morning, nothing to ghost. A tap wakes the full board for 5 minutes, and
   every tap starts the 5 minutes again. Automatic loads carry `?auto=1` and do not wake it; the wake
@@ -48,6 +49,7 @@ big (> 1 h).
 | Kind of Space (left band) | school: diagonal stripes; home: dots; personal/other: solid black (`kinds` in the config) |
 | Must today (deadline today or tomorrow morning, or a `!` line) | black box, white text: the board's one loud signal |
 | Carried over | hatched fill, "from Mon" |
+| Days in a text | the weekday within a week of today, else the date ("until 5 Jan"); a deadline 1-8 weeks away: "due in 2 weeks" (its details add the date) |
 | Stale cadence | "last done N days ago", no fill change |
 | Aim | `●●●○○ 3/5` this week |
 | Timed | the time on its own line, "17:00–18:00" |
@@ -66,8 +68,9 @@ accident. Done and dismiss are form posts that redirect back; commits from the b
 only `Via: Board <name>`. A touch also tells the server (`POST /board/touch`, at most every 30 s),
 which turns the frontlight on (`server/light.ts`, over ADB: nothing on the device can reach it).
 
-A week opens when the finger lifts, even if it slid a little (the browser gives no click then), and
-the name turns black at once: E Ink and the load are slow enough to look like a missed tap. A page
+A week opens (and closes) when the finger lifts, even if it slid a little (the browser gives no click then), and
+the name (or the back button) turns black at once: E Ink and the load are slow enough to look like a missed tap. A page ignores such taps
+in its first second, so a double tap does not go there and back. A page
 a tap asked for does not wait for the git pull; the next tag check brings what the pull found.
 
 ## Alerts

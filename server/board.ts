@@ -8,7 +8,7 @@ import { localStamp } from './format.ts';
 import { stateOf, boardsOf } from './api/shape.ts';
 import { findBoard, type BoardSpace } from '../shared/boards.ts';
 import { assembleDay, boardWho, detailOf, dueNow, forAll, type DayEntry, type DaySpace } from '../shared/day.ts';
-import { addDays, fromYmd, ymd, WD_SHORT, WD_LONG } from '../shared/dates.ts';
+import { addDays, fromYmd, ymd, MON_SHORT, WD_SHORT, WD_LONG } from '../shared/dates.ts';
 import type { WeatherNow } from './weather.ts';
 import type { BoardMessage } from '../shared/types.ts';
 import type { Space } from './store.ts';
@@ -19,6 +19,16 @@ const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 
 const esc = (s: unknown): string => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const shift = (d: string, n: number): string => ymd(addDays(fromYmd(d), n));
 const wd = (d: string): string => WD_SHORT[fromYmd(d).getDay()]!;
+const daysFrom = (today: string, d: string): number => Math.round((fromYmd(d).getTime() - fromYmd(today).getTime()) / 864e5);
+/** A day in a text: the weekday within a week of today, else the date ("5 Jan"). */
+export const dayLabel = (d: string, today: string): string =>
+  (Math.abs(daysFrom(today, d)) < 7 ? wd(d) : `${fromYmd(d).getDate()} ${MON_SHORT[fromYmd(d).getMonth()]}`);
+/** A deadline to come, after "due": the weekday within a week, then "in 2 weeks" (the nearest
+ * week), from about two months on the date. */
+export function dueLabel(d: string, today: string): string {
+  const n = daysFrom(today, d), weeks = Math.round(n / 7);
+  return n < 7 || weeks > 8 ? dayLabel(d, today) : weeks === 1 ? 'in a week' : `in ${weeks} weeks`;
+}
 const longDate = (d: string): string => `${WD_LONG[fromYmd(d).getDay()]}, ${fromYmd(d).getDate()} ${MONTHS[fromYmd(d).getMonth()]}`;
 const sundayOf = (d: string): string => shift(d, (7 - fromYmd(d).getDay()) % 7);
 
@@ -121,8 +131,8 @@ function boxHeight(e: DayEntry, width: number, compact: boolean, shrunk = false,
   return Math.max(shrunk || tight ? BOX.half : BOX[sizeOf(e, compact)], natural) + H.gap;
 }
 /** A box's own line for the time ("17:00–18:00"), and the rest of its detail line. */
-function timeAndRest(e: DayEntry): { time: string; rest: string } {
-  const d = detailOf({ ...e, time: null }, wd);
+function timeAndRest(e: DayEntry, today = e.date): { time: string; rest: string } {
+  const d = detailOf({ ...e, time: null }, x => dayLabel(x, today), x => dueLabel(x, today));
   const till = e.time ? /^till ([^·]*?)(?: · |$)/.exec(d) : null;
   return { time: e.time ? (till ? `${e.time}–${till[1]}` : e.time) : '', rest: till ? d.slice(till[0].length) : d };
 }
@@ -162,7 +172,7 @@ type WithWho = boolean | 'always';
 const whoLabel = (c: Ctx, e: DayEntry, w: WithWho): string => (w && Array.isArray(e.who) && e.who.length > (w === 'always' ? 0 : 1) ? whoNames(c.d, e) : '');
 
 function detailText(c: Ctx, e: DayEntry, withWho: WithWho): string {
-  let detail = timeAndRest(e).rest;
+  let detail = timeAndRest(e, c.d.today).rest;
   if (e.aim?.unit === 'count' && e.aim.target <= 7) detail = detail.replace(/^(\d+)\/(\d+) this week/, `${'●'.repeat(Math.min(e.aim.done, e.aim.target))}${'○'.repeat(Math.max(0, e.aim.target - e.aim.done))} $1/$2`);
   const who = whoLabel(c, e, withWho);
   return [detail, who].filter(Boolean).join(' · ');
@@ -174,7 +184,8 @@ function details(c: Ctx, e: DayEntry): number {
   const notes = (t?.description || '').trim().split('\n').slice(0, 6).join('\n').slice(0, 400);
   const facts = [
     e.time && `At ${e.time}`, e.slot && !e.time && `In the ${e.slot}`, `For ${whoNames(c.d, e)}`,
-    detailOf({ ...e, time: null }, wd), ev?.location, e.note,
+    // the exact date too: "due 5 Jan, in 2 weeks"
+    detailOf({ ...e, time: null }, x => dayLabel(x, c.d.today), x => [...new Set([dayLabel(x, c.d.today), dueLabel(x, c.d.today)])].join(', ')), ev?.location, e.note,
     t?.source?.type === 'link' ? 'From a link' : t?.source?.type, ev && 'From the calendar',
   ].filter(Boolean);
   // Done / undo: a circle before the title, far from Close
@@ -354,8 +365,8 @@ export function renderFamily(d: BoardDay, weather: WeatherNow | null, opts: { re
     const cls = [p.c === lastCol && 'last', p.r > 1 && 'lower', p.zoom !== 1 && 'zoomed'].filter(Boolean).map(x => ` ${x}`).join('');
     const at = (r: number, span = 1): string => `data-c="${p.c}" data-r="${r}"${span > 1 ? ` data-span="${span}"` : ''}`;
     const headLink = `/board/week${col.email ? `?person=${encodeURIComponent(col.email)}` : ''}`;
-    return `<a class="colhead${cls}" href="${esc(headLink)}" data-week="${esc(headLink)}" ${at(p.r)}>${esc(col.name)}</a>
-      <div class="cell flow${cls}" data-week="${esc(headLink)}" ${at(p.r + 1, p.span)}>${p.dayBoxes ? dayBoxes(t0, weather) : ''}${f.msgs.map(a => message(c, a)).join('')}${more(f.moreMsgs, 'messages')}`
+    return `<a class="colhead${cls}" href="${esc(headLink)}" data-go="${esc(headLink)}" ${at(p.r)}>${esc(col.name)}</a>
+      <div class="cell flow${cls}" data-go="${esc(headLink)}" ${at(p.r + 1, p.span)}>${p.dayBoxes ? dayBoxes(t0, weather) : ''}${f.msgs.map(a => message(c, a)).join('')}${more(f.moreMsgs, 'messages')}`
       + f.boxes.map(x => box(c, x.e, { shrunk: x.shrunk, withWho: !col.email })).join('')
       + (f.moreBoxes ? `<div class="box more-box s-half"><div class="main"><div class="title"><span class="tt">+${f.moreBoxes} more</span></div></div></div>` : '')
       + listBox(c, 'Tomorrow', f.tomorrow, { day: false, time: true, who: !col.email }) + listBox(c, 'Coming up', f.coming, { day: true, time: false, who: !col.email }) + '</div>';
@@ -385,8 +396,8 @@ export function renderWeek(d: BoardDay, person: string | null, opts: { refresh?:
     return `<div class="colhead${date === d.today ? ' today' : ''}${we}" data-c="${i + 1}" data-r="1">${esc(date === d.today ? 'Today' : wd(date))} <span class="dnum">${fromYmd(date).getDate()}</span></div>
       <div class="cell${date === d.today ? ' today' : ''}${we}${end}${i === 6 ? ' last' : ''}" data-c="${i + 1}" data-r="2">${bandHtml(c, f, who, true)}</div>`;
   }).join('');
-  const body = `<header><div class="date">${esc(title)}</div><a class="btn backbtn" href="/board">← All</a></header>
-    <main class="grid week">${cols}</main>`;
+  const body = `<header data-go="/board"><div class="date">${esc(title)}</div><a class="btn backbtn" href="/board" data-go="/board">← All</a></header>
+    <main class="grid week" data-go="/board">${cols}</main>`;
   return page(body, c, gridCss(7, [H.head, avail]), { refresh: Math.min(300, opts.refresh ?? 300), refreshTo: `${back}${person ? '&' : '?'}auto=1`, idleHome: 180 });
 }
 
@@ -409,10 +420,10 @@ function renderWeekSplit(d: BoardDay, person: string | null, opts: { refresh?: n
     const dow = fromYmd(date).getDay(), we = dow === 0 || dow === 6 ? ' weekend' : '', today = date === d.today ? ' today' : '';
     const w = opts.weather?.days.find(x => x.date === date);
     const wHtml = w ? `<span class="hw">${skyIcon(w.sky)}${w.max}°/${w.min}°</span>` : '';
-    return `<div class="colhead wk${today}${we}${r > 1 ? ' lower' : ''}" data-c="${c0}" data-r="${r}">${i === 0 ? `<a class="navchip" href="/board">← ${esc(name)}</a>` : ''}<span class="dlabel">${esc(wd(date))} <span class="dnum">${fromYmd(date).getDate()}</span></span>${wHtml}</div>
+    return `<div class="colhead wk${today}${we}${r > 1 ? ' lower' : ''}" data-c="${c0}" data-r="${r}">${i === 0 ? `<a class="navchip" href="/board" data-go="/board">← ${esc(name)}</a>` : ''}<span class="dlabel">${esc(wd(date))} <span class="dnum">${fromYmd(date).getDate()}</span></span>${wHtml}</div>
       <div class="cell zoomed${today}${we}${i % 3 === 2 ? ' last' : ''}" data-c="${c0}" data-r="${r + 1}">${bandHtml(c, f, who, true)}</div>`;
   }).join('');
-  const body = `<main class="grid split nohead wk">${days}</main>`;
+  const body = `<main class="grid split nohead wk" data-go="/board">${days}</main>`;
   const css = gridCss(3, [head, cell, head, cell]) + `.cell.zoomed{zoom:${zoom}}`;
   return page(body, c, css, { refresh: Math.min(300, opts.refresh ?? 300), refreshTo: `${back}${person ? '&' : '?'}auto=1`, idleHome: 180 });
 }
@@ -510,9 +521,11 @@ export const boardCsp = (html: string): string => {
 };
 
 // Taps: a box or line opens its details (closed after a minute); a name, or anything in its column
-// that is not an item (data-week), opens that week. The week opens on pointerup, not click: a finger
-// that slides a little gets no click from the browser. The name turns black at once, as the answer
-// to the tap while the page loads. A person's week goes back to the
+// that is not an item, opens that week; on a week, anything that is not an item goes back to the
+// family day (data-go: where to). It opens on pointerup, not click: a finger
+// that slides a little gets no click from the browser. The name (on a week: the back button)
+// turns black at once, as the answer to the tap while the page loads. The first second of a page
+// takes no such taps: the second tap of an impatient double tap would undo the first. A person's week goes back to the
 // family view after IDLE seconds without a touch; forms post and the server redirects back. Every
 // touch (at most every 30 s) tells the server (POST /board/touch), whoever listens there.
 // Automatic loads (every REFRESH seconds to TO, and the idle return) first ask the server with a
@@ -536,23 +549,23 @@ document.addEventListener('click',function(ev){
   if(m){var tpl=document.getElementById('d'+m.getAttribute('data-d'));dlg.innerHTML='';dlg.appendChild(tpl.content.cloneNode(true));dlg.showModal();clearTimeout(timer);timer=setTimeout(close,60000);return;}
   if(t===dlg)close();
 });
-var down=null,leaving=false;
-function week(t){return t.closest('[data-d],form')?null:t.closest('[data-week]');}
+var down=null,leaving=false,born=Date.now();
+function dest(t){return t.closest('[data-d],form')?null:t.closest('[data-go]');}
 function open(el){
-  if(leaving)return;
+  if(leaving||Date.now()-born<1000)return;
   leaving=true;
-  var u=el.getAttribute('data-week'),h=document.querySelectorAll('.colhead[data-week]');
-  for(var i=0;i<h.length;i++)if(h[i].getAttribute('data-week')===u)h[i].classList.add('busy');
+  var u=el.getAttribute('data-go'),h=document.querySelectorAll('.colhead[data-go],.navchip,.backbtn');
+  for(var i=0;i<h.length;i++)if(h[i].getAttribute('data-go')===u)h[i].classList.add('busy');
   setTimeout(function(){leaving=false;for(var i=0;i<h.length;i++)h[i].classList.remove('busy');},10000); // the load failed
   location.href=u;
 }
-document.addEventListener('pointerdown',function(ev){down=ev.isPrimary?{el:week(ev.target),x:ev.clientX,y:ev.clientY}:null;});
+document.addEventListener('pointerdown',function(ev){down=ev.isPrimary?{el:dest(ev.target),x:ev.clientX,y:ev.clientY}:null;});
 document.addEventListener('pointercancel',function(){down=null;});
 document.addEventListener('pointerup',function(ev){
   var d=down;down=null;
   if(d&&d.el&&!ev.button&&Math.abs(ev.clientX-d.x)+Math.abs(ev.clientY-d.y)<innerWidth/20)open(d.el);
 });
-document.addEventListener('click',function(ev){var el=week(ev.target);if(el){ev.preventDefault();open(el);}});
+document.addEventListener('click',function(ev){var el=dest(ev.target);if(el){ev.preventDefault();open(el);}});
 var idle=IDLE;
 var target=null;
 function go(u){var first=target===null;target=u;if(first)probe();}
@@ -605,8 +618,8 @@ header{height:15rem;display:flex;align-items:center;justify-content:space-betwee
 .wsub{font-size:3rem;margin-top:.6rem}
 .grid{display:grid;height:150rem;padding:0 .6rem 2.4rem}
 .colhead{display:flex;align-items:center;justify-content:center;font-size:5.4rem;font-weight:900;border-bottom:.3rem solid #000;margin:0 .6rem;white-space:nowrap;overflow:hidden}
-.colhead.busy{background:#000;color:#fff}
-[data-week]{cursor:pointer;touch-action:none}
+.colhead.busy,.navchip.busy{background:#000;color:#fff}
+[data-go]{cursor:pointer;touch-action:none}
 .colhead .dnum{font-weight:600;margin-left:1.2rem}
 .colhead.today{background:#000;color:#fff;border-radius:0 0 1.8rem 1.8rem}
 .cell{overflow:hidden;padding:1.6rem .6rem 0;border-right:.3rem solid #000}
@@ -633,6 +646,7 @@ header{height:15rem;display:flex;align-items:center;justify-content:space-betwee
 .colhead.wk .dlabel{flex:none}
 .hw{font-size:4.4rem;font-weight:700;white-space:nowrap}
 .navchip{flex:none;font-size:5rem;font-weight:900;background:#fff;color:#000;border-radius:1.6rem;padding:.4rem 2rem}
+.navchip.busy{border:.3rem solid #fff}
 .cell.zoomed .box.s-std,.cell.zoomed .box.s-big{min-height:7.4rem}
 .cell.todo{border-top:.3rem dashed #000}
 .coming{border:.3rem solid #000;border-radius:1.8rem;padding:.4rem 1rem .6rem;margin-bottom:1.2rem}

@@ -2,7 +2,7 @@
 // which column an entry of a Space shown on the board goes to.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { WAKE_MS, isNight, nightState, renderFamily, type BoardDay } from '../server/board.ts';
+import { WAKE_MS, dayLabel, dueLabel, isNight, nightState, renderFamily, renderWeek, type BoardDay } from '../server/board.ts';
 import { readWeather } from '../server/weather.ts';
 import { boardWho, type DaySpace } from '../shared/day.ts';
 import type { BoardConfig } from '../server/types.ts';
@@ -58,7 +58,13 @@ test("an undecided entry of a Space on the board goes to that Space's owners", (
   assert.equal(boardWho({ space: 'family', who: null }, spaces, 'family'), null);
 });
 
-test('the whole column of a person, and of All, opens their week', () => {
+test('days in a text: a weekday only within a week, deadlines further away in weeks', () => {
+  const t = '2026-12-23'; // a Wednesday
+  assert.deepEqual(['2026-12-29', '2026-12-30', '2027-01-05', '2026-12-21', '2026-12-14'].map(d => dayLabel(d, t)), ['Tue', '30 Dec', '5 Jan', 'Mon', '14 Dec']);
+  assert.deepEqual(['2026-12-29', '2026-12-30', '2027-01-05', '2027-01-12', '2027-03-28'].map(d => dueLabel(d, t)), ['Tue', 'in a week', 'in 2 weeks', 'in 3 weeks', '28 Mar']);
+});
+
+test('a column opens its week; anywhere on a week goes back', () => {
   const day = (layout: 'columns' | 'split'): BoardDay => ({
     board: { ...board(), layout }, home: { id: 'family' } as Space, spaces: [], today: '2026-12-04', now: '2026-12-04 10:00',
     columns: [{ email: null, name: 'All' }, { email: 'a@x.y', name: 'A' }, { email: 'k@x.y', name: 'K' }],
@@ -67,7 +73,8 @@ test('the whole column of a person, and of All, opens their week', () => {
   for (const layout of ['columns', 'split'] as const) {
     const html = renderFamily(day(layout), null);
     for (const to of ['/board/week', '/board/week?person=a%40x.y', '/board/week?person=k%40x.y']) {
-      assert.equal(html.split(`data-week="${to}"`).length - 1, 2, `${layout} ${to}: the name and the cell`);
+      assert.equal(html.split(`data-go="${to}"`).length - 1, 2, `${layout} ${to}: the name and the cell`);
     }
+    assert.match(renderWeek(day(layout), 'a@x.y'), /<main [^>]*data-go="\/board"/);
   }
 });

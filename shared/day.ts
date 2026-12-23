@@ -331,8 +331,9 @@ export const concernsMember = (e: Pick<DayEntry, 'who'>, email: string): boolean
 /** For the All column: everyone, or not decided yet. */
 export const forAll = (e: Pick<DayEntry, 'who'>): boolean => !Array.isArray(e.who);
 
-/** The detail line of a box: time, status, effort ("16:30 · 3/5 this week · 30m"). */
-export function detailOf(e: DayEntry, fmtDay: (date: string) => string): string {
+/** The detail line of a box: time, status, effort ("16:30 · 3/5 this week · 30m"). `fmtDue`: a
+ * deadline still to come, after "due" (default: as other days). */
+export function detailOf(e: DayEntry, fmtDay: (date: string) => string, fmtDue = fmtDay): string {
   const parts: string[] = [];
   if (e.time) parts.push(e.time);
   if (e.event) {
@@ -344,7 +345,7 @@ export function detailOf(e: DayEntry, fmtDay: (date: string) => string): string 
   if (e.from) parts.push(`from ${fmtDay(e.from)}`);
   if (e.aim) parts.push(e.aim.unit === 'count' ? `${e.aim.done}/${e.aim.target} this week` : `${fmtEffort(e.aim.done) === '0m' ? '0' : fmtEffort(e.aim.done)}/${fmtEffort(e.aim.target)} this week`);
   if (e.lastDone) parts.push(`last done ${daysBetween(e.lastDone, e.date)} days ago`);
-  if (e.deadline && e.pressure === 'deadline') parts.push(e.deadline > e.date ? `due ${fmtDay(e.deadline)}` : e.deadline === e.date ? 'due today' : `was due ${fmtDay(e.deadline)}`);
+  if (e.deadline && e.pressure === 'deadline') parts.push(e.deadline > e.date ? `due ${fmtDue(e.deadline)}` : e.deadline === e.date ? 'due today' : `was due ${fmtDay(e.deadline)}`);
   if (e.effort && !e.aim) parts.push(fmtEffort(e.effort));
   return parts.join(' · ');
 }
