@@ -434,10 +434,10 @@ export function renderNight(d: BoardDay): string {
   const c: Ctx = { d, details: [], back: '/board', canCheck: () => false };
   const date = d.now.slice(11, 16) >= '12:00' ? shift(d.today, 1) : d.today;
   const items = entriesOn(d, date, false).filter(e => !e.continued).slice(0, 8);
-  const body = `<a class="night" href="/board"><div class="ndate">${esc(longDate(d.today))}</div>
+  const body = `<a class="night" href="/board" data-go="/board"><div class="ndate">${esc(longDate(d.today))}</div>
     <div class="nlabel">${date === d.today ? 'Today' : 'Tomorrow'}</div>
     ${items.map(e => `<div class="nline">${e.time ? `<span class="ltime">${esc(e.time)}</span>` : ''}${esc(e.name || e.title)}<span class="nwho">${esc(Array.isArray(e.who) ? whoNames(d, e) : '')}</span></div>`).join('') || '<div class="nline">Nothing planned</div>'}
-    <span class="nopen">Tap to show the board</span></a>`;
+    <span class="nopen" data-go="/board">Tap to show the board</span></a>`;
   return page(body, c, '', { refresh: 1800, refreshTo: '/board?auto=1' });
 }
 
@@ -522,8 +522,8 @@ export const boardCsp = (html: string): string => {
 
 // Taps: a box or line opens its details (closed after a minute); a name, or anything in its column
 // that is not an item, opens that week; on a week, anything that is not an item goes back to the
-// family day (data-go: where to). It opens on pointerup, not click: a finger
-// that slides a little gets no click from the browser. The name (on a week: the back button)
+// family day; anywhere on the night screen wakes the board (data-go: where to). It opens on pointerup, not click: a finger
+// that slides a little gets no click from the browser. The name (or the back or wake button)
 // turns black at once, as the answer to the tap while the page loads. The first second of a page
 // takes no such taps: the second tap of an impatient double tap would undo the first. A person's week goes back to the
 // family view after IDLE seconds without a touch; forms post and the server redirects back. Every
@@ -554,7 +554,7 @@ function dest(t){return t.closest('[data-d],form')?null:t.closest('[data-go]');}
 function open(el){
   if(leaving||Date.now()-born<1000)return;
   leaving=true;
-  var u=el.getAttribute('data-go'),h=document.querySelectorAll('.colhead[data-go],.navchip,.backbtn');
+  var u=el.getAttribute('data-go'),h=document.querySelectorAll('.colhead[data-go],.navchip,.backbtn,.nopen');
   for(var i=0;i<h.length;i++)if(h[i].getAttribute('data-go')===u)h[i].classList.add('busy');
   setTimeout(function(){leaving=false;for(var i=0;i<h.length;i++)h[i].classList.remove('busy');},10000); // the load failed
   location.href=u;
@@ -618,7 +618,7 @@ header{height:15rem;display:flex;align-items:center;justify-content:space-betwee
 .wsub{font-size:3rem;margin-top:.6rem}
 .grid{display:grid;height:150rem;padding:0 .6rem 2.4rem}
 .colhead{display:flex;align-items:center;justify-content:center;font-size:5.4rem;font-weight:900;border-bottom:.3rem solid #000;margin:0 .6rem;white-space:nowrap;overflow:hidden}
-.colhead.busy,.navchip.busy{background:#000;color:#fff}
+.colhead.busy,.navchip.busy,.nopen.busy{background:#000;color:#fff}
 [data-go]{cursor:pointer;touch-action:none}
 .colhead .dnum{font-weight:600;margin-left:1.2rem}
 .colhead.today{background:#000;color:#fff;border-radius:0 0 1.8rem 1.8rem}
@@ -707,7 +707,7 @@ dialog h2{font-size:6rem;font-weight:900;line-height:1.15}
 dialog .facts{font-size:4rem;line-height:1.4}
 dialog .notes{font-size:3.4rem;line-height:1.4;margin-top:2.4rem;white-space:pre-wrap;border-top:.3rem solid #000;padding-top:2rem}
 .dlg-foot{display:flex;gap:3rem;justify-content:flex-end;margin-top:4rem}
-.night{display:block;min-height:100vh;padding:12rem 14rem;color:#000;text-decoration:none}
+.night{position:fixed;top:0;left:0;right:0;bottom:0;overflow:hidden;padding:12rem 14rem;color:#000;text-decoration:none}
 .ndate{font-size:12rem;font-weight:900}
 .nlabel{font-size:6rem;font-weight:900;margin:8rem 0 3rem;border-bottom:.5rem solid #000;padding-bottom:1.5rem}
 .nline{font-size:6rem;line-height:1.6;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

@@ -2,7 +2,7 @@
 // which column an entry of a Space shown on the board goes to.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { WAKE_MS, dayLabel, dueLabel, isNight, nightState, renderFamily, renderWeek, type BoardDay } from '../server/board.ts';
+import { WAKE_MS, dayLabel, dueLabel, isNight, nightState, renderFamily, renderNight, renderWeek, type BoardDay } from '../server/board.ts';
 import { readWeather } from '../server/weather.ts';
 import { boardWho, type DaySpace } from '../shared/day.ts';
 import type { BoardConfig } from '../server/types.ts';
@@ -75,6 +75,7 @@ test('a column opens its week; anywhere on a week goes back', () => {
     for (const to of ['/board/week', '/board/week?person=a%40x.y', '/board/week?person=k%40x.y']) {
       assert.equal(html.split(`data-go="${to}"`).length - 1, 2, `${layout} ${to}: the name and the cell`);
     }
+    assert.match(renderNight(day(layout)), /<a class="night" [^>]*data-go="\/board"/);
     assert.match(renderWeek(day(layout), 'a@x.y'), /<main [^>]*data-go="\/board"/);
   }
 });

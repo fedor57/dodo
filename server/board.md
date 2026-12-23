@@ -21,7 +21,7 @@ history, no editing.
   A tap on anything there but an item, on any day, goes back to the family day; so do 3 minutes
   without a touch.
 - **The night screen** in the quiet hours (`night`, default 22:00-06:30): the date and the first
-  items of the coming morning, nothing to ghost. A tap wakes the full board for 5 minutes, and
+  items of the coming morning, nothing to ghost. A tap anywhere wakes the full board for 5 minutes, and
   every tap starts the 5 minutes again. Automatic loads carry `?auto=1` and do not wake it; the wake
   is kept in the server's memory. An alert wakes it too.
 
@@ -68,8 +68,8 @@ accident. Done and dismiss are form posts that redirect back; commits from the b
 only `Via: Board <name>`. A touch also tells the server (`POST /board/touch`, at most every 30 s),
 which turns the frontlight on (`server/light.ts`, over ADB: nothing on the device can reach it).
 
-A week opens (and closes) when the finger lifts, even if it slid a little (the browser gives no click then), and
-the name (or the back button) turns black at once: E Ink and the load are slow enough to look like a missed tap. A page ignores such taps
+A week opens and closes, and the night screen wakes, when the finger lifts, even if it slid a little (the browser gives no click then), and
+the name (or the back or wake button) turns black at once: E Ink and the load are slow enough to look like a missed tap. A page ignores such taps
 in its first second, so a double tap does not go there and back. A page
 a tap asked for does not wait for the git pull; the next tag check brings what the pull found.
 
