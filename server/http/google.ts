@@ -11,12 +11,14 @@ import type { App } from '../types.ts';
 
 const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 
+
 export async function serveGoogle(app: App, req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
   const page = (status: number, body: string): void => {
     res.writeHead(status, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store',
       'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'" });
     res.end(`<!DOCTYPE html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Google · dodo</title>
-      <body style="font:15px/1.5 system-ui;margin:6vh auto;max-width:44rem;padding:0 16px">${body}</body>`);
+      <body style="font:15px/1.5 system-ui;margin:6vh auto;max-width:44rem;padding:0 16px"><!--email_off-->${body}<!--/email_off--></body>`);
+    // email_off: Cloudflare would hide the addresses (account emails, calendar ids) behind a script, which this page's CSP does not run
   };
   const user = userFor(app, await browserUser(app, req));
   if (!user) return page(401, '<p>Sign in to dodo first.</p>');
