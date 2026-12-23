@@ -108,7 +108,7 @@ export async function serveBoard(app: App, req: IncomingMessage, res: ServerResp
     return redirect(res, backTo(form.back));
   }
   if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, '<p>Method not allowed</p>');
-  const out = await render(app, b, url);
+  const out = await render(app, b, url, url.searchParams.has('auto'));
   if (out.status !== 200) return send(res, out.status, out.html);
   send(res, 200, out.html.replace(TAG_MARK, tagOf(out.html)), boardCsp(out.html), { [BOARD_HEADER]: '1' });
 }
@@ -119,8 +119,10 @@ export async function serveBoard(app: App, req: IncomingMessage, res: ServerResp
 const tagOf = (html: string): string => sha256(html.replace(/ nonce="[^"]*"/g, '')).slice(0, 16);
 
 /** The page at `url` as it would be served now. */
-async function render(app: App, b: BoardConfig, url: URL): Promise<{ status: number; html: string }> {
-  await Promise.race([Promise.all(boardSpaces(app, b).map(s => s.maybeRefresh())), new Promise(r => setTimeout(r, 3000))]);
+async function render(app: App, b: BoardConfig, url: URL, wait = true): Promise<{ status: number; html: string }> {
+  // A tap does not wait for the pull: what it brings shows at the next tag check.
+  const pull = Promise.all(boardSpaces(app, b).map(s => s.maybeRefresh()));
+  if (wait) await Promise.race([pull, new Promise(r => setTimeout(r, 3000))]);
   const d = boardDay(app, b);
   if (!d) return { status: 500, html: `<p>The board "${b.board ?? b.space}" is not configured.</p>` };
   if (url.pathname !== '/board' && url.pathname !== '/board/week') return { status: 404, html: '<p>Not found</p>' };

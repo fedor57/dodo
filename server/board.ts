@@ -354,8 +354,8 @@ export function renderFamily(d: BoardDay, weather: WeatherNow | null, opts: { re
     const cls = [p.c === lastCol && 'last', p.r > 1 && 'lower', p.zoom !== 1 && 'zoomed'].filter(Boolean).map(x => ` ${x}`).join('');
     const at = (r: number, span = 1): string => `data-c="${p.c}" data-r="${r}"${span > 1 ? ` data-span="${span}"` : ''}`;
     const headLink = `/board/week${col.email ? `?person=${encodeURIComponent(col.email)}` : ''}`;
-    return `<a class="colhead${cls}" href="${esc(headLink)}" ${at(p.r)}>${esc(col.name)}</a>
-      <div class="cell flow${cls}" ${at(p.r + 1, p.span)}>${p.dayBoxes ? dayBoxes(t0, weather) : ''}${f.msgs.map(a => message(c, a)).join('')}${more(f.moreMsgs, 'messages')}`
+    return `<a class="colhead${cls}" href="${esc(headLink)}" data-week="${esc(headLink)}" ${at(p.r)}>${esc(col.name)}</a>
+      <div class="cell flow${cls}" data-week="${esc(headLink)}" ${at(p.r + 1, p.span)}>${p.dayBoxes ? dayBoxes(t0, weather) : ''}${f.msgs.map(a => message(c, a)).join('')}${more(f.moreMsgs, 'messages')}`
       + f.boxes.map(x => box(c, x.e, { shrunk: x.shrunk, withWho: !col.email })).join('')
       + (f.moreBoxes ? `<div class="box more-box s-half"><div class="main"><div class="title"><span class="tt">+${f.moreBoxes} more</span></div></div></div>` : '')
       + listBox(c, 'Tomorrow', f.tomorrow, { day: false, time: true, who: !col.email }) + listBox(c, 'Coming up', f.coming, { day: true, time: false, who: !col.email }) + '</div>';
@@ -509,7 +509,10 @@ export const boardCsp = (html: string): string => {
   return `default-src 'none'; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}'; connect-src 'self'; media-src 'self'; worker-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'`;
 };
 
-// Taps: a box or line opens its details (closed after a minute); a person's week goes back to the
+// Taps: a box or line opens its details (closed after a minute); a name, or anything in its column
+// that is not an item (data-week), opens that week. The week opens on pointerup, not click: a finger
+// that slides a little gets no click from the browser. The name turns black at once, as the answer
+// to the tap while the page loads. A person's week goes back to the
 // family view after IDLE seconds without a touch; forms post and the server redirects back. Every
 // touch (at most every 30 s) tells the server (POST /board/touch), whoever listens there.
 // Automatic loads (every REFRESH seconds to TO, and the idle return) first ask the server with a
@@ -533,6 +536,23 @@ document.addEventListener('click',function(ev){
   if(m){var tpl=document.getElementById('d'+m.getAttribute('data-d'));dlg.innerHTML='';dlg.appendChild(tpl.content.cloneNode(true));dlg.showModal();clearTimeout(timer);timer=setTimeout(close,60000);return;}
   if(t===dlg)close();
 });
+var down=null,leaving=false;
+function week(t){return t.closest('[data-d],form')?null:t.closest('[data-week]');}
+function open(el){
+  if(leaving)return;
+  leaving=true;
+  var u=el.getAttribute('data-week'),h=document.querySelectorAll('.colhead[data-week]');
+  for(var i=0;i<h.length;i++)if(h[i].getAttribute('data-week')===u)h[i].classList.add('busy');
+  setTimeout(function(){leaving=false;for(var i=0;i<h.length;i++)h[i].classList.remove('busy');},10000); // the load failed
+  location.href=u;
+}
+document.addEventListener('pointerdown',function(ev){down=ev.isPrimary?{el:week(ev.target),x:ev.clientX,y:ev.clientY}:null;});
+document.addEventListener('pointercancel',function(){down=null;});
+document.addEventListener('pointerup',function(ev){
+  var d=down;down=null;
+  if(d&&d.el&&!ev.button&&Math.abs(ev.clientX-d.x)+Math.abs(ev.clientY-d.y)<innerWidth/20)open(d.el);
+});
+document.addEventListener('click',function(ev){var el=week(ev.target);if(el){ev.preventDefault();open(el);}});
 var idle=IDLE;
 var target=null;
 function go(u){var first=target===null;target=u;if(first)probe();}
@@ -585,6 +605,8 @@ header{height:15rem;display:flex;align-items:center;justify-content:space-betwee
 .wsub{font-size:3rem;margin-top:.6rem}
 .grid{display:grid;height:150rem;padding:0 .6rem 2.4rem}
 .colhead{display:flex;align-items:center;justify-content:center;font-size:5.4rem;font-weight:900;border-bottom:.3rem solid #000;margin:0 .6rem;white-space:nowrap;overflow:hidden}
+.colhead.busy{background:#000;color:#fff}
+[data-week]{cursor:pointer;touch-action:none}
 .colhead .dnum{font-weight:600;margin-left:1.2rem}
 .colhead.today{background:#000;color:#fff;border-radius:0 0 1.8rem 1.8rem}
 .cell{overflow:hidden;padding:1.6rem .6rem 0;border-right:.3rem solid #000}

@@ -16,7 +16,8 @@ history, no editing.
   weekday, no times). The days come from `shared/day.ts`, as on the web dashboards; the board's
   Spaces are those its board file names (`board` in the config: `<space>/<name>`, docs/storage-format.md
   Boards), only the shared ones: a personal Space never shows.
-- **A week** (`/board/week?person=…`, or everyone's without `person`): a tap on a name or on All.
+- **A week** (`/board/week?person=…`, or everyone's without `person`): a tap on a name or on All,
+  or on any empty area of that column (everything but the boxes and lines with details).
   Goes back to the family day after 3 minutes without a touch.
 - **The night screen** in the quiet hours (`night`, default 22:00-06:30): the date and the first
   items of the coming morning, nothing to ghost. A tap wakes the full board for 5 minutes, and
@@ -64,6 +65,10 @@ a minute. Boxes have no circle of their own: it took width, and a passing child 
 accident. Done and dismiss are form posts that redirect back; commits from the board have no person,
 only `Via: Board <name>`. A touch also tells the server (`POST /board/touch`, at most every 30 s),
 which turns the frontlight on (`server/light.ts`, over ADB: nothing on the device can reach it).
+
+A week opens when the finger lifts, even if it slid a little (the browser gives no click then), and
+the name turns black at once: E Ink and the load are slow enough to look like a missed tap. A page
+a tap asked for does not wait for the git pull; the next tag check brings what the pull found.
 
 ## Alerts
 
