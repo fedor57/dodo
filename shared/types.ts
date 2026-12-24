@@ -13,6 +13,8 @@ export type IsoTime = string;
 
 /** 1 = p1 (highest) ... 4 = no priority */
 export type Priority = 1 | 2 | 3 | 4;
+/** How much work the whole thing is, by eye (docs/local/specs/task-size.md); not `effort`, which is one go. */
+export type Size = 'S' | 'M' | 'L';
 export type Role = 'owner' | 'editor' | 'viewer';
 
 /** A due date; `string` is the phrase it came from ("every monday"), `recurring` when it repeats. */
@@ -66,6 +68,8 @@ export interface Task extends TaskRhythm {
   sectionId: string | null;
   parentId: string | null;
   priority: Priority;
+  /** t-shirt size, set by eye; null = not set (most tasks). Never guessed, nothing sorts by it. */
+  size: Size | null;
   due: Due | null;
   deadline: Ymd | null;
   who: People | null;
@@ -255,6 +259,8 @@ export interface TaskFields {
   sectionId?: string | null;
   parentId?: string | null;
   priority?: number;
+  /** "S", "M" or "L"; null clears it */
+  size?: string | null;
   due?: { date: string; string?: string; recurring?: boolean } | null;
   deadline?: string | null;
   /** 'all', an email, a list of them, or null / [] for not decided */

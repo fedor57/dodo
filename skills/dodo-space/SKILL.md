@@ -23,6 +23,7 @@ title: Top up savings
 due: 2026-12-20            # the plan: YYYY-MM-DD or YYYY-MM-DD HH:MM, Space timezone, no seconds or zones
 repeat: every 25th         # recurrence phrase; due is the current occurrence
 priority: p2               # p1 / p2 / p3; omit for none
+size: M                    # S / M / L: how much work the whole thing is, by eye; omit unless a person set it
 section: Plan              # one of the project's sections
 deadline: 2026-12-31       # the hard date
 who: Sam                   # who it concerns: a member's name, [Sam, Robin], or All (one done for all); older files say assignee

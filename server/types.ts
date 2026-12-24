@@ -54,6 +54,8 @@ export interface TaskFile {
   /** "YYYY-MM-DD": a repeating item is planned up to this date (then reviewed: extend or let end) */
   until: string | null;
   priority: Priority;
+  /** t-shirt size as written ("S", "M", "L"); shared/model.ts parseSize reads it */
+  size: string | null;
   section: string | null;
   /** "YYYY-MM-DD" */
   deadline: string | null;

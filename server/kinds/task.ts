@@ -3,13 +3,14 @@
 // recurrence, `cadence`, `aim`); it is never done itself, only its occurrences in plan files.
 import { parseYaml, dumpYaml } from '../yaml.ts';
 import { basename, str, names, oneOrList, bad, trimEnd, multiline, normStamp, parseComments, commentsOut } from '../format.ts';
+import { parseSize } from '../../shared/model.ts';
 import type { Priority } from '../../shared/types.ts';
 import type { Yaml, YamlMap, TaskFile, People } from '../types.ts';
 
 /** The keys of a task file, in file order. */
 export const TASK_KEYS = [
   'title', 'name', 'who', 'at', 'due', 'repeat', 'cadence', 'aim', 'days', 'slot', 'effort', 'rotate', 'until',
-  'priority', 'section', 'deadline', 'remind', 'remind_at', 'source', 'done', 'created', 'updated', 'notes', 'comments', 'google',
+  'priority', 'size', 'section', 'deadline', 'remind', 'remind_at', 'source', 'done', 'created', 'updated', 'notes', 'comments', 'google',
 ];
 
 /** `remind_at`: "HH:MM" or "YYYY-MM-DD HH:MM". */
@@ -72,6 +73,7 @@ export function parseTask(text: string, path: string, tz = 'UTC'): TaskFile {
     rotate: raw('rotate'),
     until: y.until != null ? date('until', y.until).slice(0, 10) : null,
     priority: parsePriority(y.priority),
+    size: parseSize(y.size) ?? raw('size'),
     section: str(y.section),
     deadline: y.deadline != null ? date('deadline', y.deadline).slice(0, 10) : null,
     remind: names(y.remind).filter(n => n.toLowerCase() !== 'all'),
@@ -103,6 +105,7 @@ export function taskMeta(t: TaskFile): { [key: string]: Yaml } {
     rotate: t.rotate || null,
     until: t.until || null,
     priority: t.priority >= 1 && t.priority <= 3 ? `p${t.priority}` : null,
+    size: t.size || null,
     section: t.section || null,
     deadline: t.deadline || null,
     remind: oneOrList(t.remind),

@@ -84,6 +84,29 @@ test('engine: create, rename with link rewrite, sub-tasks follow, one commit eac
   fs.rmSync(tmp, { recursive: true, force: true });
 });
 
+test('engine: size is set, changed and cleared, and the file stays valid', async () => {
+  const { tmp, a } = setup();
+  const S = await new Space({ id: 'a', path: a }).load();
+  const p = await S.change('add', me, (tx, d) => engine.createTask(tx, d, { title: 'Read the papers', project: 'projects/home', size: 'L' }));
+  assert.equal(fs.readFileSync(path.join(a, p + '.yaml'), 'utf8'), 'title: Read the papers\nsize: L\n');
+  await S.change('resize', me, (tx, d) => engine.updateTask(tx, d, p, { size: 'S' }));
+  assert.equal(engine.taskAt(S.data, p)!.size, 'S');
+  assert.deepEqual(validateSpace(a).filter(e => !e.warning), []);
+  await S.change('clear', me, (tx, d) => engine.updateTask(tx, d, p, { size: null }));
+  assert.equal(fs.readFileSync(path.join(a, p + '.yaml'), 'utf8'), 'title: Read the papers\n');
+  // A task created without one has no line and nothing to show.
+  const q = await S.change('plain', me, (tx, d) => engine.createTask(tx, d, { title: 'Nothing special' }));
+  assert.equal(engine.taskAt(S.data, q)!.size, null);
+  assert.equal(fs.readFileSync(path.join(a, q + '.yaml'), 'utf8'), 'title: Nothing special\n');
+  // A size the files do not use is kept, reported by the validator, and counts as none.
+  fs.writeFileSync(path.join(a, q + '.yaml'), 'title: Nothing special\nsize: XXL\n');
+  commitAll(a, 'odd size');
+  await S.load();
+  assert.equal(engine.taskAt(S.data, q)!.size, 'XXL');
+  assert.ok(validateSpace(a).some(e => !e.warning && /size/.test(e.text)));
+  fs.rmSync(tmp, { recursive: true, force: true });
+});
+
 test('sync: different files rebase; the same file -> the newer commit wins', async () => {
   const { tmp, a, b } = setup();
   const A = await new Space({ id: 'a', path: a }).load();

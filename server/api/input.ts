@@ -5,7 +5,7 @@ import { findTask, findProject, type TaskPatch, type ProjectPatch } from '../eng
 import { memberLabel } from './shape.ts';
 import { splitSecId } from '../../shared/ids.ts';
 import { parseAt, parseCadence, parseAim, parseEffort, parseDays, ROTATE, slotNames, type RhythmFields } from '../../shared/rhythm.ts';
-import { COLORS } from '../../shared/model.ts';
+import { COLORS, parseSize } from '../../shared/model.ts';
 import { REMIND_AT_RE } from '../kinds/task.ts';
 import type * as ApiT from '../../shared/types.ts';
 import type { Space } from '../store.ts';
@@ -64,6 +64,10 @@ export function taskFields(body: Body, data: Space['data'], s: Space): TaskPatch
   }
   if (has('parentId')) t.parent = body.parentId == null ? null : findTask(data, String(body.parentId)).path;
   if (has('priority')) t.priority = [1, 2, 3, 4].includes(Number(body.priority)) ? (Number(body.priority) as ApiT.Priority) : fail(400, 'priority must be 1-4');
+  if (has('size')) {
+    const v = body.size == null ? '' : oneLine(body.size, 'size', 20, '');
+    t.size = !v ? null : parseSize(v) ?? fail(400, 'size must be S, M or L');
+  }
   if (has('due')) {
     const d = body.due as { date?: unknown; string?: unknown; recurring?: unknown } | null | undefined;
     if (d == null) Object.assign(t, { due: null, repeat: null });

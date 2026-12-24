@@ -3,14 +3,15 @@ import {
   S, enc, currentKey, tkey, taskByKey, childrenOf, projectOf, sectionOf, spaceOf, writable, fmtDate, dateTone, named, treeOf, remindable, remindLabel,
 } from './core.ts';
 import { api, mutate } from './api.ts';
-import { esc, md, mdInline, priorityColor, colorOf } from './markup.ts';
+import { esc, md, mdInline, priorityColor, colorOf, SIZE_NAMES } from './markup.ts';
 import { icon } from './icons.ts';
 import { COLORS, byOrder } from '../shared/model.ts';
 import { openLayer, el, datePicker, priorityMenu, projectPicker, menu, confirmDialog, locationLabel, toast } from './pickers.ts';
+import { SIZES } from '../shared/model.ts';
 import { updateTask, completeTask, reopenTask, deleteTask, moveTask, duplicateTask, copyLink, addTask } from './actions.ts';
 import { taskRow } from './views.ts';
 import type { Layer } from './pickers.ts';
-import type { Task, Project, Section, Renamed } from '../shared/types.ts';
+import type { Task, Project, Section, Renamed, Size } from '../shared/types.ts';
 
 // instance: the due date of the task when it was opened, the one its check circle stands for. A
 // repeating task moves on when completed; the circle stays filled for that instance (a second tap
@@ -81,7 +82,7 @@ export function openDetail(t: Task): void {
           ${ro && !t.name ? '' : `<input class="detail-name" data-save="name" maxlength="30" value="${esc(t.name || '')}" placeholder="Name: what you call it, for the dashboard" title="Shown on the dashboard in place of the title" ${ro ? 'readonly' : ''}>`}
           <div class="detail-desc">${ro ? `<div class="md">${md(t.description) || '<span class="faint">No description</span>'}</div>` : `<div class="md" data-k="edit-desc">${t.description ? md(t.description) : `<span class="faint">${icon.desc(14)} Description</span>`}</div>`}</div>
           <div class="detail-section"><h3>Sub-tasks ${kids.length ? `<span class="faint">${kids.filter(k => k.done).length}/${kids.length}</span>` : ''}</h3>
-            <ul class="tasks">${kids.map(k => taskRow(k, {})).join('')}</ul>
+            <ul class="tasks">${kids.map(k => taskRow(k, { showSize: true })).join('')}</ul>
             ${ro ? '' : `<button class="add-row" data-k="add-sub"><span class="plus">${icon.plus(16)}</span>Add sub-task</button>`}</div>
           <div class="detail-section"><h3>Comments ${t.comments?.length ? `<span class="faint">${t.comments.length}</span>` : ''}</h3>
             ${(t.comments || []).map(c => `<div class="comment"><span class="avatar">${esc((c.author || '?')[0])}</span><div><div class="c-head"><b>${esc(c.author || 'Unknown')}</b>${esc(fmtStamp(c.postedAt))}</div><div class="c-text">${mdInline(c.text)}</div></div></div>`).join('')}
@@ -95,6 +96,7 @@ export function openDetail(t: Task): void {
           ${reminder}
           ${repeats || t.until ? prop('Planned until', until, 'until') : ''}
           ${prop('Priority', `<span style="color:${priorityColor(t.priority)}">${icon.flag(14, t.priority < 4 ? 'currentColor' : 'none')}</span> P${t.priority}`, 'priority')}
+          <div class="prop size-pick">${SIZES.map(s => `<button class="chip size${t.size === s ? ' on' : ''}" data-size="${s}" aria-pressed="${t.size === s}" title="${SIZE_NAMES[s]}" ${ro ? 'disabled' : ''}>${s}</button>`).join('')}</div>
           ${sp.members.length > 1 ? `<div class="prop"><div class="p-label">Who${t.who == null ? ' <span class="faint">(not decided)</span>' : ''}</div><div class="people">${[{ email: 'all', name: 'All', on: t.who === 'all' }, ...sp.members.map(m => ({ email: m.email, name: m.name, on: named(t).includes(m.email) }))].map(m => `<button class="person-toggle${m.on ? ' on' : ''}" data-email="${esc(m.email)}" aria-pressed="${m.on}" ${ro ? 'disabled' : ''}>${esc(m.name)}</button>`).join('')}</div></div>` : ''}
           ${prop('Source', src)}
           <div class="prop"><div class="p-label">History</div><div class="faint" style="font-size:12px">Created ${esc(fmtStamp(t.created))}<br>Updated ${esc(fmtStamp(t.updated))}${t.done ? '<br>Completed ' + esc(fmtStamp(t.done)) : ''}</div></div>
@@ -135,6 +137,10 @@ export function openDetail(t: Task): void {
     on('deadline', e => datePicker(e.currentTarget as Element, { value: t.deadline, mode: 'deadline', onPick: deadline => updateTask(t, { deadline }).then(draw) }));
     on('until', e => datePicker(e.currentTarget as Element, { value: t.until, mode: 'deadline', onPick: until => updateTask(t, { until }).then(draw) }));
     on('priority', e => priorityMenu(e.currentTarget as Element, { value: t.priority, onPick: priority => updateTask(t, { priority }).then(draw) }));
+    box.querySelectorAll<HTMLElement>('[data-size]').forEach(b => b.addEventListener('click', () => { // the lit one clears it
+      const s = b.dataset.size as Size;
+      updateTask(t, { size: t.size === s ? null : s }).then(draw);
+    }));
     box.querySelectorAll<HTMLElement>('.person-toggle').forEach(b => b.addEventListener('click', () => { // All, or toggle one person; order as in the Space
       const email = b.dataset.email!; // rendered with each toggle
       if (email === 'all') { updateTask(t, { who: t.who === 'all' ? null : 'all' }).then(draw); return; }

@@ -46,7 +46,7 @@ export interface Prompt {
 
 // Tool arguments, as the schemas below describe them.
 export type TaskFieldArgs = {
-  title?: string; due?: string | null; repeat?: string | null; deadline?: string | null; priority?: string | null;
+  title?: string; due?: string | null; repeat?: string | null; deadline?: string | null; priority?: string | null; size?: string | null;
   project?: string | null; section?: string | null; parent?: string | null; who?: string | string[] | null;
   notes?: string | null; source?: string | null; name?: string | null; at?: string | null; cadence?: string | null;
   aim?: string | null; days?: string | string[] | null; slot?: string | null; effort?: string | null; rotate?: string | null; until?: string | null;
@@ -67,6 +67,7 @@ export const TASK_FIELDS: Record<keyof TaskFieldArgs, JsonSchema> = {
   repeat: STR_OR_NULL('Recurrence phrase, e.g. "every 25th", "every mon,wed", "every! 3 days"; due is the current occurrence.'),
   deadline: STR_OR_NULL('Hard date YYYY-MM-DD. null clears it.'),
   priority: STR_OR_NULL('p1 (highest), p2, p3 or none.'),
+  size: STR_OR_NULL('How much work the whole thing is, by eye: S, M or L (not a duration: that is effort). Set only when a person asks. Never guess it, and don\'t suggest filling it in. null clears it.'),
   project: STR_OR_NULL('Project id (e.g. "projects/money/bills") or name; "inbox" or null for the Inbox.'),
   section: STR_OR_NULL('Section name within the project; null for none.'),
   parent: STR_OR_NULL('Id of the parent task, to make this a sub-task; null to un-nest.'),

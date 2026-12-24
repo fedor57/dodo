@@ -9,7 +9,7 @@ import { periodKind, weekOf } from '../../shared/rhythm.ts';
 import { addDays, ymd } from '../../shared/dates.ts';
 import { spaceConventions } from '../requests.ts';
 import { secId } from '../../shared/ids.ts';
-import { isMemberNamed } from '../../shared/model.ts';
+import { isMemberNamed, parseSize } from '../../shared/model.ts';
 import { boardDefs } from '../../shared/boards.ts';
 import type * as ApiT from '../../shared/types.ts';
 import type { Space } from '../store.ts';
@@ -35,7 +35,7 @@ export const apiSource = (src: string | null): ApiT.Source | null => (!src ? nul
 export const apiTask = (s: Space, t: Task): ApiT.Task => ({
   space: s.id, id: t.path, title: t.title, description: t.description,
   projectId: t.project, sectionId: t.section ? secId(t.project, t.section) : null, parentId: t.parent,
-  priority: t.priority,
+  priority: t.priority, size: parseSize(t.size),
   due: t.due ? { date: t.due, string: t.repeat || '', recurring: !!t.repeat } : null,
   deadline: t.deadline || null, who: apiPeople(s, t.who), remind: t.remind.map(n => memberEmail(s, n)!), remindAt: t.remindAt, source: apiSource(t.source),
   name: t.name, at: t.at, cadence: t.cadence, aim: t.aim, days: t.days, slot: t.slot, effort: t.effort, rotate: t.rotate, until: t.until,

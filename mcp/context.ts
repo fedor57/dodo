@@ -75,7 +75,7 @@ export function createContext(api: Api) {
       });
     }
     if (a.remind_at !== undefined) f.remindAt = a.remind_at ? String(a.remind_at).trim() : null;
-    for (const k of ['name', 'at', 'cadence', 'aim', 'slot', 'effort', 'rotate'] as const) if (a[k] !== undefined) f[k] = a[k] || null;
+    for (const k of ['name', 'at', 'cadence', 'aim', 'slot', 'effort', 'rotate', 'size'] as const) if (a[k] !== undefined) f[k] = a[k] || null;
     if (a.until !== undefined) f.until = a.until ? dateIn(a.until, 'until').slice(0, 10) : null;
     if (a.days !== undefined) f.days = a.days || [];
     if (a.source !== undefined) f.source = a.source || null;

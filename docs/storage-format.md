@@ -92,6 +92,7 @@ comments:
 | `repeat` | Recurrence as a phrase (`every 25th`, `every mon,wed`, `каждый понедельник`, `every! 3 days`); `due` is the current occurrence | none |
 | `cadence`, `aim`, `days`, `slot`, `effort`, `rotate`, `until` | Routine fields (see Routines); `effort` and `until` also on one-offs | none |
 | `priority` | `p1` (red), `p2` (orange), `p3` (blue); `1`/`2`/`3` are read as the same | none |
+| `size` | How much work the whole thing is, by eye: `S`, `M` or `L` (`small` / `medium` / `large` are read as the same). Not a duration: that is `effort`, the length of one go. Set by hand on itemized work in one list, so a person can see what is cheap; nothing counts or sorts by it, and nothing asks for it | none |
 | `section` | One of the project's `sections` | none |
 | `deadline` | Hard date | none |
 | `remind` | Who gets a push on their phone, through their own Google Tasks (see Reminders): members' names, one by one. There is no `All`: `who: All` never wakes the whole family | none |
@@ -105,6 +106,8 @@ comments:
 | `comments` | List of `<author>, <date time>: <text>` (multi-line text with `|`) | none |
 
 - Key order as in the table; empty fields and defaults are omitted. Unknown keys are kept.
+- `size` shows as a small grey badge in project and section lists (and on sub-tasks in a task's
+  details), nowhere else; `effort` takes its place on a row that has both.
 - The UI shows the stored priority as the flag colour; urgency from the date is not written to the file.
 
 ### Routines: a pressure instead of a plan

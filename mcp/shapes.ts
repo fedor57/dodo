@@ -27,7 +27,7 @@ export function taskOut(t: TaskIn, { full = false } = {}) {
   return prune({
     space: t.space, id: t.id, title: t.title,
     due: dateOut(t.due?.date), repeat: t.due?.recurring ? t.due.string : undefined, deadline: t.deadline,
-    priority: t.priority && PRIO[t.priority], project: t.projectId, section: t.sectionId ? splitSecId(t.sectionId)?.name ?? t.sectionId : undefined,
+    priority: t.priority && PRIO[t.priority], size: t.size, project: t.projectId, section: t.sectionId ? splitSecId(t.sectionId)?.name ?? t.sectionId : undefined,
     parent: t.parentId, who: t.who, remind: t.remind, remind_at: t.remindAt, source: t.source?.url || t.source?.type, done: t.done,
     name: t.name, at: t.at, cadence: t.cadence, aim: t.aim, days: t.days, slot: t.slot, effort: t.effort, rotate: t.rotate, until: t.until,
     notes: full ? t.description : (t.description?.length ?? 0) > 200 ? t.description?.slice(0, 200) + '…' : t.description,

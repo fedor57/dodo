@@ -1,6 +1,6 @@
 // HTML helpers: escaping, inline and block markdown, colors and priority marks.
 import { COLORS } from '../shared/model.ts';
-import type { Priority } from '../shared/types.ts';
+import type { Priority, Size } from '../shared/types.ts';
 
 export const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' } as Record<string, string>)[c]);
 
@@ -36,4 +36,7 @@ export const firstLine = (text: string | null | undefined) => String(text || '')
 export const colorOf = (name: string | undefined): string => (name && Object.hasOwn(COLORS, name) ? COLORS[name] : undefined) || (/^#[0-9a-f]{3,8}$/i.test(name || '') ? name ?? '' : COLORS.charcoal);
 export const hash = (color: string | undefined, size = 16) => `<span class="hash" style="color:${colorOf(color)};font-size:${size}px">#</span>`;
 export const PRIORITY_NAMES: Record<Priority, string> = { 1: 'Priority 1', 2: 'Priority 2', 3: 'Priority 3', 4: 'Priority 4' };
+// Task size: how much work the whole thing is, by eye (not a duration: that is effort).
+export const SIZE_NAMES: Record<Size, string> = { S: 'small', M: 'medium', L: 'large' };
+export const sizeBadge = (size: Size) => `<span class="chip size" title="${SIZE_NAMES[size]}">${size}</span>`;
 export const priorityColor = (p: number) => `var(--p${p})`;

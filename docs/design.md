@@ -44,6 +44,23 @@ Semantics: **p1** urgent (red), **p2** high (orange), **p3** medium (blue), **p4
 | p3 | `#2f6fd6` | `#6ea2f4` | `#e0e9fb` / `#22354f` |
 | p4 | `#9aa1a8` | `#8f969d` | `#eef0f2` / `#2a2e33` |
 
+### Task size (S / M / L badge)
+One quiet fill, the same for S, M and L, and no hue of its own: every hue in a task row is taken
+(priorities, date states), and every other chip in the meta line is colored text with no
+background, so the badge is told apart by its fill, not by a color. The three do not differ
+visually, on purpose. Catching the eye inside a list is the priority dot's job — size is there to
+tell you about an item you are already reading, so a heavy item must not shout over a light one.
+
+| | Light (bg / text) | Dark (bg / text) |
+|---|---|---|
+| S / M / L | `#eef0f2` / `#5a6169` | `#2a2e33` / `#c0c6cc` |
+
+The badge shares the meta line's 12px / 16px line-height and has horizontal padding only, so a row
+with a size is exactly as tall as one without; nothing varies the font size or weight. It carries
+no label, in lists or in a task's details: the word (small / medium / large) is only the hover
+title. In the details panel the three sit side by side and the unset ones are dimmed, which is the
+one place the badges differ — a picker, not a signal.
+
 ### Date states (date and deadline chips)
 | State | Light | Dark |
 |---|---|---|
@@ -75,7 +92,7 @@ Projects store a color **name** (`teal`, `salmon`, …); `shared/model.ts` maps 
 ## 5. Components
 
 - **Sidebar:** avatar + name + theme toggle; "Add" (accent); nav items 34px (Search, Inbox, Today with a day-number calendar icon and red count when overdue, Upcoming, Secretary); Favorites; one group per Space (header links to the Space overview, hover `+` and collapse); project tree with colored `#`, 25px indent per level, hover chevron, counts.
-- **Task row:** 10px vertical padding, divider below. Checkbox: 24px hit area, **20px circle, 1.5px ring** in the priority color; hover shows soft fill + check. Title (inline markdown links), one-line description, meta line (date chip with repeat icon, deadline chip with target icon, sub-task count, comment count, assignee; project on the right in cross-project views). Hover actions: edit, date, more. Drag handle on the left in project views. Complete: check fills, row fades, toast with Undo.
+- **Task row:** 10px vertical padding, divider below. Checkbox: 24px hit area, **20px circle, 1.5px ring** in the priority color; hover shows soft fill + check. Title (inline markdown links), one-line description, meta line (size badge, in project and section lists only; date chip with repeat icon, deadline chip with target icon, sub-task count, comment count, assignee; project on the right in cross-project views). Hover actions: edit, date, more. Drag handle on the left in project views. Complete: check fills, row fades, toast with Undo.
 - **Group header:** 14px bold, collapse chevron in the left gutter, optional count and an accent text action ("Reschedule").
 - **Requests are private:** each person sees only the requests they wrote, also in a shared Space, and their assistant gets only those. The Space selector says where the tasks go, with "shared" or "only you" next to each name.
 - **Settings:** the gear in the sidebar header; tabs Calendars, Task reminders, Secretary AI. Each tab: one sentence on what it gives, a status line with a dot, one main action; server details folded away. Setup lives here, never on the pages that use it (they link here while something is not connected).
@@ -83,7 +100,7 @@ Projects store a color **name** (`teal`, `salmon`, …); `shared/model.ts` maps 
 - **Task tab:** one 16px field; recognized tokens (date, `#project`, `/section`, `p1–p4`, `{deadline}`) get a grey rounded highlight; chips below for Date, Deadline, Priority (each with × to clear); footer with project picker, Add task. Enter adds; Esc or × asks before discarding.
 - **Date picker:** 280px popover: natural-language input with live preview; quick options (Today, Tomorrow, This weekend, Next week, No date) with colored icons and weekday on the right; two-month Monday-first calendar (today in accent, selected filled accent, dot under days with tasks); footer Time input and Repeat menu.
 - **Project picker:** search field, Spaces as small headers, indented project tree with sections, check on the current one, arrow keys + Enter.
-- **Task detail:** 860px modal: header with breadcrumb, prev/next, more, close; main column (checkbox + editable title, markdown description that turns into a textarea on click, sub-tasks, comments with an auto-growing comment box); 290px side panel (`--bg3`) with Space, Project, Date, Deadline, Priority, Assignee, Source, History. Assignee is a row of member toggles (several can be on); the row chip shows "Sam, Robin" or "Sam +2".
+- **Task detail:** 860px modal: header with breadcrumb, prev/next, more, close; main column (checkbox + editable title, markdown description that turns into a textarea on click, sub-tasks, comments with an auto-growing comment box); 290px side panel (`--bg3`) with Space, Project, Date, Deadline, Priority, the S / M / L badges (no label: the letters speak for themselves; the lit one clears), Assignee, Source, History. Assignee is a row of member toggles (several can be on); the row chip shows "Sam, Robin" or "Sam +2".
 - **Dialogs:** 16/20px padding, 16px title, fields with 12px semibold labels, right-aligned buttons (secondary + primary or danger).
 - **Toast:** bottom-left (above the FAB on mobile), dark surface, accent action button, auto-dismiss after 5s.
 - **Badges** (issue state): pill, soft fill: new = p3, in progress = p2, needs you = p1.

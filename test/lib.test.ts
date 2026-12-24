@@ -9,6 +9,7 @@ import { parseTask, serializeTask } from '../server/kinds/task.ts';
 import { parseAt, atOn, parseAim, parseCadence, parseDays, parseEffort, rhythmOf, pressureOf, isRoutine, weekOf, weekDates, periodKind } from '../shared/rhythm.ts';
 import { parseCsv, importTodoist, todoistToFiles } from '../scripts/import-todoist.ts';
 import { check } from '../scripts/validate.ts';
+import { parseSize } from '../shared/model.ts';
 import type { Rankable } from '../shared/model.ts';
 import type { TaskFile } from '../server/types.ts';
 
@@ -133,6 +134,25 @@ test('task file: rhythm fields keep their text, also when it does not parse', ()
   assert.equal(rhythmOf(u).aim, null); // and ignored
   assert.deepEqual(rhythmOf(u).days, ['mon', 'tue', 'wed', 'thu', 'fri']);
   assert.equal(pressureOf(rhythmOf(u)), 'none');
+});
+
+test('task file: size is S, M or L, written only when set', () => {
+  const text = 'title: Read the papers\npriority: p2\nsize: L\n';
+  const t = parseTask(text, 'projects/study/read-the-papers');
+  assert.equal(t.size, 'L');
+  assert.equal(serializeTask(t), text); // in file order: after priority
+  assert.equal(parseSize(t.size), 'L');
+  t.size = null;
+  assert.equal(serializeTask(t), 'title: Read the papers\npriority: p2\n'); // cleared: no line
+  assert.equal(parseTask('title: x\n', 'inbox/x').size, null);
+  assert.equal(parseSize(null), null);
+  // Longer spellings read, and are written back as the letter.
+  assert.equal(parseTask('title: x\nsize: small\n', 'inbox/x').size, 'S');
+  assert.equal(serializeTask(parseTask('title: x\nsize: m\n', 'inbox/x')), 'title: x\nsize: M\n');
+  // Anything else stays in the file for a person to fix, and counts as no size.
+  const odd = 'title: x\nsize: XXL\n';
+  assert.equal(serializeTask(parseTask(odd, 'inbox/x')), odd);
+  assert.equal(parseSize(parseTask(odd, 'inbox/x').size), null);
 });
 
 test('rhythm: at, aim, cadence, effort, days', () => {

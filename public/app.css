@@ -25,6 +25,10 @@
   /* date states */
   --d-overdue: #c8382f; --d-today: #1d8a4e; --d-tomorrow: #b4640c; --d-week: #2f6fd6; --d-next: #7448c2; --d-later: #5a6169; --d-none: #939aa2;
 
+  /* task size: one quiet fill for S, M and L alike. It tells you about an item you are already
+     reading; catching the eye across a list is the priority dot's job, not its. */
+  --size-bg: #eef0f2; --size-text: #5a6169;
+
   /* toast */
   --toast-bg: #1f2428; --toast-text: #ffffff; --toast-action: #7fd3c4; --toast-error: #8e2a22;
 
@@ -47,6 +51,8 @@
   --p1-soft: #4a2522; --p2-soft: #4a3820; --p3-soft: #22354f; --p4-soft: #2a2e33;
 
   --d-overdue: #f0645a; --d-today: #4cc47e; --d-tomorrow: #f0a84c; --d-week: #6ea2f4; --d-next: #ad8af0; --d-later: #c0c6cc; --d-none: #6d747c;
+
+  --size-bg: #2a2e33; --size-text: #c0c6cc;
 
   --toast-bg: #34383d; --toast-text: #f1f3f5; --toast-action: #84d3c5; --toast-error: #7a2620;
 
@@ -161,6 +167,7 @@ ul.tasks.drop-target { outline: 2px dashed var(--accent); outline-offset: 2px; b
 .t-meta .chip { display: inline-flex; align-items: center; gap: 3px; }
 .t-meta .proj { margin-left: auto; color: var(--text2); display: inline-flex; align-items: center; gap: 2px; }
 .t-meta .proj .hash { font-weight: 600; }
+.size { padding: 0 5px; border-radius: 4px; font-weight: 600; letter-spacing: .02em; background: var(--size-bg); color: var(--size-text); }
 .d-overdue { color: var(--d-overdue) !important; }
 .d-today { color: var(--d-today) !important; }
 .d-tomorrow { color: var(--d-tomorrow) !important; }
@@ -397,6 +404,11 @@ mark { background: var(--accent-soft); color: inherit; border-radius: 2px; }
 .prop button.p-value:hover { background: var(--hover); }
 .prop select.p-value { border: 0; background: none; }
 .people { display: flex; flex-wrap: wrap; gap: 4px; }
+.size-pick { display: flex; gap: 6px; }
+.size-pick .size { height: 26px; padding: 0 11px; font-size: 13px; display: inline-flex; align-items: center; opacity: .45; }
+.size-pick .size.on { opacity: 1; }
+.size-pick .size:hover:not(:disabled) { opacity: 1; }
+.size-pick .size:disabled { cursor: default; }
 .person-toggle { height: 26px; padding: 0 10px; border-radius: 1000px; border: 1px solid var(--border); color: var(--text2); font-size: 13px; }
 .person-toggle:hover:not(:disabled) { background: var(--hover); }
 .person-toggle.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-text); font-weight: 600; }

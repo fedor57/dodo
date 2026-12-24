@@ -4,7 +4,7 @@ import {
   multiSpace, filterTasks, todayStr, dateTone, fmtDate, dayDiff, memberName, named, saveCollapsed, rerender, problemCount,
 } from './core.ts';
 import { api, mutate } from './api.ts';
-import { esc, hash, mdInline, firstLine } from './markup.ts';
+import { esc, hash, mdInline, firstLine, sizeBadge } from './markup.ts';
 import { icon } from './icons.ts';
 import { projectItem } from './sidebar.ts';
 import { byOrder, byUrgency } from '../shared/model.ts';
@@ -13,16 +13,21 @@ import { datePicker, toast } from './pickers.ts';
 import type { Dated } from './core.ts';
 import type { Task, Ymd } from '../shared/types.ts';
 
-export interface RowOptions { showProject?: boolean; depth?: number; drag?: boolean; showDate?: boolean }
+// showSize: the t-shirt size badge. Only where a person compares itemized work in one list (a
+// project, a section, the sub-tasks of a task); not in Today, Upcoming, Review or search, which
+// answer "what is due".
+export interface RowOptions { showProject?: boolean; depth?: number; drag?: boolean; showDate?: boolean; showSize?: boolean }
 
 
 // ---------- task row ----------
-export function taskRow(t: Task, { showProject = false, depth = 0, drag = false, showDate = true }: RowOptions = {}): string {
+export function taskRow(t: Task, { showProject = false, depth = 0, drag = false, showDate = true, showSize = false }: RowOptions = {}): string {
   const kids = S.tasks.filter(x => x.space === t.space && x.parentId === t.id);
   const kidsOpen = kids.filter(x => !x.done).length;
   const p = projectOf(t.space, t.projectId);
   const sec = t.sectionId && sectionOf(t.space, t.sectionId);
   const meta = [];
+  // First in the line, so a list of sized items reads as a column. `effort` (one go) wins when both are set.
+  if (showSize && t.size && !t.effort) meta.push(sizeBadge(t.size));
   if (t.due && showDate) {
     const d = t.due.date;
     meta.push(`<span class="chip d-${dateTone(d.slice(0, 10))}">${icon.calendar(12)}${esc(fmtDate(d))}${t.due.recurring ? icon.repeat(12) : ''}</span>`);
@@ -126,7 +131,7 @@ export function viewProject(space: string, id: string | undefined): string {
   const open = openTasks().filter(t => t.space === space && t.projectId === id);
   const top = (sec: string | null) => open.filter(t => (t.sectionId || null) === sec && (!t.parentId || !open.some(x => x.id === t.parentId))).sort(byUrgency(todayStr()));
   const secs = S.sections.filter(x => x.space === space && x.projectId === id).sort(byOrder);
-  const list = (secId: string | null) => `<ul class="tasks" data-list="${esc(secId || '')}" data-space="${space}" data-project="${id}">${withSubtasks(top(secId), 0, { drag: true })}</ul>`;
+  const list = (secId: string | null) => `<ul class="tasks" data-list="${esc(secId || '')}" data-space="${space}" data-project="${id}">${withSubtasks(top(secId), 0, { drag: true, showSize: true })}</ul>`;
   let html = `<div class="view-head">${p.inbox ? '' : `<span style="font-size:22px">${hash(p.color, 24)}</span>`}<h1>${esc(p.name)}</h1>
     ${ro ? '' : `<button class="icon-btn" data-action="project-menu" data-space="${space}" data-id="${id}" title="Project actions">${icon.more()}</button>`}</div>`;
   if (multiSpace()) html += `<div class="view-sub">${esc(spaceOf(space)?.name)}</div>`;

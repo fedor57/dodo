@@ -1,5 +1,5 @@
 // Model helpers shared by the server, scripts and UI: timestamps, colors, ordering, project tree.
-import type { Project } from './types.ts';
+import type { Project, Size } from './types.ts';
 
 export const nowIso = (): string => new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
 
@@ -15,6 +15,14 @@ export const COLORS: Record<string, string> = {
   light_blue: '#8eb8e0', blue: '#3f7ae0', grape: '#6a3fb8', violet: '#9a3fbf', lavender: '#d993bd',
   magenta: '#cf4f8c', salmon: '#ee8b7f', charcoal: '#7a8087', grey: '#9aa1a8', taupe: '#bba48f',
 };
+
+// Task size (t-shirt size): how much work the whole thing is, judged by eye. Unlike `effort` (one
+// go, in minutes) nothing counts or sorts by it; it is shown in project lists so a person can pick
+// among itemized work. Files write S / M / L; longer spellings are read too.
+export const SIZES = ['S', 'M', 'L'] as const;
+const SIZE_WORDS: Record<string, Size> = { s: 'S', m: 'M', l: 'L', small: 'S', medium: 'M', large: 'L' };
+/** `size:` as written -> S / M / L; null when it is not one (kept in the file, flagged by the validator). */
+export const parseSize = (v: unknown): Size | null => SIZE_WORDS[String(v ?? '').trim().toLowerCase()] ?? null;
 
 // Projects and sections: listed ones by their position (`order`), unlisted ones after them by name.
 interface Ordered { order?: number | null; name?: string }
