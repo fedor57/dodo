@@ -30,6 +30,46 @@ const run = promisify(execFile);
 export const SAFE_NAME = /^[\p{L}\p{N}][\p{L}\p{N}._-]*$/u;
 export const ROOTS = ['inbox', 'projects'];
 
+// ---------- sync problems in the log ----------
+// A failing sync repeats: with the Mac asleep or off the network every Space fails every time, which
+// used to fill the log with the same lines for hours. A problem is logged when it appears, then at
+// most once an hour while it lasts, and once more when it is over, with how long it took and how
+// many attempts it cost. Being unreachable is one problem for all Spaces (the network is down, not
+// the repo); anything else (no access, a rejected push) is a problem of its own Space.
+const UNREACHABLE = /could not resolve host|could not connect|connection (refused|reset|timed out)|operation timed out|network is (down|unreachable)|failed to connect|temporary failure in name resolution|proxy/i;
+const HOUR = 3600_000;
+interface SyncTrouble { text: string; since: number; count: number; spaces: Set<string>; logged: number }
+const troubles = new Map<string, SyncTrouble>();
+/** "12 min", "5 h 12 min" */
+const lasted = (ms: number): string => (ms < HOUR ? `${Math.round(ms / 60000)} min` : `${Math.floor(ms / HOUR)} h ${Math.round((ms % HOUR) / 60000)} min`);
+const troubleKey = (id: string, error: string): string => (UNREACHABLE.test(error) ? 'unreachable' : `${id}: ${error}`);
+
+/** Log a failed sync, unless the same problem is already standing (then count it). */
+export function logSyncFailure(id: string, error: string, now = Date.now()): void {
+  const key = troubleKey(id, error);
+  const t = troubles.get(key);
+  if (!t) {
+    troubles.set(key, { text: error, since: now, count: 1, spaces: new Set([id]), logged: now });
+    console.error(`[${id}] sync failed: ${error}`);
+    return;
+  }
+  t.count++;
+  t.spaces.add(id);
+  if (now - t.logged >= HOUR) {
+    t.logged = now;
+    console.error(`[${[...t.spaces].join(', ')}] sync still failing after ${lasted(now - t.since)}, ${t.count} attempts: ${t.text}`);
+  }
+}
+
+/** Log a sync that worked, if it ends a problem: how long it lasted and what it was. */
+export function logSyncOk(id: string, now = Date.now()): void {
+  for (const [key, t] of troubles) {
+    if (key !== 'unreachable' && !key.startsWith(`${id}: `)) continue;
+    troubles.delete(key);
+    console.log(`[${[...t.spaces].join(', ')}] sync works again after ${lasted(now - t.since)} and ${t.count} failed attempts: ${t.text}`);
+  }
+}
+
 interface GitDates { created: string; updated: string }
 
 export class Space {
@@ -342,9 +382,10 @@ export class Space {
           }
         }
         this.sync = { lastPull: Date.now(), error: null, pending: false };
+        logSyncOk(this.id);
       } catch (e) {
         this.sync.error = String((e as GitError).stderr || (e as GitError).message).trim().slice(0, 500);
-        console.error(`[${this.id}] sync failed: ${this.sync.error}`);
+        logSyncFailure(this.id, this.sync.error);
       }
     });
   }

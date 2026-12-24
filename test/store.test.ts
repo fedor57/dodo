@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { Space } from '../server/store.ts';
+import { Space, logSyncFailure, logSyncOk } from '../server/store.ts';
 import * as engine from '../server/engine.ts';
 import { initSpace, commitAll } from '../scripts/init-space.ts';
 import { validateSpace } from '../scripts/validate.ts';
@@ -82,6 +82,44 @@ test('engine: create, rename with link rewrite, sub-tasks follow, one commit eac
   assert.equal(git(a, 'status', '--porcelain'), '');
   assert.deepEqual(validateSpace(a).filter(e => !e.warning), []);
   fs.rmSync(tmp, { recursive: true, force: true });
+});
+
+test('log: a standing sync problem is logged once, then hourly, then when it is over', () => {
+  const lines: string[] = [];
+  const was = { error: console.error, log: console.log };
+  console.error = console.log = (...a: unknown[]) => { lines.push(a.map(String).join(' ')); };
+  try {
+    const HOUR = 3600_000;
+    const t0 = Date.parse('2026-12-23T08:00:00Z');
+    const dns = "fatal: unable to access 'https://github.com/x/y.git/': Could not resolve host: github.com";
+    // Off the network: every Space fails every sync. One line, not one per Space per attempt.
+    for (const s of ['one', 'two', 'three']) logSyncFailure(s, dns, t0);
+    for (let i = 1; i <= 110; i++) logSyncFailure(['one', 'two', 'three'][i % 3]!, dns, t0 + i * 30_000); // 55 min of them
+    assert.equal(lines.length, 1);
+    assert.match(lines[0]!, /^\[one\] sync failed: .*Could not resolve host/);
+    // An hour on, one line says it is still down, for how long and at what cost.
+    logSyncFailure('one', dns, t0 + HOUR + 1000);
+    assert.equal(lines.length, 2);
+    assert.match(lines[1]!, /^\[one, two, three\] sync still failing after 1 h 0 min, 114 attempts: /);
+    // When it works again: one line with how long it lasted; nothing after that.
+    logSyncOk('two', t0 + 5 * HOUR + 12 * 60_000);
+    logSyncOk('one', t0 + 5 * HOUR + 13 * 60_000);
+    assert.equal(lines.length, 3);
+    assert.match(lines[2]!, /^\[one, two, three\] sync works again after 5 h 12 min and 114 failed attempts: /);
+    // A problem of one Space (no access) is its own: another Space's sync does not clear it.
+    const auth = 'remote: Invalid username or token. Password authentication is not supported for Git operations.';
+    logSyncFailure('two', auth, t0 + 6 * HOUR);
+    logSyncFailure('two', auth, t0 + 6 * HOUR + 60_000);
+    assert.equal(lines.length, 4);
+    assert.match(lines[3]!, /^\[two\] sync failed: remote: Invalid username/);
+    logSyncOk('one', t0 + 6 * HOUR + 2 * 60_000);
+    assert.equal(lines.length, 4);
+    logSyncOk('two', t0 + 6 * HOUR + 3 * 60_000);
+    assert.equal(lines.length, 5);
+    assert.match(lines[4]!, /^\[two\] sync works again after 3 min and 2 failed attempts: /);
+  } finally {
+    Object.assign(console, was);
+  }
 });
 
 test('engine: size is set, changed and cleared, and the file stays valid', async () => {
