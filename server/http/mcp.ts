@@ -7,7 +7,23 @@ import { inProcessApi, type Router } from '../api/router.ts';
 import { baseUrl, readBody, readForm, readText, sameOrigin, sendJson } from './io.ts';
 import { createMcp } from '../../mcp/tools.ts';
 import { stepDone, stepOf } from '../../mcp/steps.ts';
-import type { App } from '../types.ts';
+import type { App, User } from '../types.ts';
+import type { RpcResponse } from '../../mcp/rpc.ts';
+
+type RpcReply = RpcResponse | null;
+
+/** One line per remote MCP call, so a run by an outside agent can be followed in the log:
+ * who called (the OAuth client's own name), the tool, a word about what it touched, and how it ended. */
+function logCall(user: User, msg: unknown, out: RpcReply, ms: number): void {
+  const m = (typeof msg === 'object' && msg !== null ? msg : {}) as { method?: unknown; params?: { name?: unknown; arguments?: unknown } };
+  if (m.method !== 'tools/call' && m.method !== 'initialize') return; // tools/list, ping: noise
+  const name = m.method === 'initialize' ? 'initialize' : String(m.params?.name || '?');
+  const args = (typeof m.params?.arguments === 'object' && m.params.arguments !== null ? m.params.arguments : {}) as Record<string, unknown>;
+  const about = ['title', 'id', 'space', 'topic', 'number'].flatMap(k => (typeof args[k] === 'string' || typeof args[k] === 'number' ? [`${k}=${String(args[k]).slice(0, 40)}`] : []));
+  const result = out && 'result' in out && typeof out.result === 'object' && out.result !== null ? out.result as { isError?: unknown } : null;
+  const how = out && 'error' in out ? 'rpc error' : result?.isError ? 'error' : 'ok';
+  console.log(`mcp ${user.client || 'app'} [${user.email}] ${name}${about.length ? ' ' + about.join(' ') : ''}: ${how} ${ms}ms`);
+}
 
 /** Answer /mcp, /oauth/* and /.well-known/oauth-*; false when the path is none of them. */
 export async function serveMcpAndOAuth(app: App, router: Router, req: IncomingMessage, res: ServerResponse, url: URL): Promise<void | false> {
@@ -74,6 +90,7 @@ export async function serveMcpAndOAuth(app: App, router: Router, req: IncomingMe
     const who = tokenOwner(app, req);
     const user = userFor(app, who);
     if (!user) {
+      console.log(`mcp refused: ${who ? `${who.client || 'a client'} for ${who.email}: no space` : 'no or expired token'}`);
       return json(who ? 403 : 401, { error: who ? `${who.email} has no access to any space` : 'Sign in with OAuth' },
         { 'www-authenticate': `Bearer resource_metadata="${base}/.well-known/oauth-protected-resource", scope="dodo"` });
     }
@@ -81,11 +98,12 @@ export async function serveMcpAndOAuth(app: App, router: Router, req: IncomingMe
     try { msg = JSON.parse((await readText(req)) || 'null'); } catch { return json(400, { jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } }); }
     const rpc = createMcp({ api: inProcessApi(router, user) });
     const handle = async (m: unknown) => { // each tool call is a step of the person's running assistant, if any
+      const started = Date.now();
       const step = stepOf(m);
-      if (!step) return rpc(m);
+      if (!step) { const out = await rpc(m); logCall(user, m, out, Date.now() - started); return out; }
       const finish = user.assistant.step(step);
       let out: Awaited<ReturnType<typeof rpc>> = null;
-      try { out = await rpc(m); return out; } finally { finish(stepDone(m, out)); }
+      try { out = await rpc(m); return out; } finally { finish(stepDone(m, out)); logCall(user, m, out, Date.now() - started); }
     };
     if (Array.isArray(msg)) {
       const out = (await Promise.all(msg.map(handle))).filter(Boolean);
