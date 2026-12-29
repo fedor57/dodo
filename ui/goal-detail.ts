@@ -120,7 +120,7 @@ function draw(): void {
     ${g.notes ? `<div class="md g-notes">${md(g.notes)}</div>` : ''}
     ${g.dates && g.marks.length ? `<div class="g-line">${beforeStack(g.before, href(`before=${g.dates.from}`))}${markLine(`open ${g.id}`, { ...g.dates, marks: g.marks, href })}</div>` : ''}
     <div class="g-total">${g.total.result ? `${star(15)} ${g.total.result} ` : ''}${g.total.progress ? `${markIcon('progress', 15)} ${g.total.progress} ` : ''}${since ? `since ${esc(since)}` : 'Nothing yet'}</div>
-    ${ro ? '' : formGoal('open') ? formHtml('open') : '<button class="text-link" data-g="new">Record what happened…</button>'}
+    ${ro ? '' : formGoal('open') ? formHtml('open') : '<button class="text-link" data-g="new">Record progress…</button>'}
     <div class="g-history">${g.history.map(h => `<h3>${esc(h.label)}</h3>${h.records.map(r => recordRow(g, r, ro, hl)).join('')}`).join('')}</div>
     <dl class="g-links">
       ${g.links.length || !ro ? `<dt>Linked</dt><dd>${g.links.map(link).join(' · ')}${ro ? '' : `<span class="add-links">${linkButtons(space, 'quiet-link', 'data-g="link"')}</span>`}</dd>` : ''}
