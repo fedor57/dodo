@@ -2,6 +2,7 @@
 // project.yaml, space.yaml and [[links]]. Each kind of record has its own module in kinds/; the
 // YAML subset is in yaml.ts. Shared by the server and the scripts.
 import { parseYaml, dumpYaml, isPlainObject } from './yaml.ts';
+import { PERIOD_KINDS } from '../shared/rhythm.ts';
 import type { Yaml, YamlMap, TaskComment, ProjectFile, SpaceFile, SpaceMember } from './types.ts';
 
 export const basename = (p: string): string => p.slice(p.lastIndexOf('/') + 1);
@@ -145,7 +146,7 @@ export function projectReadme(p: Pick<ProjectFile, '_readme' | 'description'>): 
 }
 
 // ---------- space.yaml ----------
-const SPACE_KEYS = ['name', 'color', 'timezone', 'plan', 'boards', 'slots', 'slots_weekend', 'members', 'order'];
+const SPACE_KEYS = ['name', 'color', 'timezone', 'plan', 'goals', 'boards', 'slots', 'slots_weekend', 'members', 'order'];
 const SLOT_RE = /^\d{1,2}:\d{2}-\d{1,2}:\d{2}$/;
 // slot name -> "HH:MM-HH:MM"; entries that are not a time range are left out (and kept in the file
 // only while dodo does not rewrite space.yaml).
@@ -157,6 +158,7 @@ export function parseSpace(text: string): SpaceFile {
   return {
     name: String(s.name ?? ''), color: (s.color || 'charcoal') as string, timezone: (s.timezone || 'UTC') as string,
     plan: s.plan === 'week' ? 'week' : 'off',
+    goals: PERIOD_KINDS.filter(k => k !== 'life' && Array.isArray(s.goals) && s.goals.includes(k)),
     boards: Array.isArray(s.boards) ? s.boards.map(x => String(x ?? '').trim()).filter(Boolean) : [],
     slots: slotMap(s.slots), slots_weekend: slotMap(s.slots_weekend),
     // Members are checked by scripts/validate.ts (schemas/space.schema.json), not here.
@@ -170,6 +172,7 @@ export function serializeSpace(s: SpaceFile): string {
   return dumpYaml({
     name: s.name, color: s.color, timezone: s.timezone,
     plan: s.plan === 'off' ? undefined : s.plan,
+    goals: s.goals.length ? s.goals : undefined,
     boards: s.boards.length ? s.boards : undefined,
     slots: Object.keys(s.slots).length ? s.slots : undefined,
     slots_weekend: Object.keys(s.slots_weekend).length ? s.slots_weekend : undefined,

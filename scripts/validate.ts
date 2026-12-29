@@ -14,7 +14,9 @@ import { parseRecurrence } from '../shared/dates.ts';
 import { parseAt, parseCadence, parseAim, parseEffort, parseDays, periodKind, slotNames } from '../shared/rhythm.ts';
 import { SAFE_NAME } from '../server/store.ts';
 import type { Dirent } from 'node:fs';
-import type { ProjectFile, SpaceFile, TaskFile } from '../server/types.ts';
+import { goalName, goalPath, parseGoal, serializeGoal } from '../server/kinds/goal.ts';
+import { parsePlan } from '../server/kinds/plan.ts';
+import type { GoalFile, ProjectFile, SpaceFile, TaskFile } from '../server/types.ts';
 
 /** The JSON Schema subset check() understands. */
 export interface Schema {
@@ -79,7 +81,7 @@ export function validateSpace(dir: string, { fix = false }: { fix?: boolean } = 
   const exists = (rel: string) => fs.existsSync(abs(rel));
   const isDir = (rel: string) => exists(rel) && fs.statSync(abs(rel)).isDirectory();
   const ls = (rel: string): Dirent[] => (isDir(rel) ? fs.readdirSync(abs(rel), { withFileTypes: true }) : []);
-  const S = { task: schema('task'), project: schema('project'), space: schema('space') };
+  const S = { task: schema('task'), project: schema('project'), space: schema('space'), goal: schema('goal') };
 
   // space.yaml
   let members = new Set<string>();
@@ -173,12 +175,38 @@ export function validateSpace(dir: string, { fix = false }: { fix?: boolean } = 
     else if (e.name.endsWith('.yaml')) error(`${rel}: tasks belong in a project folder, not directly in projects/`);
   }
 
-  // Plan files: the name is a period.
+  // Goals: files, the goals they are for, no loops. (Their links are checked with all others.)
+  const goals = new Map<string, GoalFile>();
+  for (const e of ls('goals')) {
+    if (!e.isFile() || !e.name.endsWith('.yaml')) continue;
+    const file = `goals/${e.name}`, rel = file.slice(0, -5), name = goalName(rel);
+    try {
+      const text = read(file), raw = asMap(parseYaml(text));
+      for (const x of check(S.goal, raw)) error(`${file} ${x}`);
+      const g = parseGoal(text, rel);
+      if (!SAFE_NAME.test(name)) error(`${file}: unsupported characters in the file name (use letters, digits and "-"); the app skips it`);
+      if (raw.title == null) warn(`${file}: no title (the file name is used)`);
+      else if (!new RegExp(`^${slugify(g.title, 'goal')}(-\\d+)?$`).test(name)) warn(`${file}: file name does not match the title (expected ${slugify(g.title, 'goal')}.yaml)`);
+      goals.set(rel, g);
+      targets.add(rel);
+      fixFile(file, text, serializeGoal(g));
+    } catch (err) { error(`${file}: ${errorText(err)}`); }
+  }
+  for (const g of goals.values()) {
+    for (const n of g.for) if (!goals.has(goalPath(n))) error(`${g.path}.yaml: for: no such goal: ${n}`);
+    const seen = new Set<string>();
+    const walk = (names: string[]): boolean => names.some(n => goalPath(n) === g.path || (!seen.has(n) && !!seen.add(n) && walk(goals.get(goalPath(n))?.for ?? [])));
+    if (walk(g.for)) error(`${g.path}.yaml: for: the goal is for itself, through ${g.for.join(', ')}`);
+  }
+
+  // Plan files: the name is a period; the goals they name exist.
   for (const e of ls('plan')) {
     if (!e.isFile() || !e.name.endsWith('.yaml')) continue;
     const period = e.name.slice(0, -5);
-    if (periodKind(period)) targets.add(`plan/${period}`);
-    else error(`plan/${e.name}: not a period; the app skips it (a week is named by its Sunday: 2027-01-W1 is the week of January's first Sunday; also 2027-01, 2027-winter, 2027, life)`);
+    if (periodKind(period)) {
+      targets.add(`plan/${period}`);
+      try { for (const n of parsePlan(read(`plan/${e.name}`), period).goals) if (!goals.has(goalPath(n))) error(`plan/${e.name}: goals: no such goal: ${n}`); } catch (err) { error(`plan/${e.name}: ${errorText(err)}`); }
+    } else error(`plan/${e.name}: not a period; the app skips it (a week is named by its Sunday: 2027-01-W1 is the week of January's first Sunday; also 2027-01, 2027-winter, 2027, life)`);
   }
 
   // Archived items are valid link targets too.

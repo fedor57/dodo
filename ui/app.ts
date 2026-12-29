@@ -6,6 +6,8 @@ import { icon } from './icons.ts';
 import { viewUpcoming, viewProject, viewSearch, viewProblems, rescheduleOverdue, toggleCollapsed } from './views.ts';
 import { showCompleted, openCompleted, reopenCompleted } from './completed.ts';
 import { viewPlan } from './plan.ts';
+import { viewGoals, goalAction } from './goals.ts';
+import { openGoal, closeGoal } from './goal-detail.ts';
 import { viewBoard, boardOf, viewWeek, viewReview, reviewItems, viewMessages, openEntry, openMessage, dismissMessage, messageDialog, canChangeMessage, fitDashboard, showAll } from './dashboard.ts';
 import { renderSidebar } from './sidebar.ts';
 import { viewSecretary, loadIssues, showIssue, openIssue, replyIssue, wakeAssistant, tickElapsed } from './secretary.ts';
@@ -40,6 +42,8 @@ function parseHash(): View {
     case 'settings': return { name: 'settings', params: { ...params, ...(parts[1] ? { tab: parts[1] } : {}) } };
     case 'project': return { name: 'project', params: { space: parts[1], id: parts.slice(2).join('/') } };
     case 'space': return { name: 'today', params: { space: parts[1] } }; // older links: the Space's first board
+    case 'goals': return { name: 'goals', params: { ...params, ...(parts[1] ? { space: parts[1] } : {}) } };
+    case 'goal': return { name: 'goal', params: { ...params, space: parts[1], id: `goals/${parts[2] ?? ''}` } };
     case 'plan': return { name: 'plan', params: { space: parts[1] } };
     case 'task': return { name: 'task', params: { space: parts[1], id: parts.slice(2).join('/') } };
     default: return { name: 'today', params };
@@ -55,6 +59,12 @@ function route() {
     if (t) openDetail(t); else toast('Task not found', { error: true });
     return;
   }
+  if (v.name === 'goal') { // over the page; opened by its address: over the Goals page
+    if (!S.returnHash) { S.view = { name: 'goals', params: { space: v.params.space } }; S.returnHash = `#/goals/${encodeURIComponent(v.params.space)}`; render(); }
+    openGoal(v.params.space, v.params.id, { at: v.params.at, from: v.params.from, to: v.params.to, before: v.params.before, in: v.params.in });
+    return;
+  }
+  closeGoal();
   S.returnHash = location.hash;
   S.view = v;
   document.body.classList.remove('drawer');
@@ -69,7 +79,7 @@ function viewTitle() {
   const v = S.view;
   if (v.name === 'project') return projectOf(v.params.space, v.params.id)?.name || '';
   if (v.name === 'today') return boardOf(v.params)?.title || 'Board';
-  return ({ today: 'Board', upcoming: 'Upcoming', inbox: 'Inbox', search: 'Search', secretary: 'Secretary', problems: 'Data problems', review: 'Review', week: 'Week', messages: 'Messages', plan: 'Plan', settings: 'Settings' } as Partial<Record<View['name'], string>>)[v.name] || '';
+  return ({ today: 'Board', upcoming: 'Upcoming', inbox: 'Inbox', search: 'Search', secretary: 'Secretary', problems: 'Data problems', review: 'Review', week: 'Week', messages: 'Messages', plan: 'Plan', settings: 'Settings', goals: 'Goals' } as Partial<Record<View['name'], string>>)[v.name] || '';
 }
 
 // ---------- render ----------
@@ -89,6 +99,7 @@ function render() {
     case 'review': html = viewReview(); break;
     case 'week': html = viewWeek(v.params); break;
     case 'messages': html = viewMessages(); break;
+    case 'goals': html = viewGoals(v.params); break;
     case 'plan': html = viewPlan(v.params.space); break;
     case 'secretary': html = viewSecretary(); break;
     case 'problems': html = viewProblems(); break;
@@ -171,6 +182,7 @@ document.addEventListener('click', e => {
     case 'message-open': openMessage(a); break;
     case 'announce': messageDialog(a.dataset.space); break;
     case 'message-edit': { const r = a.closest<HTMLElement>('.message')!; const m = spaceOf(r.dataset.space!)?.messages.find(x => x.id === r.dataset.id); if (m && canChangeMessage(m)) messageDialog(r.dataset.space, r.dataset.id); break; }
+    case 'goal-tab': case 'goal-keep': case 'goal-keep-all': case 'goal-done': case 'goal-mark': case 'goal-new-for': goalAction(act, a); break;
     case 'fit-more': showAll(a); break;
     case 'theme': cycleTheme(); break;
     case 'open-drawer': document.body.classList.add('drawer'); break;

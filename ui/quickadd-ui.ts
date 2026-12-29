@@ -14,7 +14,7 @@ import type { NewTask } from './actions.ts';
 import type { Due, Ymd } from '../shared/types.ts';
 import type { QuickAdd, TokenType } from '../shared/quickadd.ts';
 
-export interface QuickAddDefaults { space?: string; projectId?: string; sectionId?: string; parentId?: string; date?: string; tab?: Tab; text?: string; /** the Space chosen for a request, when no other is given */ tellSpace?: string | undefined }
+export interface QuickAddDefaults { space?: string; projectId?: string; sectionId?: string; parentId?: string; date?: string; tab?: Tab; text?: string; /** link the task to this goal of `space` */ goal?: { id: string; title: string }; /** the Space chosen for a request, when no other is given */ tellSpace?: string | undefined }
 type Tab = 'task' | 'secretary';
 /** One thing added in this dialog, as listed at its bottom. */
 interface Added { title: string; where: string; state: 'sending' | 'ok' | 'failed'; href?: string; request?: string; error?: string; restore: () => void }
@@ -267,6 +267,7 @@ export function openQuickAdd(defaults: QuickAddDefaults = {}): Layer | void {
     const body: NewTask = {
       space: v.loc.space, title: v.title, description: desc.value.trim(), projectId: v.loc.projectId, sectionId: v.loc.sectionId || null,
       priority: v.priority, due: v.due, deadline: v.deadline, ...(st.who && !whoPick.hidden ? { who: st.who } : {}), ...(st.bell && myBell(v.loc.space) ? { remind: [myBell(v.loc.space)!.email] } : {}), ...(def.parentId && v.loc.space === def.space ? { parentId: def.parentId } : {}),
+      ...(defaults.goal && v.loc.space === def.space ? { goal: defaults.goal.id } : {}), // a goal's links stay in its own Space
     };
     const text = input.value, notes = desc.value;
     const kept = { skip: st.skip, manual: st.manual, who: st.who, bell: st.bell };

@@ -63,7 +63,7 @@ export const taskOut = (s: Space, path: string, from?: string): ApiT.TaskResult 
 
 export const apiPlan = (s: Space, p: PlanFile): ApiT.Plan => ({
   space: s.id, period: p.period, kind: periodKind(p.period)!, exists: s.data.plans.has(p.period),
-  status: p.status, note: p.note, days: p.days, todo: p.todo, doing: p.doing, done: p.done, review: p.review,
+  status: p.status, note: p.note, days: p.days, planned: p.planned, goals: p.goals, review: p.review,
   comments: p.comments.map(c => ({ author: c.author, postedAt: c.at, text: c.text })),
 });
 
@@ -88,7 +88,7 @@ export function stateOf(s: Space, role: ApiT.Role): ApiT.SpaceState {
   return {
     id: s.id, role, repo: s.repo, version: s.version,
     name: d.space.name, color: d.space.color, timezone: d.space.timezone,
-    plan: d.space.plan, boards: boardsOf(s), boardList: d.space.boards, slots: d.space.slots, slotsWeekend: d.space.slots_weekend,
+    plan: d.space.plan, goals: d.space.goals, boards: boardsOf(s), boardList: d.space.boards, slots: d.space.slots, slotsWeekend: d.space.slots_weekend,
     members: d.space.members.map(m => ({ email: m.email, name: m.name, role: m.role })),
     projects: d.projects.map(p => apiProject(s, p)),
     sections: d.projects.flatMap(p => apiSections(s, p)),

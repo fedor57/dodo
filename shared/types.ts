@@ -140,6 +140,8 @@ export interface SpaceState {
   color: string;
   timezone: string;
   plan: PlanMode;
+  /** the scales of goals in use (space.yaml `goals`); empty: no goals */
+  goals: PeriodKind[];
   /** the boards defined in this Space (boards/<name>.yaml), or its built-in one when it has none */
   boards: BoardDef[];
   /** space.yaml `boards`: the boards its member uses, in sidebar order ("name" here, "space/name"
@@ -235,6 +237,8 @@ export interface SpaceInfo {
   repo: string | null;
   /** day planning: off, or week plan files with day lines */
   plan: PlanMode;
+  /** the scales of goals in use; empty: no goals */
+  goals: PeriodKind[];
   /** slot name -> "HH:MM-HH:MM" (weekdays; slotsWeekend for Saturday and Sunday) */
   slots: Record<string, string>;
   slotsWeekend: Record<string, string>;
@@ -314,13 +318,11 @@ export interface BatchResponse {
 }
 
 // ---------- plans and messages ----------
-/** A list in a plan file: a day of a week, or a goal column. */
-export const GOAL_COLUMNS = ['todo', 'doing', 'done'] as const;
-export type GoalColumn = typeof GOAL_COLUMNS[number];
-export type PlanList = Weekday | GoalColumn;
+/** A list in a plan file: a day of a week. */
+export type PlanList = Weekday;
 export type PlanEntry = PlanLine | BadLine;
 
-/** A plan file (plan/<period>.yaml): a week's day lines and goals, or a month's or year's goals. */
+/** A plan file (plan/<period>.yaml): the goals in focus in a period, and a week's day lines. */
 export interface Plan {
   space: string;
   /** "2026-12-W1", "2026-12", "2027-winter", "2026", "life" (shared/rhythm.ts) */
@@ -331,9 +333,10 @@ export interface Plan {
   status: string | null;
   note: string | null;
   days: Partial<Record<Weekday, PlanEntry[]>>;
-  todo: PlanEntry[];
-  doing: PlanEntry[];
-  done: PlanEntry[];
+  /** the date a person finished choosing the period's goals */
+  planned: Ymd | null;
+  /** the goals in focus, by file name, in display order */
+  goals: string[];
   review: string | null;
   comments: Comment[];
 }
@@ -344,14 +347,20 @@ export interface Plan {
  * - replace: the line found, by `line`
  * - remove: the line found
  * - move: the line found, to `to` (at the end)
- * - done: mark it done (`at`: "HH:MM", default now); a line for a one-off task completes the task;
- *   a goal moves to the done column. With `what` and no such line, the line is added (as done).
+ * - done: mark it done (`at`: "HH:MM", default now); a line for a one-off task completes the task.
+ *   With `what` and no such line, the line is added (as done).
  * - skip: not done / cancelled, with `reason`; added like done when missing
- * - undo: back to not done (reopens a one-off task; a goal goes back to doing)
- * - set: the file's `status`, `note` or `review` (null clears) */
-export const PLAN_OPS = ['add', 'replace', 'remove', 'move', 'done', 'skip', 'undo', 'set'] as const;
+ * - undo: back to not done (reopens a one-off task)
+ * - set: the file's `status`, `note`, `review` or `planned` (null clears)
+ * For the goals in focus (server/goals.ts), in any period that has not ended:
+ * - focus: `goal` into the period (at `index`, else where it is or at the end); one of another scale
+ *   only with `rescale`: it leaves that scale's current and later periods
+ * - unfocus: `goal` out of the period
+ * - keep_all: every carried goal into the period */
+export const DAY_OPS = ['add', 'replace', 'remove', 'move', 'done', 'skip', 'undo', 'set'] as const;
+export const GOAL_OPS = ['focus', 'unfocus', 'keep_all', 'set'] as const;
 export interface PlanOp {
-  op: typeof PLAN_OPS[number];
+  op: typeof DAY_OPS[number] | typeof GOAL_OPS[number];
   list?: PlanList;
   index?: number;
   what?: string;
@@ -362,7 +371,133 @@ export interface PlanOp {
   status?: string | null;
   note?: string | null;
   review?: string | null;
+  /** true: today */
+  planned?: Ymd | true | null;
+  /** a goal: "goals/<name>" or its name */
+  goal?: string;
+  rescale?: boolean;
 }
+
+// ---------- goals ----------
+/** What a record of a goal says: something was done for it (a check), what it is for was reached, all
+ * or a part (a star), or a note without a mark. */
+export const MARK_KINDS = ['progress', 'result', 'note'] as const;
+export type MarkKind = typeof MARK_KINDS[number];
+
+/** A goal as another one names it. */
+export interface GoalRef {
+  /** "goals/<name>" */
+  id: string;
+  title: string;
+  /** the period it is in focus in now, else the last one it was in; null: never in one */
+  period: string | null;
+  label: string | null;
+}
+
+/** One line of a goal's history: a comment, or a fact found elsewhere (a task done, a result of a
+ * goal that is for this one). */
+export interface GoalRecord {
+  /** its time ("2027-01-10T21:00", or the date alone), with "~<what it came from>" or a number
+   * when the time does not say which; stable while the record is not changed */
+  id: string;
+  kind: MarkKind;
+  date: Ymd;
+  /** "HH:MM" */
+  time: string | null;
+  text: string;
+  from: 'comment' | 'task' | 'goal';
+  /** a comment's */
+  author?: string;
+  /** a comment the signed-in person may change */
+  own?: true;
+  /** the task it came from, or a raised one: a comment that stands for the task's own mark */
+  task?: { id: string; projectId: string; project: string };
+  /** the goal whose result it is */
+  goal?: GoalRef;
+}
+
+export interface MarkCount { progress: number; result: number }
+
+/** A goal in a period: the card on the Goals page. */
+export interface GoalCard {
+  space: string;
+  id: string;
+  title: string;
+  for: GoalRef[];
+  /** shown because the last period had it: not kept in this one yet */
+  carried: { period: string; label: string } | null;
+  /** all marks before the period, with the dates they span */
+  before: MarkCount & { from: Ymd | null; to: Ymd | null };
+  /** the period's marks, oldest first (no notes) */
+  marks: GoalRecord[];
+  /** a goal for this one that moved more recently than this one did */
+  lastMove: { goal: GoalRef; date: Ymd } | null;
+}
+
+export interface GoalPeriod {
+  period: string;
+  kind: PeriodKind;
+  label: string;
+  /** first and last day; null for life */
+  dates: { from: Ymd; to: Ymd } | null;
+  planned: Ymd | null;
+  /** notes on the period */
+  review: string | null;
+  /** those of the period, then the carried ones */
+  goals: GoalCard[];
+}
+
+/** GET /api/goals/:space */
+export interface GoalsPage {
+  space: string;
+  today: Ymd;
+  /** the scales in use, small to large, without life */
+  scales: PeriodKind[];
+  scale: PeriodKind;
+  /** the periods before and after it */
+  previous: string;
+  next: string;
+  /** "current" holds today */
+  when: 'past' | 'current' | 'future';
+  /** the asked period, then the larger scales' (life last) */
+  periods: GoalPeriod[];
+  /** other goals of the scale, to take up again */
+  earlier: GoalRef[];
+  /** every goal of the Space, by title */
+  all: GoalRef[];
+}
+
+/** GET /api/goals/:space/:id: an open goal */
+export interface GoalDetail extends GoalCard {
+  notes: string | null;
+  scale: PeriodKind | null;
+  /** the period its line shows: the current one, else the last it was in focus in */
+  period: string | null;
+  label: string | null;
+  dates: { from: Ymd; to: Ymd } | null;
+  /** in focus now (also carried) */
+  focus: boolean;
+  /** all marks, and the date of the first */
+  total: MarkCount & { since: Ymd | null };
+  /** everything, newest first, by the goal's periods */
+  history: { period: string; label: string; records: GoalRecord[] }[];
+  /** the tasks and projects whose completions count; missing: no such file any more */
+  links: { path: string; kind: 'project' | 'task' | 'missing'; title: string; done: boolean }[];
+  /** the goals that are for this one */
+  movedBy: GoalRef[];
+}
+
+export interface GoalFields {
+  title?: string;
+  /** goals it serves ("goals/<name>" or names) */
+  for?: string[];
+  /** paths of tasks and projects of the same Space */
+  links?: string[];
+  notes?: string | null;
+}
+
+/** A record as a client writes it. at: a past day, or a day with a time ("YYYY-MM-DD HH:MM"). */
+export interface MarkFields { kind?: MarkKind; text?: string; at?: string }
 
 /** A board (docs/storage-format.md, Boards): a view over Spaces. It names the Spaces it shows
  * (pull); a Space does not know which boards show it. */
@@ -547,8 +682,8 @@ export interface Endpoints {
   // tasks
   /** ?space, ?projectId: open tasks */
   'GET /api/tasks': { response: Task[] };
-  /** space: default the user's first writable Space */
-  'POST /api/tasks': { body: TaskFields & RequestRef & { space?: string }; response: TaskResult };
+  /** space: default the user's first writable Space; goal: link the task to this goal, in the same commit */
+  'POST /api/tasks': { body: TaskFields & RequestRef & { space?: string; goal?: string }; response: TaskResult };
   /** also a task in the archive (id: "archive/2026/projects/..."), with its sub-tasks */
   'GET /api/tasks/:space/:id': { response: Task & { subtasks?: Task[] } };
   /** the last changes, the newest first */
@@ -589,6 +724,22 @@ export interface Endpoints {
   // plans and messages
   'GET /api/plan/:space/:period': { response: Plan };
   'POST /api/plan/:space/:period': { body: RequestRef & { ops: PlanOp[]; message?: string; dry_run?: boolean }; response: Plan & { dry_run?: true } };
+  // goals (server/goals.ts)
+  /** ?scale (week, month, season, year, life; default the smallest in use) or ?period (its id) */
+  'GET /api/goals/:space': { response: GoalsPage };
+  /** a new goal, in focus in `period` (default the current one of `scale`) */
+  'POST /api/goals/:space': { body: RequestRef & GoalFields & { title: string; period?: string; scale?: string }; response: GoalDetail };
+  /** the goals in focus: several operations as one commit; answers with the period after them */
+  'POST /api/goals/:space/focus': { body: RequestRef & { period?: string; scale?: string; ops: PlanOp[]; message?: string; dry_run?: boolean }; response: GoalPeriod & { dry_run?: true } };
+  /** ?period: the period its line shows */
+  'GET /api/goals/:space/:id': { response: GoalDetail };
+  'PATCH /api/goals/:space/:id': { body: RequestRef & GoalFields; response: GoalDetail & { renamed?: Renamed } };
+  'DELETE /api/goals/:space/:id': { body: RequestRef; response: { deleted: string } };
+  /** record something (kind: default progress), or raise a record that came from a task to a result */
+  'POST /api/goals/:space/:id/marks': { body: RequestRef & MarkFields & { raise?: string }; response: GoalDetail };
+  /** record: its id */
+  'PATCH /api/goals/:space/:id/marks': { body: RequestRef & MarkFields & { record: string }; response: GoalDetail };
+  'DELETE /api/goals/:space/:id/marks': { body: RequestRef & { record: string }; response: GoalDetail };
   /** the Space's calendar events, by start */
   'GET /api/events/:space': { response: CalEvent[] };
   /** set an event's (a whole series') who and/or short name; the calendar sync keeps them.

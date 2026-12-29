@@ -104,7 +104,7 @@ const toApi = (e: ReturnType<typeof eventsFrom>[number]): CalEvent => ({ ...e, w
 test('calendar: events on their days; done and skipped through plan lines', () => {
   const events = eventsFrom(rawFromIcs(ICS, space.timezone), cal, space, TODAY).map(toApi);
   const piano = events.find(e => e.title === 'Ella piano lesson')!;
-  const plan = (days: Plan['days']): Plan => ({ space: 'family', period: '2026-12-W2', kind: 'week', exists: true, status: null, note: null, days, todo: [], doing: [], done: [], review: null, comments: [] });
+  const plan = (days: Plan['days']): Plan => ({ space: 'family', period: '2026-12-W2', kind: 'week', exists: true, status: null, note: null, days, planned: null, goals: [], review: null, comments: [] });
   const sp = (plans: Plan[] = []): DaySpace => ({ id: 'family', timezone: 'Europe/London', members: space.members, slots: {}, slotsWeekend: {}, tasks: [], plans, events });
   const titles = (d: string, s = sp()) => assembleDay([s], d, TODAY, { carry: true }).map(e => `${e.time ?? '-'} ${e.title}`);
   assert.deepEqual(titles('2026-12-04'), ['- Grandma visiting', '16:30 Ella piano lesson']);

@@ -1,0 +1,489 @@
+// Goals (docs/product.md, Goals; docs/storage-format.md, Goals). Three parts:
+//  - focus: which goals a period shows. A goal's scale is not a field: it is that of the latest plan
+//    file that names it. A period without `planned` also shows what the periods before it left.
+//  - records: a goal's history. Only comments are stored; what tasks and lower goals give is computed
+//    here on every read, from the goal's first day on, so undoing a task takes its mark away.
+//  - changes, inside one change (tx) like engine.ts.
+import fs from 'node:fs/promises';
+import { archivedPath, cached, completed, projectOfHome, type DoneTask } from './archive.ts';
+import { projectAt, taskAt, todayIn } from './engine.ts';
+import { fail } from './errors.ts';
+import { localStamp, normStamp, rewriteLinks, slugify } from './format.ts';
+import { GOALS, goalName, goalPath, parseGoal, readRecord, serializeGoal, writeRecord } from './kinds/goal.ts';
+import { emptyPlan, lineContext, parsePlan, planPath, serializePlan } from './kinds/plan.ts';
+import { parseTask } from './kinds/task.ts';
+import { addDays, fromYmd, ymd } from '../shared/dates.ts';
+import { isBad, linkTarget } from '../shared/lines.ts';
+import { isRoutine, PERIOD_KINDS, periodKind, periodLabel, periodOf, periodRange, rhythmOf, shiftPeriod, weekDates, WEEKDAYS, type PeriodKind } from '../shared/rhythm.ts';
+import type { GoalCard, GoalDetail, GoalPeriod, GoalRecord, GoalRef, GoalsPage, MarkCount, MarkKind, PlanOp } from '../shared/types.ts';
+import type { Space, Tx } from './store.ts';
+import type { GoalFile, PlanFile, SpaceData, TaskComment, TaskFile } from './types.ts';
+
+const dirOf = (p: string): string => p.slice(0, p.lastIndexOf('/'));
+const baseOf = (p: string): string => p.slice(p.lastIndexOf('/') + 1);
+const rangeOf = (period: string) => periodRange(period)!;
+/** Today in the Space, "YYYY-MM-DD". */
+export const todayOf = (data: SpaceData): string => ymd(todayIn(data.space.timezone));
+
+export const findGoal = (data: SpaceData, ref: string): GoalFile => data.goals.get(goalPath(ref)) ?? fail(404, `No such goal: ${ref}`);
+
+/** The scales a period may have in this Space: those of space.yaml, and life. */
+export const scalesOf = (data: SpaceData): PeriodKind[] =>
+  (data.space.goals.length ? [...data.space.goals, 'life'] : fail(400, 'This Space has no goals: add "goals: [week, month, season, year]" (the scales in use) to its space.yaml'));
+
+/** The period a request asks for: by its id, or the current one of a scale (default: the smallest in use). */
+export function askedPeriod(data: SpaceData, period: unknown, scale: unknown): string {
+  const scales = scalesOf(data);
+  const kind = period ? periodKind(String(period)) : scale ? PERIOD_KINDS.find(k => k === scale) ?? null : scales[0]!;
+  if (!kind) fail(400, period ? `${period} is not a period (a week is named by its Sunday, like 2027-01-W1; a month 2027-01, a season 2027-winter, a year 2027, life)` : `scale must be one of ${scales.join(', ')}`);
+  if (!scales.includes(kind!)) fail(400, `This Space has no ${kind} goals (its scales: ${scales.join(', ')})`);
+  return period ? String(period) : periodOf(kind!, todayOf(data));
+}
+
+// ---------- focus ----------
+/** The periods whose plan file names the goal, by when they end (of two that end together the larger last). */
+export function periodsWith(data: SpaceData, path: string): string[] {
+  const name = goalName(path);
+  return [...data.plans.values()].filter(p => p.goals.includes(name)).map(p => p.period).sort((a, b) =>
+    rangeOf(a).to.localeCompare(rangeOf(b).to) || PERIOD_KINDS.indexOf(periodKind(a)!) - PERIOD_KINDS.indexOf(periodKind(b)!));
+}
+
+/** A goal's scale: that of the last period it was put in; null when it never was in one. */
+export function scaleOf(data: SpaceData, path: string): PeriodKind | null {
+  const last = periodsWith(data, path).at(-1);
+  return last ? periodKind(last) : null;
+}
+
+/** The goals a period shows: its own, and until it is planned the carried ones, with the period each comes
+ * from. Going back stops at a planned period: what that one does not name, a person let go. */
+export function focusOf(data: SpaceData, p: PlanFile): { own: string[]; carried: { path: string; from: string }[] } {
+  const known = (name: string) => data.goals.has(goalPath(name));
+  const own = p.goals.filter(known).map(goalPath);
+  const carried: { path: string; from: string }[] = [];
+  const kind = periodKind(p.period)!;
+  if (kind === 'life' || p.planned) return { own, carried };
+  const { from } = rangeOf(p.period);
+  const seen = new Set(own);
+  const since = kind === 'week' ? ymd(addDays(fromYmd(from), -28)) : ''; // weeks: four back at most
+  const before = [...data.plans.values()].filter(x => periodKind(x.period) === kind && rangeOf(x.period).to < from && rangeOf(x.period).from >= since)
+    .sort((a, b) => rangeOf(b.period).to.localeCompare(rangeOf(a.period).to));
+  for (const x of before) {
+    for (const path of x.goals.filter(known).map(goalPath)) {
+      if (!seen.has(path) && scaleOf(data, path) === kind) carried.push({ path, from: x.period });
+      seen.add(path);
+    }
+    if (x.planned) break;
+  }
+  return { own, carried };
+}
+
+const planOf = (data: SpaceData, period: string): PlanFile => data.plans.get(period) ?? emptyPlan(period);
+const isShown = (data: SpaceData, path: string, period: string): boolean => {
+  const f = focusOf(data, planOf(data, period));
+  return f.own.includes(path) || f.carried.some(c => c.path === path);
+};
+
+/** A goal's period: the current one while it is in focus, else the last it was in. */
+function currentPeriod(data: SpaceData, path: string): string | null {
+  const last = periodsWith(data, path).at(-1);
+  if (!last) return null;
+  const now = periodOf(periodKind(last)!, todayOf(data));
+  return isShown(data, path, now) ? now : last;
+}
+
+function refOf(data: SpaceData, g: GoalFile): GoalRef {
+  const period = currentPeriod(data, g.path);
+  return { id: g.path, title: g.title, period, label: period && periodLabel(period, todayOf(data)) };
+}
+const servedBy = (data: SpaceData, g: GoalFile): GoalRef[] => g.for.flatMap(n => { const x = data.goals.get(goalPath(n)); return x ? [refOf(data, x)] : []; });
+const goalsFor = (data: SpaceData, path: string): GoalFile[] => [...data.goals.values()].filter(g => g.for.includes(goalName(path)));
+
+// ---------- records ----------
+/** The day a goal's computed marks begin: the first day of the first period that has it in focus. Without
+ * one (or in life, which has no first day): the day its file was made, or the first day of a goal for it. */
+async function startOf(s: Space, g: GoalFile, seen: string[] = []): Promise<string> {
+  const first = periodsWith(s.data, g.path).filter(p => p !== 'life').map(p => rangeOf(p).from).sort()[0];
+  if (first) return first;
+  const made = await cached(s, `made:${g.path}`, async () => {
+    const at = (await s.git(['log', '--follow', '--format=%aI', '--', `${g.path}.yaml`]).catch(() => '')).split('\n').at(-1);
+    return at ? localStamp(s.data.space.timezone, new Date(at)).slice(0, 10) : todayOf(s.data);
+  });
+  const below = await Promise.all(goalsFor(s.data, g.path).filter(x => !seen.includes(x.path)).map(x => startOf(s, x, [...seen, g.path])));
+  return [made, ...below].sort()[0]!;
+}
+
+/** A task's file, live or archived (also an open one of a deleted project); null when it is gone. */
+const taskFile = (s: Space, path: string): Promise<TaskFile | null> => cached(s, `file:${path}`, async () => {
+  const live = taskAt(s.data, path);
+  if (live || !archivedPath(path)) return live ?? null;
+  try { return parseTask(await fs.readFile(s.abs(`${path}.yaml`), 'utf8'), path, s.data.space.timezone); } catch { return null; }
+});
+async function taskSource(s: Space, path: string): Promise<{ id: string; projectId: string; project: string }> {
+  const projectId = taskAt(s.data, path)?.project ?? await projectOfHome(s, archivedPath(path)?.home ?? path);
+  return { id: path, projectId, project: projectAt(s.data, projectId)?.title ?? baseOf(projectId) };
+}
+
+type Tick = { path: string; date: string; time: string | null; title: string };
+const LOG_LINE = /^- (\d{4}-\d{2}-\d{2})(?: (\d{2}:\d{2}))? \[\[([^\]|]+?)(?:\|[^\]]*)?\]\]\s*(.*)$/;
+/** The completions of repeating tasks in a month: log/YYYY-MM.md. */
+const readLog = (s: Space, month: string): Promise<Tick[]> => cached(s, `log:${month}`, async () =>
+  (await fs.readFile(s.abs(`log/${month}.md`), 'utf8').catch(() => '')).split('\n').flatMap(line => {
+    const m = LOG_LINE.exec(line);
+    return m ? [{ path: m[3]!.trim(), date: m[1]!, time: m[2] ?? null, title: m[4]! }] : [];
+  }));
+
+/** A linked path as a test for tasks: a project has every task it had, now or in the archive; a task only
+ * itself and its sub-tasks (the same name in the archive may be an earlier one). */
+async function matcher(s: Space, link: string): Promise<(path: string) => boolean> {
+  const home = archivedPath(link)?.home ?? link;
+  const isProject = !!projectAt(s.data, link) || (!taskAt(s.data, link) && await projectOfHome(s, `${home}/x`) === home);
+  return isProject ? p => (archivedPath(p)?.home ?? p).startsWith(home + '/') : p => p === link || p.startsWith(link + '/');
+}
+
+/** The ids of a list of comments: their time; a number is added from the second with the same one on. */
+export function commentIds(comments: TaskComment[]): string[] {
+  const n = new Map<string, number>();
+  return comments.map(c => {
+    const at = c.at.replace(' ', 'T') || 'undated';
+    const k = (n.get(at) ?? 0) + 1;
+    n.set(at, k);
+    return k > 1 ? `${at}~${k}` : at;
+  });
+}
+
+const inTime = (a: GoalRecord, b: GoalRecord): number => a.date.localeCompare(b.date) || (a.time ?? '').localeCompare(b.time ?? '');
+
+/** Everything that happened for a goal, oldest first. */
+const recordsOf = (s: Space, g: GoalFile): Promise<GoalRecord[]> => cached(s, `goal:${g.path}:${todayOf(s.data)}`, async () => {
+  const { data } = s;
+  const today = todayOf(data), start = await startOf(s, g);
+  const out: GoalRecord[] = [];
+  const raised = new Set<string>(); // "<task> <date>": a comment stands for this mark
+  const ids = commentIds(g.comments);
+  for (const [i, c] of g.comments.entries()) {
+    const r = readRecord(c.text), date = c.at.slice(0, 10) || start;
+    if (r.task) raised.add(`${r.task} ${date}`);
+    out.push({
+      id: ids[i]!, kind: r.kind, date, time: c.at.slice(11) || null, from: 'comment', author: c.author,
+      text: r.text || (r.task && (await taskFile(s, r.task))?.title) || r.text,
+      ...(r.task && await taskFile(s, r.task) ? { task: await taskSource(s, r.task) } : {}),
+    });
+  }
+  const seen = new Set(out.map(r => r.id));
+  const add = (r: Omit<GoalRecord, 'id'>, source: string) => {
+    const at = r.date + (r.time ? `T${r.time}` : '');
+    let id = `${at}~${source}`;
+    for (let n = 2; seen.has(id); n++) id = `${at}~${source}~${n}`;
+    seen.add(id);
+    out.push({ id, ...r });
+  };
+  const addTask = async (t: Tick) => {
+    if (!raised.has(`${t.path} ${t.date}`)) add({ kind: 'progress', date: t.date, time: t.time, text: t.title, from: 'task', task: await taskSource(s, t.path) }, t.path);
+  };
+
+  const inRange = (date: string) => date >= start && date <= today;
+  const tests = await Promise.all(g.links.map(l => matcher(s, l)));
+  const linked = (path: string) => tests.some(t => t(path));
+  const ticked = new Set<string>(); // repeating tasks and routines: "<task> <date>"
+  if (g.links.length) {
+    // Repeating tasks: one mark a day (an undone completion leaves its line in the log).
+    for (let m = start.slice(0, 7); m <= today.slice(0, 7); m = shiftPeriod(m, 1)) {
+      for (const t of await readLog(s, m)) {
+        const key = `${t.path} ${t.date}`;
+        if (!inRange(t.date) || ticked.has(key) || !linked(t.path)) continue;
+        const file = await taskFile(s, t.path);
+        if (!file) continue; // deleted for good: its marks went with it
+        ticked.add(key);
+        await addTask({ ...t, title: file.title });
+      }
+    }
+    // Routines: every `done` line of the week plans.
+    for (const p of data.plans.values()) {
+      if (periodKind(p.period) !== 'week' || rangeOf(p.period).to < start) continue;
+      const dates = weekDates(p.period);
+      for (const [i, day] of WEEKDAYS.entries()) for (const l of p.days[day] ?? []) {
+        if (isBad(l) || !l.done || !l.link || !inRange(dates[i]!)) continue;
+        const path = linkTarget(l.what);
+        const file = linked(path) ? await taskFile(s, path) : null;
+        if (!file || !isRoutine(rhythmOf(file))) continue; // a one-off is done in its own file
+        ticked.add(`${path} ${dates[i]}`);
+        await addTask({ path, date: dates[i]!, time: /^\d{2}:\d{2}$/.test(l.done) ? l.done : null, title: file.title });
+      }
+    }
+  }
+  // Done tasks, live and archived, each once; a sub-task closed with its parent is not counted beside it.
+  const done = new Map<string, DoneTask>();
+  for (const l of g.links) for (const d of await completed(s, start, today, l)) done.set(d.task.path, d);
+  for (const d of done.values()) {
+    const date = d.stamp.slice(0, 10);
+    if (done.get(dirOf(d.task.path))?.stamp === d.stamp || ticked.has(`${d.task.path} ${date}`)) continue;
+    await addTask({ path: d.task.path, date, time: d.stamp.slice(11, 16) || null, title: d.task.title });
+  }
+  // A result of a goal for this one is progress here: one step, it goes no further up.
+  for (const x of goalsFor(data, g.path)) {
+    const xids = commentIds(x.comments);
+    for (const [i, c] of x.comments.entries()) {
+      const r = readRecord(c.text), date = c.at.slice(0, 10);
+      if (r.kind !== 'result' || !inRange(date)) continue;
+      const text = r.text || (r.task && (await taskFile(s, r.task))?.title) || '';
+      const period = periodsWith(data, x.path).findLast(p => rangeOf(p).from <= date && date <= rangeOf(p).to);
+      const ref = refOf(data, x);
+      add({ kind: 'progress', date, time: c.at.slice(11) || null, text: text ? `${x.title}: ${text}` : x.title, from: 'goal', goal: period ? { ...ref, period, label: periodLabel(period, today) } : ref }, `${x.path}@${xids[i]}`);
+    }
+  }
+  return out.sort(inTime); // stable: comments of the same time keep the file's order
+});
+
+const isMark = (r: GoalRecord): boolean => r.kind !== 'note';
+const count = (list: GoalRecord[]): MarkCount => ({ progress: list.filter(r => r.kind === 'progress').length, result: list.filter(r => r.kind === 'result').length });
+
+async function cardOf(s: Space, g: GoalFile, period: string | null, from: string | null): Promise<GoalCard> {
+  const { data } = s;
+  const today = todayOf(data);
+  const range = period ? rangeOf(period) : { from: today, to: today };
+  const marks = (await recordsOf(s, g)).filter(isMark);
+  const before = marks.filter(r => r.date < range.from);
+  let lastMove: GoalCard['lastMove'] = null;
+  if (range.from <= today && today <= range.to) {
+    const last = marks.at(-1);
+    let best: GoalRecord | undefined = last;
+    for (const x of goalsFor(data, g.path)) {
+      const r = (await recordsOf(s, x)).filter(isMark).at(-1);
+      if (r && (!best || r.date > best.date || (r.date === best.date && !!r.time && !!best.time && r.time > best.time))) { best = r; lastMove = { goal: refOf(data, x), date: r.date }; }
+    }
+  }
+  return {
+    space: s.id, id: g.path, title: g.title, for: servedBy(data, g),
+    carried: from ? { period: from, label: periodLabel(from, today) } : null,
+    before: { ...count(before), from: before[0]?.date ?? null, to: before.at(-1)?.date ?? null },
+    marks: marks.filter(r => r.date >= range.from && r.date <= range.to), lastMove,
+  };
+}
+
+const datesOf = (period: string) => (period === 'life' ? null : rangeOf(period));
+
+/** A period with its goals and their marks. */
+export async function periodOut(s: Space, period: string): Promise<GoalPeriod> {
+  const p = planOf(s.data, period), f = focusOf(s.data, p);
+  const cards = [...f.own.map(path => ({ path, from: null })), ...f.carried];
+  return {
+    period, kind: periodKind(period)!, label: periodLabel(period, todayOf(s.data)), dates: datesOf(period), planned: p.planned, review: p.review,
+    goals: await Promise.all(cards.map(c => cardOf(s, s.data.goals.get(c.path)!, period, c.from))),
+  };
+}
+
+export async function goalsPage(s: Space, period: string): Promise<GoalsPage> {
+  const { data } = s;
+  const today = todayOf(data), scales = scalesOf(data), kind = periodKind(period)!, range = rangeOf(period);
+  const when = range.to < today ? 'past' : range.from > today ? 'future' : 'current';
+  const day = when === 'current' ? today : range.to; // the larger periods a past or future one ends in
+  const larger = scales.filter(k => PERIOD_KINDS.indexOf(k) > PERIOD_KINDS.indexOf(kind)).map(k => periodOf(k, day));
+  const periods = await Promise.all([period, ...larger].map(p => periodOut(s, p)));
+  const shown = new Set(periods[0]!.goals.map(g => g.id));
+  const lastEnd = (g: GoalFile): string => { const p = periodsWith(data, g.path).at(-1); return p ? rangeOf(p).to : ''; };
+  return {
+    space: s.id, today, scales: data.space.goals, scale: kind, previous: shiftPeriod(period, -1), next: shiftPeriod(period, 1), when, periods,
+    earlier: [...data.goals.values()].filter(g => !shown.has(g.path) && [kind, null].includes(scaleOf(data, g.path)))
+      .sort((a, b) => lastEnd(b).localeCompare(lastEnd(a)) || a.title.localeCompare(b.title)).map(g => refOf(data, g)),
+    all: [...data.goals.values()].sort((a, b) => a.title.localeCompare(b.title)).map(g => refOf(data, g)),
+  };
+}
+
+/** An open goal. asked: the period its line shows (one of its scale), default the current one or its last;
+ * me: the signed-in person's name, whose comments they may change. */
+export async function goalOut(s: Space, ref: string, me: string, asked?: string): Promise<GoalDetail> {
+  const { data } = s;
+  const g = findGoal(data, ref);
+  const today = todayOf(data), scale = scaleOf(data, g.path);
+  const period = asked && periodKind(asked) === scale ? asked : currentPeriod(data, g.path);
+  const from = period ? focusOf(data, planOf(data, period)).carried.find(c => c.path === g.path)?.from ?? null : null;
+  const records = await recordsOf(s, g), marks = records.filter(isMark);
+  const history: GoalDetail['history'] = [];
+  const by = scale === 'life' ? 'season' : scale ?? 'month'; // life has no periods of its own
+  for (const r of records.toReversed()) {
+    const p = periodOf(by, r.date);
+    if (history.at(-1)?.period !== p) history.push({ period: p, label: periodLabel(p, today), records: [] });
+    history.at(-1)!.records.push(r.from === 'comment' && isOwn(data, r.author, me) ? { ...r, own: true } : r);
+  }
+  const links = await Promise.all(g.links.map(async path => {
+    const project = projectAt(data, path), t = project ? null : await taskFile(s, path), home = archivedPath(path)?.home;
+    if (project) return { path, kind: 'project' as const, title: project.title, done: false };
+    if (t) return { path, kind: 'task' as const, title: t.title, done: !!t.done };
+    if (home && await projectOfHome(s, `${home}/x`) === home) return { path, kind: 'project' as const, title: baseOf(path), done: true };
+    return { path, kind: 'missing' as const, title: baseOf(path), done: false };
+  }));
+  const now = scale && periodOf(scale, today);
+  return {
+    ...await cardOf(s, g, period, from), notes: g.notes, scale, period, label: period && periodLabel(period, today), dates: period ? datesOf(period) : null,
+    focus: !!period && (period === now ? isShown(data, g.path, period) : rangeOf(currentPeriod(data, g.path)!).to >= today),
+    total: { ...count(marks), since: marks[0]?.date ?? null }, history, links, movedBy: goalsFor(data, g.path).map(x => refOf(data, x)),
+  };
+}
+
+// ---------- changes ----------
+/** A goal's fields as the API gives them (text limits checked there). */
+export interface GoalPatch { title?: string; for?: string[]; links?: string[]; notes?: string | null }
+
+const write = (tx: Tx, g: GoalFile): Promise<void> => tx.write(`${g.path}.yaml`, serializeGoal(g));
+
+/** `for` and `links` as a file holds them: they exist, and no goal serves itself through others. */
+async function checked(tx: Tx, data: SpaceData, g: GoalFile, patch: GoalPatch): Promise<void> {
+  if (patch.for) {
+    g.for = [...new Set(patch.for.map(x => goalName(findGoal(data, x).path)))];
+    const seen = new Set<string>();
+    const walk = (names: string[]) => {
+      for (const n of names) {
+        if (goalPath(n) === g.path) fail(400, `"${g.title}" would be for itself: one of the goals it is for is for it`);
+        if (!seen.has(n)) { seen.add(n); walk(data.goals.get(goalPath(n))?.for ?? []); }
+      }
+    };
+    walk(g.for);
+  }
+  if (patch.links) {
+    const out: string[] = [];
+    for (const x of patch.links) {
+      const l = x.trim().replace(/^\[\[(.*?)(\|.*)?\]\]$/, '$1').trim();
+      const known = !!taskAt(data, l) || !!projectAt(data, l) || g.links.includes(l)
+        || (!!archivedPath(l) && (await tx.exists(`${l}.yaml`) || await tx.exists(`${l}/project.yaml`)));
+      out.push(known ? l : fail(400, `No such task or project in this Space: ${x} (a link is its path, like projects/home/fix-the-sink)`));
+    }
+    g.links = [...new Set(out)];
+  }
+}
+
+/** Change a plan file besides the one an op works on, from what is on the disk now. */
+async function editPlan(tx: Tx, data: SpaceData, period: string, now: string, fn: (p: PlanFile) => void): Promise<void> {
+  const text = await tx.read(planPath(period));
+  const p = text === null ? emptyPlan(period) : parsePlan(text, period, lineContext(data.space));
+  fn(p);
+  await tx.write(planPath(period), serializePlan(p, now));
+}
+
+/** Goals are chosen for a period that has not ended, of a scale in use; what is past does not change. */
+function openPeriod(data: SpaceData, period: string): PeriodKind {
+  const kind = periodKind(askedPeriod(data, period, null))!;
+  if (rangeOf(period).to < todayOf(data)) fail(400, `${period} has ended: its goals stay as they were (its notes can still be written)`);
+  return kind;
+}
+
+/** A new goal, in focus in `period`. */
+export async function createGoal(tx: Tx, data: SpaceData, f: GoalPatch & { title: string }, period: string, now: string): Promise<string> {
+  openPeriod(data, period);
+  const g: GoalFile = { path: '', title: f.title, for: [], links: [], notes: f.notes || null, comments: [], extra: {} };
+  await checked(tx, data, g, f);
+  g.path = `${GOALS}/${await tx.freeSlug(GOALS, slugify(f.title, 'goal'))}`;
+  await write(tx, g);
+  await editPlan(tx, data, period, now, p => { p.goals.push(goalName(g.path)); });
+  return g.path;
+}
+
+/** Point every `for:` and `goals:` list that names a goal at its new name, or drop it (null). */
+async function rename(tx: Tx, data: SpaceData, from: string, to: string | null, now: string): Promise<void> {
+  const change = (list: string[]) => list.flatMap(n => (n !== goalName(from) ? [n] : to ? [goalName(to)] : []));
+  for (const x of goalsFor(data, from)) {
+    const text = await tx.read(`${x.path}.yaml`);
+    if (text === null) continue;
+    const g = parseGoal(text, x.path);
+    await write(tx, { ...g, for: change(g.for) });
+  }
+  for (const period of periodsWith(data, from)) await editPlan(tx, data, period, now, p => { p.goals = change(p.goals); });
+}
+
+export async function updateGoal(tx: Tx, data: SpaceData, ref: string, patch: GoalPatch, now: string): Promise<string> {
+  const old = findGoal(data, ref);
+  const g: GoalFile = structuredClone(old);
+  if (patch.title !== undefined) g.title = patch.title;
+  if (patch.notes !== undefined) g.notes = patch.notes || null;
+  await checked(tx, data, g, patch);
+  if (slugify(g.title, 'goal') === slugify(old.title, 'goal')) { await write(tx, g); return old.path; }
+  const to = `${GOALS}/${await tx.freeSlug(GOALS, slugify(g.title, 'goal'), goalName(old.path))}`;
+  await write(tx, g);
+  if (to !== old.path) { await tx.move(old.path, to); await rename(tx, data, old.path, to, now); }
+  return to;
+}
+
+export async function deleteGoal(tx: Tx, data: SpaceData, ref: string, now: string): Promise<string> {
+  const { path } = findGoal(data, ref);
+  await tx.remove(`${path}.yaml`);
+  await rename(tx, data, path, null, now);
+  return path;
+}
+
+/** Link a task made in this change to a goal. */
+export async function linkTask(tx: Tx, data: SpaceData, ref: string, task: string): Promise<void> {
+  const g = findGoal(data, ref);
+  await write(tx, { ...g, links: [...g.links, task] });
+}
+
+/** focus, unfocus, keep_all (shared/types.ts, PlanOp) on the plan file `p` that applyPlanOps is changing. */
+export async function applyGoalOp(tx: Tx, data: SpaceData, p: PlanFile, op: PlanOp, now: string): Promise<void> {
+  const kind = openPeriod(data, p.period);
+  if (op.op === 'keep_all') { p.goals.push(...focusOf(data, p).carried.map(c => goalName(c.path))); return; }
+  const g = findGoal(data, op.goal ?? fail(400, 'goal is required')), name = goalName(g.path);
+  const at = p.goals.indexOf(name);
+  if (op.op === 'unfocus') {
+    if (at < 0) {
+      const from = focusOf(data, p).carried.find(c => c.path === g.path)?.from;
+      fail(from ? 400 : 404, from ? `"${g.title}" is not kept in ${p.period} yet, only carried from ${from}: set planned, and the goals not kept leave` : `"${g.title}" is not in focus in ${p.period}`);
+    }
+    p.goals.splice(at, 1);
+    return;
+  }
+  const scale = scaleOf(data, g.path);
+  if (at < 0 && scale && scale !== kind) { // a goal has one scale
+    if (!op.rescale) fail(400, `"${g.title}" is a goal of the scale "${scale}": to move it to "${kind}", give rescale: true (a smaller piece of it is a new goal that is for it)`);
+    for (const x of periodsWith(data, g.path)) if (periodKind(x) !== kind && rangeOf(x).to >= todayOf(data)) await editPlan(tx, data, x, now, q => { q.goals = q.goals.filter(n => n !== name); });
+  }
+  if (at >= 0 && typeof op.index !== 'number') return;
+  if (at >= 0) p.goals.splice(at, 1);
+  p.goals.splice(typeof op.index === 'number' ? Math.max(0, Math.min(op.index, p.goals.length)) : p.goals.length, 0, name);
+}
+
+// ---------- changes of records ----------
+/** A comment's writer may change it; in a Space of one person every comment is theirs. */
+const isOwn = (data: SpaceData, author: string | undefined, me: string): boolean => !author || author === me || data.space.members.length === 1;
+
+/** When something happened: a day, or a day with a time; never later than now. */
+function pastStamp(at: string, now: string): string {
+  const v = normStamp(at);
+  if (!v || ymd(fromYmd(v)) !== v.slice(0, 10)) return fail(400, 'the date must be YYYY-MM-DD, or YYYY-MM-DD HH:MM');
+  return v > now ? fail(400, `${v} is not past yet: a goal's history holds what has happened`) : v;
+}
+const sorted = (list: TaskComment[]): TaskComment[] => list.toSorted((a, b) => a.at.localeCompare(b.at));
+
+/** Record something that happened. raise: the id of a record that came from a task, to stand as this mark. */
+export async function addMark(tx: Tx, data: SpaceData, ref: string, m: { author: string; kind: MarkKind; text?: string | undefined; at?: string | undefined; raise?: string | undefined }, now: string): Promise<string> {
+  const g = findGoal(data, ref);
+  let at = m.at ? pastStamp(m.at, now) : now, task: string | null = null, { text } = m;
+  if (m.raise) {
+    const r = (await recordsOf(tx.s, g)).find(x => x.id === m.raise && x.from === 'task') ?? fail(404, 'No such record of a task in this goal');
+    if (m.kind === 'note') fail(400, 'a task\'s mark can be raised to a result, not made a note');
+    ({ task, at, text } = { task: r.task!.id, at: r.date + (r.time ? ` ${r.time}` : ''), text: text || r.text });
+  }
+  if (!text) return fail(400, 'text is required: what happened');
+  await write(tx, { ...g, comments: sorted([...g.comments, { author: m.author, at, text: writeRecord({ kind: m.kind, task, text }) }]) });
+  return g.path;
+}
+
+function ownComment(data: SpaceData, g: GoalFile, record: string, me: string): number {
+  const i = commentIds(g.comments).indexOf(record);
+  if (i < 0) fail(record.includes('~') ? 400 : 404, record.includes('~projects/') || record.includes('~inbox/') || record.includes('~archive/') ? 'This record comes from a task: change the task, or raise it to a result' : record.includes(`~${GOALS}/`) ? 'This record comes from another goal: change it there' : `No such record: ${record}`);
+  if (!isOwn(data, g.comments[i]!.author, me)) fail(403, `Only ${g.comments[i]!.author} can change this record`);
+  return i;
+}
+
+export async function editMark(tx: Tx, data: SpaceData, ref: string, record: string, patch: { kind?: MarkKind | undefined; text?: string | undefined; at?: string | undefined }, me: string, now: string): Promise<string> {
+  const g = structuredClone(findGoal(data, ref));
+  const c = g.comments[ownComment(data, g, record, me)]!;
+  const r = readRecord(c.text);
+  c.text = writeRecord({ kind: patch.kind ?? r.kind, task: r.task, text: patch.text ?? r.text });
+  if (patch.at) { const at = pastStamp(patch.at, now); if (at !== c.at.slice(0, 10)) c.at = at; } // the same day keeps its time
+  await write(tx, { ...g, comments: sorted(g.comments) });
+  return g.path;
+}
+
+export async function removeMark(tx: Tx, data: SpaceData, ref: string, record: string, me: string): Promise<string> {
+  const g = findGoal(data, ref), i = ownComment(data, g, record, me);
+  await write(tx, { ...g, comments: g.comments.filter((_, k) => k !== i) });
+  return g.path;
+}

@@ -10,6 +10,7 @@ import { overviewTools, syncTool } from './tools/overview.ts';
 import { projectTools } from './tools/projects.ts';
 import { requestTools } from './tools/requests.ts';
 import { taskTools } from './tools/tasks.ts';
+import { goalTools } from './tools/goals.ts';
 import { planTools } from './tools/plans.ts';
 import { eventTools } from './tools/events.ts';
 import { reminderTools } from './tools/reminders.ts';
@@ -44,6 +45,12 @@ export const ANNOTATE: Record<string, ToolAnnotations> = {
   dodo_apply: { title: 'Several task changes as one commit', ...WRITE, destructiveHint: true },
   dodo_plan_get: { title: 'Get a plan', ...READ },
   dodo_plan_apply: { title: 'Change a plan', ...WRITE },
+  dodo_goals_get: { title: 'Goals of a period', ...READ },
+  dodo_goal_get: { title: 'Get a goal', ...READ },
+  dodo_goal_save: { title: 'Add or change a goal', ...WRITE },
+  dodo_goal_delete: { title: 'Delete a goal', ...WRITE, destructiveHint: true },
+  dodo_goal_mark: { title: 'Record progress or a result', ...WRITE, destructiveHint: true },
+  dodo_goals_plan: { title: 'Choose the goals of a period', ...WRITE },
   dodo_list_events: { title: 'List calendar events', ...READ },
   dodo_update_event: { title: 'Set who an event is for', ...WRITE, idempotentHint: true },
   dodo_messages: { title: 'Messages on the board', ...WRITE },
@@ -62,7 +69,7 @@ export const ANNOTATE: Record<string, ToolAnnotations> = {
 export function createMcp({ api }: { api: Api }): (msg: unknown) => Promise<RpcResponse | null> {
   const c = createContext(api);
   // tools/list keeps this order
-  const TOOLS: Tool[] = [...overviewTools(c), ...taskTools(c), ...planTools(c), ...eventTools(c), ...reminderTools(c), ...projectTools(c), ...requestTools(c), syncTool(c)]
+  const TOOLS: Tool[] = [...overviewTools(c), ...taskTools(c), ...planTools(c), ...goalTools(c), ...eventTools(c), ...reminderTools(c), ...projectTools(c), ...requestTools(c), syncTool(c)]
     .map(t => ({ ...t, annotations: ANNOTATE[t.name] ?? { title: t.name } }));
   return rpcHandler(TOOLS, PROMPTS);
 }

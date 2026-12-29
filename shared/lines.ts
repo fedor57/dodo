@@ -1,11 +1,10 @@
-// Plan lines (docs/storage-format.md, Plan files): day lines and goals. A line is short text that a
+// Plan lines (docs/storage-format.md, Plan files): a week's day lines. A line is short text that a
 // person or an agent writes without a form:
 //
 //   <what> [@slot | @HH:MM] [+person ...] [effort] [!] [done <stamp> | skipped [reason]] [-- note]
 //
 // <what> is a path (relative to the Space root without "projects/": "music/piano-practice",
-// "inbox/x", "sources/...") or free text. Stamps: "HH:MM" (days), "MM-DD" or "YYYY-MM-DD"
-// (goals). Parsing never loses text: a line that clearly tries the syntax and gets
+// "inbox/x", "sources/...") or free text. Stamps: "HH:MM" (also "MM-DD" or "YYYY-MM-DD"). Parsing never loses text: a line that clearly tries the syntax and gets
 // it wrong is reported as bad and kept raw by the caller.
 import { parseEffort } from './rhythm.ts';
 
@@ -105,7 +104,7 @@ export const planLine = (what: string, fields: Partial<Omit<PlanLine, 'what' | '
   ({ what, link: isPath(what), at: null, who: [], effort: null, key: false, done: null, skipped: null, note: null, ...fields });
 
 // ---------- link targets ----------
-const ROOTS = ['inbox', 'sources', 'archive', 'plan', 'projects', 'messages'];
+const ROOTS = ['inbox', 'sources', 'archive', 'plan', 'projects', 'messages', 'goals'];
 /** A plan line's path -> the item's path in the repo ("music/piano" -> "projects/music/piano"). */
 export const linkTarget = (what: string): string => (ROOTS.includes(what.slice(0, what.indexOf('/'))) ? what : `projects/${what}`);
 /** An item's path -> how a plan line names it (without "projects/"). */

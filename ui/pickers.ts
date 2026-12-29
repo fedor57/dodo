@@ -122,25 +122,27 @@ export function confirmDialog(title: string, text: string, { ok = 'Delete', dang
 
 // ---------- date picker ----------
 // value: due object ({date, string, recurring}) or null; mode 'due' | 'deadline'.
-// onPick(due|null) for 'due', onPick('YYYY-MM-DD'|null) for 'deadline'.
+// onPick(due|null) for 'due', onPick('YYYY-MM-DD'|null) for 'deadline' and 'past'.
 export type DatePickerOptions =
   | { value: Due | null; mode?: 'due'; onPick: (due: Due | null) => void }
-  | { value: Ymd | null; mode: 'deadline'; onPick: (date: Ymd | null) => void };
+  | { value: Ymd | null; mode: 'deadline'; onPick: (date: Ymd | null) => void }
+  /** a day that is not later than today */
+  | { value: Ymd | null; mode: 'past'; onPick: (date: Ymd | null) => void };
 export function datePicker(anchor: Element, { value, mode = 'due', onPick }: DatePickerOptions): Layer {
   const t = startOfDay(new Date());
   // Destructuring loses the tie between mode and value / onPick (see DatePickerOptions).
-  const cur: Due | { date: Ymd; string?: undefined; recurring?: undefined } | null = mode === 'deadline' ? (value ? { date: value as Ymd } : null) : value as Due | null;
+  const cur: Due | { date: Ymd; string?: undefined; recurring?: undefined } | null = mode !== 'due' ? (value ? { date: value as Ymd } : null) : value as Due | null;
   const selDate = cur?.date?.slice(0, 10) || null;
   const curTime = cur && cur.date.length > 10 ? cur.date.slice(11, 16) : '';
   const box = el('<div class="dp"></div>');
   const counts: Record<string, number> = {};
   for (const x of openTasks()) { const d = x.due?.date?.slice(0, 10); if (d) counts[d] = (counts[d] || 0) + 1; }
 
-  const pick = (due: Due | null) => { layer.close('pick'); (onPick as (v: Due | Ymd | null) => void)(mode === 'deadline' ? (due ? due.date.slice(0, 10) : null) : due); };
+  const pick = (due: Due | null) => { layer.close('pick'); (onPick as (v: Due | Ymd | null) => void)(mode !== 'due' ? (due ? due.date.slice(0, 10) : null) : due); };
   const plain = (d: Date, time = curTime): Due => ({ date: ymd(d) + (time ? 'T' + time : ''), string: '', recurring: false });
   const weekend = t.getDay() === 0 || t.getDay() === 6 ? t : addDays(t, 6 - t.getDay());
   const nextMon = addDays(t, ((8 - t.getDay()) % 7) || 7);
-  const opts = ([
+  const opts = (mode === 'past' ? ([['Today', icon.calendar(16), 'var(--d-today)', t], ['Yesterday', icon.left(16), 'var(--text2)', addDays(t, -1)]] as [string, string, string, Date][]) : [
     ['Today', icon.calendar(16), 'var(--d-today)', t],
     ['Tomorrow', icon.sun(16), 'var(--d-tomorrow)', addDays(t, 1)],
     ['This weekend', icon.sofa(16), 'var(--d-week)', weekend],
@@ -151,7 +153,7 @@ export function datePicker(anchor: Element, { value, mode = 'due', onPick }: Dat
     <input class="dp-text" placeholder="${mode === 'deadline' ? 'Type a deadline' : 'Type a date'}" value="${esc(cur ? (cur.recurring ? cur.string : fmtDate(cur.date)) : '')}">
     <div class="dp-preview hidden"></div>
     ${opts.map((o, i) => `<button class="menu-item" data-q="${i}"><span style="color:${o[2]}">${o[1]}</span><span>${o[0]}</span><span class="right">${WD_SHORT[o[3].getDay()]}${o[0] === 'Next week' ? ' ' + o[3].getDate() + ' ' + MON_SHORT[o[3].getMonth()] : ''}</span></button>`).join('')}
-    ${cur ? `<button class="menu-item" data-q="none"><span class="faint">${icon.ban(16)}</span><span>No ${mode === 'deadline' ? 'deadline' : 'date'}</span></button>` : ''}
+    ${cur && mode !== 'past' ? `<button class="menu-item" data-q="none"><span class="faint">${icon.ban(16)}</span><span>No ${mode === 'deadline' ? 'deadline' : 'date'}</span></button>` : ''}
     <div class="menu-sep"></div>
     <div class="cal"></div>
     ${mode === 'due' ? `<div class="dp-foot"><input type="time" value="${curTime}" title="Time"><button class="btn small outline" data-repeat>${icon.repeat(14)} Repeat</button></div>` : ''}`;
@@ -159,7 +161,13 @@ export function datePicker(anchor: Element, { value, mode = 'due', onPick }: Dat
   const input = box.querySelector<HTMLInputElement>('.dp-text')!;
   const preview = box.querySelector<HTMLElement>('.dp-preview')!;
   const timeInput = box.querySelector<HTMLInputElement>('input[type=time]');
-  const parsed = () => parseDue(input.value, t);
+  const parsed = (): Due | null => {
+    const d = parseDue(input.value, t);
+    if (!d || mode !== 'past') return d;
+    let day = d.date.slice(0, 10); // "10 feb", "sunday": the last one, not the next
+    if (day > ymd(t)) day = /[a-z]/i.test(input.value) && !/\d/.test(input.value) ? ymd(addDays(fromYmd(day), -7)) : ymd(addMonths(fromYmd(day), -12, fromYmd(day).getDate()));
+    return d.recurring || day > ymd(t) ? null : { ...d, date: day };
+  };
   const onInput = () => {
     const d = parsed();
     preview.classList.toggle('hidden', !input.value.trim());
@@ -201,7 +209,7 @@ export function datePicker(anchor: Element, { value, mode = 'due', onPick }: Dat
   // Calendar: three months, Mon-first.
   const cal = box.querySelector<HTMLElement>('.cal')!;
   let month = selDate ? fromYmd(selDate) : t;
-  month = new Date(month.getFullYear(), month.getMonth(), 1);
+  month = new Date(month.getFullYear(), month.getMonth() - (mode === 'past' ? 1 : 0), 1);
   const drawCal = () => {
     let html = '';
     for (let k = 0; k < 2; k++) {
@@ -213,7 +221,7 @@ export function datePicker(anchor: Element, { value, mode = 'due', onPick }: Dat
       for (let d = 1; d <= days; d++) {
         const s = ymd(new Date(m.getFullYear(), m.getMonth(), d));
         const cls = [s < todayStr() && 'past', s === todayStr() && 'today', s === selDate && 'sel', counts[s] && 'has'].filter(Boolean).join(' ');
-        html += `<button class="${cls}" data-d="${s}" title="${counts[s] ? counts[s] + ' task(s)' : ''}">${d}</button>`;
+        html += `<button class="${cls}" data-d="${s}"${mode === 'past' && s > todayStr() ? ' disabled' : ''} title="${counts[s] ? counts[s] + ' task(s)' : ''}">${d}</button>`;
       }
       html += '</div>';
     }

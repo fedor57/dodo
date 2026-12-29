@@ -40,7 +40,8 @@ export interface DoneTask {
 
 type Cache = { version: number; read: Map<string, Promise<unknown>> };
 const caches = new WeakMap<Space, Cache>();
-function cached<T>(s: Space, key: string, fn: () => Promise<T>): Promise<T> {
+/** What was read for a question, until the Space is loaded again. */
+export function cached<T>(s: Space, key: string, fn: () => Promise<T>): Promise<T> {
   let c = caches.get(s);
   if (!c || c.version !== s.version) caches.set(s, c = { version: s.version, read: new Map() });
   let p = c.read.get(key) as Promise<T> | undefined;

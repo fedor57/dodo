@@ -3,6 +3,7 @@ import * as engine from '../../engine.ts';
 import { fail } from '../../errors.ts';
 import { findTask, projectAt, taskAt } from '../../engine.ts';
 import { archivedPath, archivedTask } from '../../archive.ts';
+import { linkTask } from '../../goals.ts';
 import { issueUrl } from '../../requests.ts';
 import { access, inScope } from '../../identity.ts';
 import { actor, commentText, DUE_RE, requestNo, short, taskFields } from '../input.ts';
@@ -23,7 +24,11 @@ export async function addTask(tx: Tx, data: Space['data'], s: Space, fields: Bod
 /** Create a task as its own commit ("Add task: ..."). */
 export async function createTask(user: User, s: Space, body: Body): Promise<ApiT.TaskResult> {
   const n = requestNo(body);
-  const path = await s.change(`Add task: ${short(body.title)}`, actor(user, body), (tx, data) => addTask(tx, data, s, body, n));
+  const path = await s.change(`Add task: ${short(body.title)}`, actor(user, body), async (tx, data) => {
+    const task = await addTask(tx, data, s, body, n);
+    if (body.goal) await linkTask(tx, data, String(body.goal), task);
+    return task;
+  });
   return taskOut(s, path);
 }
 

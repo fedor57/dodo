@@ -12,7 +12,8 @@ export interface ViewParams { space?: string; id?: string; from?: string; q?: st
 export type View =
   | { name: 'project' | 'task'; params: ViewParams & { space: string; id: string } }
   | { name: 'plan'; params: ViewParams & { space: string } }
-  | { name: 'today' | 'inbox' | 'upcoming' | 'search' | 'secretary' | 'problems' | 'review' | 'week' | 'messages' | 'settings'; params: ViewParams };
+  | { name: 'goal'; params: ViewParams & { space: string; id: string } }
+  | { name: 'today' | 'inbox' | 'upcoming' | 'search' | 'secretary' | 'problems' | 'review' | 'week' | 'messages' | 'settings' | 'goals'; params: ViewParams };
 
 export type Filter = 'all' | 'mine' | `space:${string}` | `person:${string}`;
 

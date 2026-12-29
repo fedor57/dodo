@@ -3,6 +3,7 @@ import { S, openTasks, treeOf, writable, multiSpace, problemCount } from './core
 import { esc, hash } from './markup.ts';
 import { icon } from './icons.ts';
 import { reviewItems, showingNow, myBoards, boardOf, boardHref } from './dashboard.ts';
+import { goalSpaces } from './goals.ts';
 import { boardKey, shownElsewhere } from '../shared/boards.ts';
 import type { Project } from '../shared/types.ts';
 
@@ -29,6 +30,7 @@ export function renderSidebar() {
     <button class="nav-item add" data-action="quick-add" style="width:100%"><span class="ic">${icon.plus(20)}</span><span class="label">Add</span></button>
     ${nav('#/search', icon.search(), 'Search', '', active('search'))}
     ${boards.map(b => nav(boardHref(b), b.view === 'family' ? icon.people() : icon.today(), esc(boards.length > 1 ? b.title : 'Board'), '', cur && boardKey(cur) === boardKey(b) ? ' active' : '')).join('')}
+    ${goalSpaces().map((s, _, all) => nav(`#/goals/${s.id}`, icon.star(18), all.length > 1 ? `Goals · ${esc(s.name)}` : 'Goals', '', active('goals', all.length > 1 ? { space: s.id } : {}))).join('')}
     ${nav('#/review', icon.inbox(), 'Review', { n: rv.inbox.length + rv.overdue.length + rv.ending.length || '', alert: rv.overdue.length > 0 }, active('review') || active('inbox'))}
     ${nav('#/upcoming', icon.upcoming(), 'Upcoming', '', active('upcoming'))}
     ${S.spaces.some(s => s.members.length > 1) ? nav('#/messages', icon.megaphone(), 'Messages', S.spaces.reduce((n, s) => n + (s.members.length > 1 ? showingNow(s).length : 0), 0) || '', active('messages')) : ''}

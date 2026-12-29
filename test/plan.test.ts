@@ -77,10 +77,8 @@ mon:
   - music/piano @evning
 fri:
   - Grandma arrives @18:00 ! -- train from York
-todo:
-  - Draft the board spec
-done:
-  - Pay council tax done 12-01
+planned: 2026-11-29
+goals: [piano, tidy-flat]
 `;
 
 test('plan file: round trip; unreadable lines move to comments when dodo writes it', () => {
@@ -88,18 +86,16 @@ test('plan file: round trip; unreadable lines move to comments when dodo writes 
   assert.equal(p.status, 'planned');
   assert.equal(p.days.mon!.length, 3);
   assert.ok(isBad(p.days.mon![2]!));
-  assert.equal(p.todo.length, 1);
+  assert.deepEqual([p.planned, p.goals], ['2026-11-29', ['piano', 'tidy-flat']]);
   assert.equal(serializePlan(p, '2026-12-04 10:00'), `status: planned
 note: Grandma stays Fri-Sun.
+planned: 2026-11-29
+goals: [piano, tidy-flat]
 mon:
   - music/piano-practice @evening 40m done 18:40
   - home/groceries +Alex skipped Ocado delivery tomorrow
 fri:
   - Grandma arrives @18:00 ! -- train from York
-todo:
-  - Draft the board spec
-done:
-  - Pay council tax done 12-01
 comments:
   - dodo, 2026-12-04 10:00: "could not read a line in mon (unknown slot @evning (slots: morning, after-school, evening)): music/piano @evning"
 `);
@@ -114,6 +110,7 @@ test('plan file: moving an item rewrites its lines', () => {
   assert.equal(rewritePlanTargets(text, 'music/piano', 'hobbies/piano'),
     'mon:\n  - hobbies/piano @evening\n  - music/piano-lesson\n  - "hobbies/piano skipped: ill"\n  - Play music/piano\n');
   assert.equal(rewritePlanTargets('mon:\n  - music/piano/scales\n', 'music', 'hobbies/music'), 'mon:\n  - hobbies/music/piano/scales\n');
+  assert.equal(rewritePlanTargets('goals:\n  - music\nmon:\n  - music practice\n', 'music', 'hobbies'), 'goals:\n  - music\nmon:\n  - music practice\n'); // a project's bare name is no link
 });
 
 test('messages: file round trip, `at` with a window', () => {
@@ -128,7 +125,7 @@ test('messages: file round trip, `at` with a window', () => {
 });
 
 const msg = (fields: Partial<BoardMessage>): BoardMessage => ({ space: 'family', id: 'messages/x', title: 'x', who: null, at: null, until: null, alert: null, by: null, notes: null, repeating: false, ...fields });
-const week = (days: Plan['days']): Plan => ({ space: 'family', period: '2026-12-W1', kind: 'week', exists: true, status: null, note: null, days, todo: [], doing: [], done: [], review: null, comments: [] });
+const week = (days: Plan['days']): Plan => ({ space: 'family', period: '2026-12-W1', kind: 'week', exists: true, status: null, note: null, days, planned: null, goals: [], review: null, comments: [] });
 const ids = (list: Showing[]) => list.map(x => x.message.id);
 
 test('messages: an alert from its time, for its minutes, while the message shows', () => {
@@ -223,8 +220,6 @@ test('plan ops: add, move, skip, done without a line, set; bad lines are refused
     { op: 'skip', list: 'wed', what: 'music/piano-practice', reason: 'concert' },
     { op: 'done', list: 'thu', what: 'Buy a cake +Ella', at: '9:05' },
     { op: 'set', note: 'Grandma stays Fri-Sun.' },
-    { op: 'add', list: 'todo', line: 'Draft the board spec' },
-    { op: 'done', list: 'todo', what: 'Draft the board spec' },
   ], NOW));
   assert.equal(planText(dir), `note: Grandma stays Fri-Sun.
 mon:
@@ -237,8 +232,6 @@ thu:
   - Buy a cake +Ella done 09:05
 fri:
   - Grandma arrives @18:00 ! -- train from York
-done:
-  - Draft the board spec done 12-01
 `);
   await assert.rejects(S.change('bad', me, (tx, d) => applyPlanOps(tx, d, '2026-12-W1', [{ op: 'add', list: 'mon', line: 'x @nowhere' }], NOW)), /operation 1 \(add\): line "x @nowhere": unknown slot/);
   await assert.rejects(S.change('bad', me, (tx, d) => applyPlanOps(tx, d, '2026-12', [{ op: 'add', list: 'mon', line: 'x' }], NOW)), /only in week files/);

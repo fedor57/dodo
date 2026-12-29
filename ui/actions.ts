@@ -8,7 +8,7 @@ import { nextDueDate } from '../shared/dates.ts';
 import type { Task, TaskFields, TaskResult, Due, DueDate } from '../shared/types.ts';
 
 /** A new task as sent to POST /api/tasks. */
-export type NewTask = TaskFields & { space: string };
+export type NewTask = TaskFields & { space: string; goal?: string };
 
 const url = (t: { space: string; id: string }) => `/api/tasks/${encodeURIComponent(t.space)}/${encodeURIComponent(t.id)}`;
 const nowIso = () => new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');

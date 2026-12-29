@@ -25,6 +25,11 @@
       "enum": ["off", "week"],
       "description": "Day planning: off (default), or week files with day lines (plan/2027-01-W1.yaml)"
     },
+    "goals": {
+      "type": "array",
+      "items": { "enum": ["week", "month", "season", "year"] },
+      "description": "The scales of goals in use (goals/, plan/); absent: no goals. Life needs no entry"
+    },
     "slots": {
       "type": "object",
       "description": "Slot name -> 'HH:MM-HH:MM', in display order (weekdays)",

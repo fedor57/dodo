@@ -1,18 +1,17 @@
-// Plan files: plan/<period>.yaml, one per week ("2026-12-W1": day lines and the week's goals), month
-// ("2026-12") or year ("2026"): goals in todo / doing / done (docs/storage-format.md, Plan files). Kept
-// forever: they are the history. A line dodo cannot read is kept as written; when dodo next writes
+// Plan files: plan/<period>.yaml, one per period (shared/rhythm.ts): the goals in focus in it, by file
+// name, and for a week also day lines (docs/storage-format.md, Plan files). Kept forever: they are the
+// history. A line dodo cannot read is kept as written; when dodo next writes
 // the file, it moves the line into `comments` with the reason, so nothing is lost and a person or
 // an agent can fix it.
 import { parseYaml, dumpYaml, isPlainObject } from '../yaml.ts';
-import { str, trimEnd, multiline, parseComments, commentsOut } from '../format.ts';
+import { names, normStamp, str, trimEnd, multiline, parseComments, commentsOut } from '../format.ts';
 import { parsePlanLine, formatPlanLine, isBad, type LineContext } from '../../shared/lines.ts';
 import { WEEKDAYS, periodKind, slotNames } from '../../shared/rhythm.ts';
 import type { Yaml, YamlMap, PlanFile, PlanEntry, SpaceFile, TaskComment } from '../types.ts';
 
-import { GOAL_COLUMNS } from '../../shared/types.ts';
-const PLAN_KEYS = ['status', 'note', ...WEEKDAYS, ...GOAL_COLUMNS, 'review', 'comments'];
+const PLAN_KEYS = ['status', 'note', 'planned', 'goals', ...WEEKDAYS, 'review', 'comments'];
 
-const LINE_KEYS: ReadonlySet<string> = new Set([...WEEKDAYS, ...GOAL_COLUMNS]);
+const LINE_KEYS: ReadonlySet<string> = new Set(WEEKDAYS);
 
 export const planPath = (period: string): string => `plan/${period}.yaml`;
 
@@ -47,12 +46,11 @@ export function parsePlan(text: string, period: string, ctx: LineContext = {}): 
   const y = parseYaml(text);
   const extra: YamlMap = {};
   for (const [k, v] of Object.entries(y)) if (!PLAN_KEYS.includes(k)) extra[k] = v;
-  const goalCtx = { members: ctx.members }; // goals have no slots
   const p: PlanFile = {
     path: planPath(period), period, extra,
     status: str(y.status), note: str(y.note) && trimEnd(y.note),
     days: {},
-    todo: entries(y.todo, goalCtx), doing: entries(y.doing, goalCtx), done: entries(y.done, goalCtx),
+    planned: normStamp(y.planned)?.slice(0, 10) ?? null, goals: names(y.goals),
     review: str(y.review) && trimEnd(y.review),
     comments: parseComments(y.comments),
   };
@@ -71,9 +69,8 @@ export function serializePlan(p: PlanFile, now: string): string {
     }
     return out.length ? out : null;
   };
-  const m: { [key: string]: Yaml } = { status: p.status, note: p.note && multiline(p.note) };
+  const m: { [key: string]: Yaml } = { status: p.status, note: p.note && multiline(p.note), planned: p.planned, goals: p.goals.length ? p.goals : null };
   for (const d of WEEKDAYS) m[d] = lines(p.days[d], d);
-  for (const c of GOAL_COLUMNS) m[c] = lines(p[c], c);
   m.review = p.review && multiline(p.review);
   for (const k of Object.keys(p.extra)) if (!(k in m)) m[k] = p.extra[k]!;
   const comments = [...p.comments, ...moved];
@@ -83,5 +80,5 @@ export function serializePlan(p: PlanFile, now: string): string {
 
 /** An empty plan file for a period. */
 export const emptyPlan = (period: string): PlanFile => ({
-  path: planPath(period), period, status: null, note: null, days: {}, todo: [], doing: [], done: [], review: null, comments: [], extra: {},
+  path: planPath(period), period, status: null, note: null, days: {}, planned: null, goals: [], review: null, comments: [], extra: {},
 });

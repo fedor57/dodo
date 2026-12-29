@@ -2,7 +2,7 @@
 // Paths are repo-relative with "/": a task is its file path without ".yaml", a project its folder.
 // The API shapes (shared/types.ts) are built from these in api/shape.ts.
 import type { Priority, Role, PlanEntry, BoardView } from '../shared/types.ts';
-import type { Weekday } from '../shared/rhythm.ts';
+import type { PeriodKind, Weekday } from '../shared/rhythm.ts';
 import type { Space } from './store.ts';
 import type { OAuth } from './oauth.ts';
 import type { Google, OwnGoogle } from './google.ts';
@@ -78,9 +78,9 @@ export interface TaskFile {
   extra: YamlMap;
 }
 
-/** A plan file: plan/<period>.yaml (docs/storage-format.md). A week has day lines and may
- * have goals; a month or a year has goals. Lines dodo cannot read are kept as written (BadLine)
- * and moved into `comments` the next time dodo writes the file. */
+/** A plan file: plan/<period>.yaml (docs/storage-format.md): the goals in focus in a period; a week
+ * may have day lines. Lines dodo cannot read are kept as written (BadLine) and moved into `comments`
+ * the next time dodo writes the file. */
 export interface PlanFile {
   path: string;
   /** "2026-12-W1", "2026-12", "2027-winter", "2026", "life" (shared/rhythm.ts) */
@@ -88,10 +88,26 @@ export interface PlanFile {
   status: string | null;
   note: string | null;
   days: Partial<Record<Weekday, PlanEntry[]>>;
-  todo: PlanEntry[];
-  doing: PlanEntry[];
-  done: PlanEntry[];
+  /** the date a person finished choosing the goals */
+  planned: string | null;
+  /** goals in focus, by file name, in display order */
+  goals: string[];
   review: string | null;
+  comments: TaskComment[];
+  extra: YamlMap;
+}
+
+/** goals/<name>.yaml: what a goal is (which period it is in focus in: the plan files) */
+export interface GoalFile {
+  /** "goals/<name>" */
+  path: string;
+  title: string;
+  /** the goals this one serves, by file name */
+  for: string[];
+  /** paths of the tasks and projects whose completions are its progress */
+  links: string[];
+  notes: string | null;
+  /** its history: "+ ..." is progress, "★ ..." a result, anything else a note */
   comments: TaskComment[];
   extra: YamlMap;
 }
@@ -197,6 +213,8 @@ export interface SpaceFile {
   color: string;
   timezone: string;
   plan: PlanMode;
+  /** the scales of goals in use, small to large; empty: no goals (life needs no entry) */
+  goals: PeriodKind[];
   /** the boards its member uses, in order: "name" (boards/<name>.yaml here) or "space/name" */
   boards: string[];
   /** slot name -> "HH:MM-HH:MM", in display order; slots_weekend for Saturday and Sunday */
@@ -216,6 +234,8 @@ export interface SpaceData {
   tasks: Task[];
   /** plan files by period */
   plans: Map<string, PlanFile>;
+  /** goals by path */
+  goals: Map<string, GoalFile>;
   /** messages by path */
   messages: Map<string, MessageFile>;
   /** calendar events by path */

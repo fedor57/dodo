@@ -8,6 +8,7 @@ import path from 'node:path';
 import { parseProject, parseSpace, rewriteLinks, uniqueSlug, stampToIso } from './format.ts';
 import { parseTask } from './kinds/task.ts';
 import { parsePlan, lineContext } from './kinds/plan.ts';
+import { parseGoal, GOALS } from './kinds/goal.ts';
 import { parseMessage, MESSAGES } from './kinds/message.ts';
 import { parseEvent, EVENTS } from './kinds/event.ts';
 import { parseBoard, BOARDS } from './kinds/board.ts';
@@ -16,7 +17,7 @@ import { periodKind } from '../shared/rhythm.ts';
 import { IssueRepo } from './github.ts';
 import { nowIso } from '../shared/model.ts';
 import type { Problem, Role, SyncState, TaskChange } from '../shared/types.ts';
-import type { Actor, BoardFile, Config, EventFile, MessageFile, PlanFile, Project, SpaceConfig, SpaceData, SpaceFile, Task } from './types.ts';
+import type { Actor, BoardFile, Config, EventFile, GoalFile, MessageFile, PlanFile, Project, SpaceConfig, SpaceData, SpaceFile, Task } from './types.ts';
 
 export type TokenFor = (repo: string) => Promise<string | null>;
 export interface SpaceOptions { gitAuthor?: { name: string; email: string } | undefined; tokenFor?: TokenFor | null | undefined }
@@ -207,6 +208,14 @@ export class Space {
       if (!e.isFile() || !e.name.endsWith('.yaml')) continue;
       try { plans.set(period, parsePlan(await readText(`plan/${e.name}`), period, ctx)); } catch (err) { problems.push({ file: `plan/${e.name}`, message: (err as Error).message }); }
     }
+    // Goals: goals/<name>.yaml.
+    const goals = new Map<string, GoalFile>();
+    for (const e of await list(GOALS)) {
+      if (!e.isFile() || !e.name.endsWith('.yaml')) continue;
+      const p = `${GOALS}/${e.name.slice(0, -5)}`;
+      if (!SAFE_NAME.test(e.name.slice(0, -5))) { problems.push({ file: `${p}.yaml`, message: 'unsupported characters in the file name (use letters, digits and "-")' }); continue; }
+      try { goals.set(p, parseGoal(await readText(p + '.yaml'), p)); } catch (err) { problems.push({ file: p + '.yaml', message: (err as Error).message }); }
+    }
     // Messages: messages/<name>.yaml.
     const messages = new Map<string, MessageFile>();
     for (const e of await list(MESSAGES)) {
@@ -231,7 +240,7 @@ export class Space {
       const name = e.name.slice(0, -5);
       try { boards.set(name, parseBoard(await readText(`${BOARDS}/${e.name}`), name)); } catch (err) { problems.push({ file: `${BOARDS}/${e.name}`, message: (err as Error).message }); }
     }
-    this.data = { space, projects, tasks, plans, messages, events, boards };
+    this.data = { space, projects, tasks, plans, goals, messages, events, boards };
     this.problems = problems;
     for (const x of problems) console.error(`[${this.id}] ${x.file}: ${x.message}`);
     this.version++;
@@ -505,7 +514,9 @@ export class Tx {
 // In a plan file, point list items "- <old>..." (and "- <old>/...") at the new path.
 export function rewritePlanTargets(text: string, from: string, to: string): string {
   const esc = from.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  return text.replace(new RegExp(`^(\\s*-\\s+["']?)${esc}(?=[\\s/"']|$)`, 'gm'), `$1${to}`);
+  // A top-level project's name alone ("music") is no link: only what is under it is. As a list item it
+  // is free text, or a goal's name in `goals:`.
+  return text.replace(new RegExp(`^(\\s*-\\s+["']?)${esc}(?=${from.includes('/') ? '[\\s/"\']|$' : '/'})`, 'gm'), `$1${to}`);
 }
 
 export async function openSpaces(config: Pick<Config, 'spaces'>, opts?: SpaceOptions): Promise<Space[]> {

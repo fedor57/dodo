@@ -26,6 +26,7 @@ import { stateRoutes } from './api/routes/state.ts';
 import { taskRoutes } from './api/routes/tasks.ts';
 import { completedRoutes } from './api/routes/completed.ts';
 import { batchRoutes } from './api/routes/batch.ts';
+import { goalRoutes } from './api/routes/goals.ts';
 import { planRoutes } from './api/routes/plans.ts';
 import { messageRoutes } from './api/routes/messages.ts';
 import { eventRoutes } from './api/routes/events.ts';
@@ -59,7 +60,7 @@ for (const s of spaces) s.onCommit = () => reminders.soon();
 new Lights(config.lights ?? []).listen(app.events);
 
 const router = createRouter();
-for (const routes of [stateRoutes, taskRoutes, completedRoutes, batchRoutes, planRoutes, messageRoutes, eventRoutes, projectRoutes, sectionRoutes, dueRoutes, issueRoutes, assistantRoutes, connectionRoutes, reminderRoutes]) routes(router); // never the app: a route has only its user (types.ts)
+for (const routes of [stateRoutes, taskRoutes, completedRoutes, batchRoutes, planRoutes, goalRoutes, messageRoutes, eventRoutes, projectRoutes, sectionRoutes, dueRoutes, issueRoutes, assistantRoutes, connectionRoutes, reminderRoutes]) routes(router); // never the app: a route has only its user (types.ts)
 
 await buildUiOnStart(app);
 

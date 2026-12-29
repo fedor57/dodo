@@ -21,7 +21,7 @@ function task(id: string, f: Partial<Task> & { who?: Task['who'] } = {}): Task {
 const due = (date: string) => ({ date, string: '', recurring: false });
 const lines = (...l: string[]): PlanLine[] => l.map(x => parsePlanLine(x) as PlanLine);
 function week(period: string, days: Partial<Record<typeof WEEKDAYS[number], PlanLine[]>>): Plan {
-  return { space: 'family', period, kind: 'week', exists: true, status: null, note: null, days, todo: [], doing: [], done: [], review: null, comments: [] };
+  return { space: 'family', period, kind: 'week', exists: true, status: null, note: null, days, planned: null, goals: [], review: null, comments: [] };
 }
 
 const tasks: Task[] = [
