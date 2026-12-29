@@ -152,7 +152,7 @@ come in this part of the day with "in 40 min", else the next one; nothing that s
 4 hours from now;
 must-dos: a deadline today, a `!` line, p1; the efforts planned for this part of the day; and what
 is left from a part that is over), **Today** (the parts of the day with a "now" line, past items
-as muted lines, then anytime to-dos and the overdue count) and **Coming**. Daily planning is
+as muted lines, then anytime to-dos, the overdue count and one box with the completed to-dos) and **Coming**. Daily planning is
 soft: an effort is planned for a part of the day, not a time (`slot: evening`, `@evening`). It waits
 in Today, is in Now while it is that part of the day, and stays there as left over when the part
 has passed undone. In the last part of the day, the to-dos nobody planned join Now too ("still

@@ -114,15 +114,15 @@ export function overdueOf(email: string | null, exclude: Set<string> = new Set()
     .sort((a, b) => keyDate(b)!.localeCompare(keyDate(a)!) || effectivePriority(a, t0) - effectivePriority(b, t0));
 }
 
-/** A box with list lines: what comes in the next days. */
-const comingBox = (title: string, lines: string[]) => (lines.length ? `<div class="box fit-item list-box"><div class="b-main"><div class="lb-title">${title}</div>${lines.join('')}</div></div>` : '');
+/** A box with list lines: what comes in the next days, what is completed. */
+const linesBox = (title: string, lines: string[]) => (lines.length ? `<div class="box fit-item list-box"><div class="b-main"><div class="lb-title">${title}</div>${lines.join('')}</div></div>` : '');
 /** The days after today as two boxes: Tomorrow (with times, no weekday), then Coming up (the
  * weekday, no times: the details have them). */
 const nextBoxes = (later: DayEntry[], who: boolean | 'always' = false): string[] => {
   const t1 = shift(todayStr(), 1), shown = later.filter(e => !e.continued);
   return [
-    comingBox('Tomorrow', shown.filter(e => e.date === t1).map(e => listLine(e, { day: false, who }))),
-    comingBox('Coming up', shown.filter(e => e.date > t1).map(e => listLine(e, { time: false, who }))),
+    linesBox('Tomorrow', shown.filter(e => e.date === t1).map(e => listLine(e, { day: false, who }))),
+    linesBox('Coming up', shown.filter(e => e.date > t1).map(e => listLine(e, { time: false, who }))),
   ];
 };
 /** The overdue tail as one box: the count, a link to the Overdue screen. Kept when the rest is cut. */
@@ -130,8 +130,8 @@ const overdueBox = (n: number) => (n ? `<a class="box fit-item keep overdue-box"
 
 /** A personal board (shared/today.ts): three lanes, left to right by how much they matter now.
  * Now: messages, what is on or next in this part of the day, must-dos, what is left from a part of the day that is over.
- * Today: the parts of the day (past ones as crossed-out lines), then anytime to-dos and the overdue
- * count. Coming: tomorrow and the rest of the week. Each lane is cut to the screen height; on a
+ * Today: the parts of the day (past ones as crossed-out lines), then anytime to-dos, the overdue
+ * count and a box of the completed ones. Coming: tomorrow and the rest of the week. Each lane is cut to the screen height; on a
  * phone the lanes scroll sideways. Across the board's Spaces: all of them, or those it names. */
 export function viewDashboard(b: BoardDef): string {
   shown.clear();
@@ -173,8 +173,9 @@ export function viewDashboard(b: BoardDef): string {
     }
     if (!marked) todayLane.push(`<div class="now-line fit-item"><span>${esc(now)}</span></div>`);
   }
-  if (L.anytime.length) todayLane.push(head('To do'), ...L.anytime.map(e => (e.done ? listLine(e, { day: false }) : box(e, { who: true }))));
-  todayLane.push(overdueBox(overdue.length));
+  const todo = L.anytime.filter(e => !e.done);
+  if (todo.length) todayLane.push(head('To do'), ...todo.map(e => box(e, { who: true })));
+  todayLane.push(overdueBox(overdue.length), linesBox('Completed', L.anytime.filter(e => e.done).map(e => listLine(e, { day: false }))));
   const coming = nextBoxes(later).filter(Boolean);
   // On a phone an empty lane is hidden (.lane.empty), so the sideways scroll has fewer stops; with
   // every lane empty, Today stays to say so.

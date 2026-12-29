@@ -547,6 +547,8 @@ mark { background: var(--accent-soft); color: inherit; border-radius: 2px; }
 .dl .dl-who { flex: none; color: var(--text3); font-size: 12px; }
 .dl.done .dl-title { color: var(--text3); }
 .dl .done-mark { align-self: center; }
+.dl .lock { color: var(--text3); margin-right: 4px; vertical-align: -1px; }
+.dl + .box { margin-top: 6px; }
 .dash-list { margin: 4px 0 10px; }
 .dash-empty { padding: 4px 0 8px; }
 
