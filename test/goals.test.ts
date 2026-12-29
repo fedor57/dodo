@@ -32,6 +32,9 @@ for (const add of [goalRoutes, stateRoutes, planRoutes, projectRoutes, sectionRo
 
 async function setup(t: TestContext, files: Record<string, string>) {
   t.mock.timers.enable({ apis: ['Date'], now: new Date('2027-02-10T12:00:00Z') });
+  const env = { ...process.env };
+  process.env.GIT_AUTHOR_DATE = process.env.GIT_COMMITTER_DATE = '2027-02-10T12:00:00Z'; // git has its own clock
+  t.after(() => { process.env = env; });
   const dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'dodo-goals-')), 'a');
   initSpace(dir, { name: 'T', owner: 'alex@example.com', ownerName: 'Alex' });
   fs.appendFileSync(path.join(dir, 'space.yaml'), 'goals: [week, month, season, year]\n');
@@ -388,4 +391,13 @@ test('tabs: periods with goals of their own; one that ended stays until the next
   assert.equal((await goals.goalsPage(s, '2027-01')).start, null);
   await plan('2027-02', { op: 'unfocus', goal: 'b' }, { op: 'set', planned: true }); // finished with none: nothing to show
   assert.deepEqual(tabs(), ['Spring (1)', 'Life (1)']);
+});
+
+test('a goal chosen ahead of its period counts from the day it was made', async t => {
+  const { marks, open } = await setup(t, {
+    'projects/tax/project.yaml': 'title: Tax\n', 'projects/tax/collect.yaml': 'title: Collect\ndone: 2027-02-10 09:00\n', 'projects/tax/older.yaml': 'title: Older\ndone: 2027-02-09 09:00\n',
+    'goals/taxes.yaml': goal('Taxes', 'links: ["[[projects/tax]]"]\n'), 'plan/2027-03.yaml': 'goals: [taxes]\n',
+  });
+  assert.deepEqual(await marks('taxes'), ['02-10 ✓ Collect']);
+  assert.equal((await open('taxes')).total.progress, 1);
 });

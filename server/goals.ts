@@ -103,15 +103,16 @@ const servedBy = (data: SpaceData, g: GoalFile): GoalRef[] => g.for.flatMap(n =>
 const goalsFor = (data: SpaceData, path: string): GoalFile[] => [...data.goals.values()].filter(g => g.for.includes(goalName(path)));
 
 // ---------- records ----------
-/** The day a goal's computed marks begin: the first day of the first period that has it in focus. Without
- * one (or in life, which has no first day): the day its file was made, or the first day of a goal for it. */
+/** The day a goal's computed marks begin: the first day of the first period that has it in focus, or the day its
+ * file was made when that is earlier (a goal chosen ahead). Without a period (or in life, which has no first day):
+ * the day it was made, or the first day of a goal for it. */
 async function startOf(s: Space, g: GoalFile, seen: string[] = []): Promise<string> {
   const first = periodsWith(s.data, g.path).filter(p => p !== 'life').map(p => rangeOf(p).from).sort()[0];
-  if (first) return first;
   const made = await cached(s, `made:${g.path}`, async () => {
     const at = (await s.git(['log', '--follow', '--format=%aI', '--', `${g.path}.yaml`]).catch(() => '')).split('\n').at(-1);
     return at ? localStamp(s.data.space.timezone, new Date(at)).slice(0, 10) : todayOf(s.data);
   });
+  if (first) return first < made ? first : made;
   const below = await Promise.all(goalsFor(s.data, g.path).filter(x => !seen.includes(x.path)).map(x => startOf(s, x, [...seen, g.path])));
   return [made, ...below].sort()[0]!;
 }

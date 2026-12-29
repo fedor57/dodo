@@ -267,7 +267,8 @@ comments:
   are in a linked project (also archived, repeating ones from their `ticks`, routines from day lines); linked calendar events,
   a mark per `done` day line, of a series also those of its moved occurrences; and
   results of goals that are `for` this one, one step up and no further. One item is one mark, however
-  many links lead to it. They count from the goal's first day: the start of its first period.
+  many links lead to it. They count from the goal's first day: the start of its first period,
+  or the day it was made, if earlier.
 - **Links to calendar events**: `"[[sources/calendar/family/2027-01-03-walk|Walk]]"`, with the title as last seen,
   since the calendar can delete an event. Then its marks stay. A renamed or moved event keeps its links.
 - **Links to other Spaces**: a goal in a Space of one person may link to tasks, projects and events of the other
