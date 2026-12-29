@@ -236,7 +236,9 @@ async function editDialog(space: string, g: GoalDetail): Promise<void> {
     if (!title) { q('title').focus(); return; }
     quiet(patch({ title, for: st.for, links: st.links.map(l => l.path), notes: q<HTMLTextAreaElement>('notes').value.trim() || null }).then(() => layer.close()));
   };
-  q('title').focus();
+  const title = q<HTMLInputElement>('title');
+  title.focus();
+  title.setSelectionRange(title.value.length, title.value.length);
 }
 
 /** Find a project or a task of the Space to link. */

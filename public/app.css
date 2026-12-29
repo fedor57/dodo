@@ -661,13 +661,13 @@ mark { background: var(--accent-soft); color: inherit; border-radius: 2px; }
 .g-for a:hover, .g-last a:hover { text-decoration: underline; }
 .g-line { display: flex; align-items: center; gap: 14px; margin-top: 10px; min-height: 28px; }
 .star-mark { display: inline-grid; place-items: center; flex: none; width: var(--size, 24px); height: var(--size, 24px); color: var(--star); }
-.star-mark svg { width: 100%; height: 100%; stroke: var(--bg); }
+.star-mark svg { width: 100%; height: 100%; overflow: visible; stroke: var(--bg); stroke-width: 3; paint-order: stroke; } /* the outline lies outside: a star is as tall as a circle */
 .goal-dialog .star-mark svg { stroke: var(--raised); }
 .note-mark { width: 6px; height: 6px; border-radius: 50%; background: var(--text3); display: inline-block; }
 .done-mark.count { font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .done-mark.count.long { font-size: 10px; }
 .stack { display: inline-flex; }
-.stack > * + * { margin-left: -15px; }
+.stack > * + * { margin-left: -11px; }
 .stack.stars > * + * { margin-left: -10px; }
 .stack .done-mark, .gm .done-mark { box-shadow: 0 0 0 1.5px var(--bg); }
 .goal-dialog .stack .done-mark, .goal-dialog .gm .done-mark { box-shadow: 0 0 0 1.5px var(--raised); }
@@ -723,14 +723,13 @@ textarea.goal-notes:focus { border-color: var(--border-focus); }
 button.r-text:hover { text-decoration: underline; text-decoration-color: var(--border-hover); text-underline-offset: 3px; }
 .g-rec.result .r-text { font-weight: 600; }
 .g-rec.note .r-text { color: var(--text2); }
-.r-side { color: var(--text3); font-size: 12px; line-height: 20px; white-space: nowrap; }
+.r-side { display: flex; align-items: center; gap: 4px; color: var(--text3); font-size: 12px; line-height: 20px; white-space: nowrap; }
 .r-side .src { display: inline-flex; align-items: center; gap: 3px; }
-.r-side .star-mark { vertical-align: -2px; }
 .r-raise { width: 24px; height: 20px; opacity: 0; color: var(--text3); }
 .g-rec:hover .r-raise, .r-raise:focus-visible { opacity: 1; }
 .r-raise:hover { color: var(--star); background: none; }
 @media (hover: none) { .r-raise { opacity: 1; } }
-.g-links { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; margin: 20px 0 16px; }
+.g-links { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; align-items: baseline; margin: 20px 0 16px; }
 .g-links dt { color: var(--text3); }
 .g-links dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 .g-links a { text-decoration: none; }

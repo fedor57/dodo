@@ -79,6 +79,28 @@ concern first, and an effort skipped once becomes one more red item. dodo turns 
 - **Re-planning is a session, not a nag**: weekly (sometimes daily), on a personal device, alone or
   with the LLM. The wall board is only for check-ins: see, tick, read.
 
+### Goals look back
+
+A goal is what a person focuses on now, by week, month, season, year or in life. The goals page
+answers one question: **what happened for this?** It is for a review done by hand, so it never shows
+a plan, a percentage or anything late.
+
+- **Facts, not plans.** A mark is something that happened: progress (a check) or a result (a star).
+  Most checks come by themselves, from completed tasks and projects linked to the goal; the rest is one
+  phrase. Whether something was a *result* is for the person to say, never computed.
+- **A goal and its period are two things.** The goal keeps its history; a period only lists what is in
+  focus. Letting a goal go is taking it off a list: nothing is failed or lost, and taking it up again
+  brings everything back.
+- **One step up.** A result below is progress above, and stops there: whether it is a result of the
+  larger goal too is again for the person. Goals don't climb scale by scale; a week's goal may serve
+  a year's directly.
+- **Each period is chosen.** Goals of the last period are shown as carried until kept or let go, and
+  nothing is written without a person. dodo does not remind, prompt or count skipped reviews.
+- **Not a heat map.** Counts are of one goal, never added up or ranked. Zero is shown plainly: an empty
+  line up to today.
+- Seasons and not quarters, since personal plans follow the weather and the school year. Goals are in
+  their own page, not on boards: a board is for acting today.
+
 ## 5. Each fact once (a DRY format)
 
 The files are meant to be edited by hand and by agents, so every fact has exactly one place, and

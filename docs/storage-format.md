@@ -2,7 +2,7 @@
 
 The files of a Space repo, for people and agents who edit them without the app. Why the format is
 this way (content only, each fact once): [product.md](product.md) §5. v3 since 2026-11-27; routines,
-plans, messages and calendar sources were added in December 2026 without a version change (files
+plans, messages, calendar sources and goals were added in December 2026 without a version change (files
 without them read as before).
 
 ## Goals
@@ -29,7 +29,8 @@ projects/
       dentist.yaml         # a task
       dentist/             # sub-tasks of dentist.yaml (same name, no project.yaml)
         xray.yaml
-plan/2026-12-W1.yaml       # a week's plan: day lines (and goals); also plan/2026-12.yaml, plan/2026.yaml
+plan/2026-12-W1.yaml       # a week: day lines and goals in focus; also plan/2026-12.yaml, plan/2026.yaml
+goals/learn-the-songs.yaml # a goal, one file each (optional)
 messages/cutlets.yaml      # a message for the family board, one file each
 boards/family.yaml         # a board: a view over Spaces (optional)
 sources/calendar/<cal>/    # calendar events, written only by the calendar sync
@@ -206,11 +207,6 @@ tue:
 fri:
   - Buy a cake for Grandma +Sam
   - Grandma arrives @18:00 ! -- train from York
-todo:
-  - Choose a summer camp -- [[projects/kids/summer-camp]]
-doing: []
-done:
-  - Pay council tax done 12-01
 ```
 
 A **day line** is one short string:
@@ -231,9 +227,49 @@ A **day line** is one short string:
 - Done is stored once: completing a line that points to a one-off task sets `done` on the task; the
   line gets `done` itself only for routines, messages, sources and free text.
 
-**Goals** (`todo`, `doing`, `done`) use the same syntax without slots; moving a goal is moving its
-line. A line dodo cannot read is kept as written; when dodo next writes the file it moves the line
-into `comments` with the reason.
+A line dodo cannot read is kept as written; when dodo next writes the file it moves the line into
+`comments` with the reason.
+
+**Goals in focus**, in any period, in a Space with `goals`:
+
+```yaml
+# plan/2027-02.yaml
+planned: 2027-02-01                     # the choosing is finished
+goals: [learn-the-songs, new-site]      # file names in goals/, in order
+review: Two songs are enough for now.   # notes on the period
+```
+
+Until a period has `planned`, the app also shows the goals of the last period of that kind that has
+any (for weeks: at most four weeks back), marked as carried. That is computed, never written.
+`plan/life.yaml` holds only `goals`.
+
+## Goal files: `goals/<name>.yaml`
+
+One file per goal, flat, named after its title. A goal says *what*; the plan files say *when* it is
+in focus. Why goals work this way: [product.md](product.md) §4.
+
+```yaml
+# goals/learn-the-songs.yaml
+title: Learn the songs
+for: [play-in-a-band]                   # goals this one serves, by file name; no loops
+links: ["[[projects/music/songs]]", "[[projects/music/buy-strings]]"]
+notes: Optional.
+comments:
+  - Alex, 2027-01-04 19:30: + Agreed the set list
+  - Alex, 2027-01-06 10:10: The third song may be too fast
+  - Alex, 2027-01-10 21:00: ★ First five songs ready
+  - Alex, 2027-01-12 18:00: ★ [[projects/music/first-gig]] First gig
+```
+
+- A comment that starts with `+ ` is **progress**, with `★ ` a **result**; any other is a note. A mark
+  that begins with a task's link stands in place of that task's own mark of the same day.
+- **Computed marks are never written.** Progress also comes from: completed tasks that are linked or
+  are in a linked project (also archived, repeating ones from `log/`, routines from day lines); and
+  results of goals that are `for` this one, one step up and no further. One item is one mark, however
+  many links lead to it. They count from the goal's first day: the start of its first period.
+- A goal has no scale, status or done date: its scale is that of the latest period that names it.
+- Renaming a goal rewrites `for` and the `goals:` lists; renaming, moving or archiving a task or
+  project rewrites `links`. Deleting a goal takes it out of both.
 
 ## Messages: `messages/<name>.yaml`
 
@@ -407,6 +443,7 @@ name: Family
 color: teal
 timezone: Europe/London
 plan: week             # off (default) | week: plan files with day lines
+goals: [week, month, season, year]  # the scales in use; absent: no goals. Life is always possible
 boards: [mine, family/home]  # primary Space only: the person's boards, in sidebar order
 slots:                 # named parts of a day, for `slot` and `@slot` (none: morning, day, evening)
   morning: 07:00-08:15
@@ -441,5 +478,6 @@ order: [home, money]
 - Every task and `project.yaml` parses; known keys only (unknown ones are a warning); dates, priority, `repeat`, `who`, `section` are valid.
 - Every folder under `projects/` with tasks has `project.yaml`, or is a sub-task folder of a sibling `.yaml`.
 - File names follow the slug rules (warning only).
+- Plan files are named by a period; goal names in `goals:` and `for` exist, and `for` has no loops.
 - Every `[[link]]` resolves to a live or archived item (a warning only: links to deleted or moved-away items stay as history).
 - `--fix` rewrites files in canonical form.

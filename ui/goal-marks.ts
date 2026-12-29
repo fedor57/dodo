@@ -7,7 +7,7 @@ import { addDays, fromYmd, MON_SHORT, ymd } from '../shared/dates.ts';
 import type { GoalRecord, MarkCount, MarkKind } from '../shared/types.ts';
 
 const SIZE = 24; // a circle and a star, px
-const STEP = 9; // how much of an overlapped circle shows
+const STEP = 13; // how much of an overlapped circle shows
 
 export const star = (size = SIZE): string => `<span class="star-mark" style="--size:${size}px" role="img" aria-label="Result">${icon.starFull(size)}</span>`;
 export const markIcon = (kind: MarkKind, size = SIZE): string => (kind === 'progress' ? doneMark(size) : kind === 'result' ? star(size) : '<span class="note-mark" role="img" aria-label="Note"></span>');
@@ -97,6 +97,7 @@ export function layoutLines(): void {
 /** "2 – 28 Feb": the days of a period. */
 export function rangeLabel(d: { from: string; to: string }): string {
   const a = fromYmd(d.from), b = fromYmd(d.to);
+  if (a.getFullYear() === b.getFullYear() && a.getMonth() !== b.getMonth()) return `${a.getDate()} ${MON_SHORT[a.getMonth()]} – ${dayLabel(d.to)}`;
   return a.getMonth() === b.getMonth() && a.getFullYear() === b.getFullYear() ? `${a.getDate()} – ${b.getDate()} ${MON_SHORT[b.getMonth()]}` : `${dayLabel(d.from)} – ${dayLabel(d.to)}`;
 }
 export const yesterday = (): string => ymd(addDays(fromYmd(todayStr()), -1));
