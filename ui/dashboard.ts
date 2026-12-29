@@ -3,11 +3,13 @@
 // this file lays them out with the building blocks: box, list line, message box.
 import { S, tkey, taskByKey, spaceOf, projectOf, writable, todayStr, memberName, openTasks, concerns, enc } from './core.ts';
 import { api, mutate } from './api.ts';
+import { dayLabel } from './goal-marks.ts';
 import { esc, mdInline, colorOf, doneMark } from './markup.ts';
 import { icon } from './icons.ts';
 import { el, menu, openLayer, toast } from './pickers.ts';
 import { completeTask, reopenTask } from './actions.ts';
 import { openDetail } from './detail.ts';
+import { goalsField, goalsFieldOf, goalSpacesOf } from './goal-edit.ts';
 import { taskRow, group } from './views.ts';
 import { assembleDay, boardWho, concernsMember, forAll, detailOf, dueNow, type DaySpace, type DayEntry } from '../shared/day.ts';
 import { addDays, fromYmd, ymd, WD_SHORT, WD_LONG, MON_SHORT } from '../shared/dates.ts';
@@ -15,7 +17,7 @@ import { effectivePriority } from '../shared/model.ts';
 import { alertText, currentMessages, messageFor, parseAlert, parseShow, type Showing } from '../shared/messages.ts';
 import { ALL_BOARD, boardKey, boardSpaceIds, boardsFor, findBoard, primarySpace, shownElsewhere } from '../shared/boards.ts';
 import { layoutToday, partOf, partsOf, startOf, type DayPart } from '../shared/today.ts';
-import type { BoardDef, BoardMessage, Task } from '../shared/types.ts';
+import type { BoardDef, BoardMessage, CalEvent, Task } from '../shared/types.ts';
 import type { SpaceMeta } from './core.ts';
 
 // ---------- data ----------
@@ -351,7 +353,7 @@ export function openEntry(elt: HTMLElement): void {
   const e = shown.get(elt.closest<HTMLElement>('[data-entry]')!.dataset.entry!);
   if (!e) return;
   if (e.task && e.mark.kind === 'task') { openDetail(e.task); return; } // its panel has the check circle
-  if (e.event) { eventDialog(e, elt); return; }
+  if (e.event) { eventDialog(e.space, e.event, { e, elt }); return; }
   const l = e.line, task = e.task;
   menu(elt, [
     { label: e.done ? 'Undo' : 'Done', icon: icon.check(16), onClick: () => toggleEntry(elt) },
@@ -361,18 +363,26 @@ export function openEntry(elt: HTMLElement): void {
   if (e.note) toast(e.note);
 }
 
-/** A calendar entry: done / undo for this occurrence (the circle), who it is for and a short name
- * for boards (the whole series; the calendar sync keeps them), and its links. Title, times and
- * place come from the calendar and are changed there. */
-function eventDialog(e: DayEntry, elt: HTMLElement): void {
-  const ev = e.event!, sp = spaceOf(e.space);
-  const ro = !writable(e.space);
+/** Open an event by its path, from a goal. */
+export function openEvent(space: string, path: string): void {
+  const ev = spaceOf(space)?.events.find(x => x.path === path);
+  if (ev) eventDialog(space, ev); else toast('This event is not in the calendar any more');
+}
+
+/** A calendar event: done / undo for the occurrence it was opened from (the circle; none when opened from a
+ * goal), who it is for and a short name for boards (the whole series; the calendar sync keeps them), and
+ * the goals it serves. Title, times and place come from the calendar and are changed there. */
+function eventDialog(space: string, ev: CalEvent, at?: { e: DayEntry; elt: HTMLElement }): void {
+  const sp = spaceOf(space), ro = !writable(space), l = at?.e.line;
+  const canSave = !ro || goalSpacesOf(space).some(s => writable(s.id));
+  // The occurrence it was opened from, else the event's own first day.
+  const e = at?.e ?? { date: ev.start.slice(0, 10), time: ev.start.slice(11) || null, until: ev.end, done: false };
   const freq = /FREQ=(\w+)/.exec(ev.repeat || '')?.[1];
-  const when = [`${dayName(e.date)}${e.time ? ` ${e.time}` : ''}${e.until && e.until.length > 10 && e.until.slice(0, 10) === e.date ? `–${e.until.slice(11, 16)}` : ''}`,
+  const when = [`${at ? dayName(e.date) : dayLabel(e.date)}${e.time ? ` ${e.time}` : ''}${e.until && e.until.length > 10 && e.until.slice(0, 10) === e.date ? `–${e.until.slice(11, 16)}` : ''}`,
     freq ? `repeats ${({ DAILY: 'daily', WEEKLY: 'weekly', MONTHLY: 'monthly', YEARLY: 'yearly' } as Record<string, string>)[freq] ?? freq.toLowerCase()}` : ''].filter(Boolean).join(' · ');
   const on = (email: string) => Array.isArray(ev.who) && ev.who.includes(email);
   const box = el(`<div class="modal dialog event-dialog">
-    <div class="ev-head"><button class="check pr4" data-r="done" ${ro ? 'disabled' : ''} aria-label="${e.done ? 'Done (undo)' : 'Mark done'}"><span class="ring${e.done ? ' done' : ''}">${icon.check(10)}</span></button>
+    <div class="ev-head">${at ? `<button class="check pr4" data-r="done" ${ro ? 'disabled' : ''} aria-label="${e.done ? 'Done (undo)' : 'Mark done'}"><span class="ring${e.done ? ' done' : ''}">${icon.check(10)}</span></button>` : icon.calendar(24)}
       <h2>${esc(ev.title)}</h2></div>
     <div class="faint ev-facts">${esc(when)}${ev.location ? `<br>${esc(ev.location)}` : ''}<br>Calendar: ${esc(ev.calendar)}</div>
     <div class="field"><span>Who</span><div class="people">
@@ -380,25 +390,27 @@ function eventDialog(e: DayEntry, elt: HTMLElement): void {
       ${(sp?.members ?? []).map(m => `<button class="person-toggle${on(m.email) ? ' on' : ''}" data-email="${esc(m.email)}" ${ro ? 'disabled' : ''}>${esc(m.name)}</button>`).join('')}</div>
       <span class="faint">For the whole series. Nobody selected: not decided.</span></div>
     <label class="field"><span>Short name for boards</span><input type="text" name="name" maxlength="60" value="${esc(ev.name || '')}" placeholder="${esc(ev.title)}" ${ro ? 'disabled' : ''}></label>
+    ${goalsField(space, 'Goals: a check on it is progress')}
     <div class="dialog-foot">${ev.url ? `<a class="btn secondary" href="${esc(ev.url)}" target="_blank" rel="noopener">Open in calendar</a>` : ''}
-      ${e.line && writable(e.line.space) ? `<button class="btn secondary" data-r="unplan">Remove from the plan</button>` : ''}
-      <span style="flex:1"></span><button class="btn secondary" data-r="cancel">Cancel</button>${ro ? '' : `<button class="btn primary" data-r="ok">Save</button>`}</div></div>`);
-  const layer = openLayer(box);
+      ${l && writable(l.space) ? `<button class="btn secondary" data-r="unplan">Remove from the plan</button>` : ''}
+      <span style="flex:1"></span><button class="btn secondary" data-r="cancel">Cancel</button>${canSave ? '<button class="btn primary" data-r="ok">Save</button>' : ''}</div></div>`);
+  const layer = openLayer(box), goals = goalsFieldOf(box, space, ev.path);
   const all = box.querySelector<HTMLElement>('[data-all]')!;
   const people = [...box.querySelectorAll<HTMLElement>('[data-email]')];
   all.onclick = () => { all.classList.toggle('on'); if (all.classList.contains('on')) people.forEach(b => b.classList.remove('on')); };
   people.forEach(b => { b.onclick = () => { b.classList.toggle('on'); all.classList.remove('on'); }; });
-  box.querySelector<HTMLElement>('[data-r=done]')!.onclick = () => { layer.close(); toggleEntry(elt); };
+  if (at) box.querySelector<HTMLElement>('[data-r=done]')!.onclick = () => { layer.close(); toggleEntry(at.elt); };
   box.querySelector<HTMLElement>('[data-r=cancel]')!.onclick = () => layer.close();
   const unplan = box.querySelector<HTMLElement>('[data-r=unplan]');
-  const l = e.line;
   if (unplan && l) unplan.onclick = () => { layer.close(); void mutate(null, () => api('POST', planUrl(l.space, l.period), { ops: [{ op: 'remove', list: l.list, index: l.index }] })); };
   const ok = box.querySelector<HTMLElement>('[data-r=ok]');
   if (ok) ok.onclick = async () => {
     const who = all.classList.contains('on') ? 'all' : people.filter(b => b.classList.contains('on')).map(b => b.dataset.email!);
     const name = box.querySelector<HTMLInputElement>('input[name=name]')!.value.trim();
     layer.close();
-    await mutate(null, () => api('PATCH', `/api/events/${enc(e.space)}`, { path: ev.path, who: Array.isArray(who) && !who.length ? null : who, name: name || null }));
+    const next = Array.isArray(who) && !who.length ? null : who;
+    if (!ro && (JSON.stringify(next) !== JSON.stringify(ev.who) || (name || null) !== ev.name)) await mutate(null, () => api('PATCH', `/api/events/${enc(space)}`, { path: ev.path, who: next, name: name || null }));
+    await goals.save(ev.path);
   };
 }
 

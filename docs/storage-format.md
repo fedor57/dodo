@@ -98,7 +98,7 @@ comments:
 | `remind` | Who gets a push on their phone, through their own Google Tasks (see Reminders): members' names, one by one. There is no `All`: `who: All` never wakes the whole family | none |
 | `remind_at` | When the push comes: `"HH:MM"` on the planned day, or `"YYYY-MM-DD HH:MM"` | see Reminders |
 | `google` | Written only by the reminders sync: each person's Google Tasks mirror, `{Alex: <Google task id>}` | none |
-| `source` | Where it came from: a URL, a word (`Todoist`, `email`), or `[[sources/…]]` links to the synced records it is the same thing as (the task claims them: they are not shown on their own) | none |
+| `source` | Where it came from: a URL, a word (`Todoist`, `email`) | none |
 | `done` | Date + time of completion. Present = completed | absent |
 | `created` | Only for items older than their file (see below) | from git |
 | `updated` | Only written by imports (see below) | from git |
@@ -262,12 +262,15 @@ comments:
 ```
 
 - A comment that starts with `+ ` is **progress**, with `★ ` a **result**; any other is a note. A mark
-  that begins with a task's link stands in place of that task's own mark of the same day.
+  that begins with the link of a task or an event stands in place of its own mark of the same day.
 - **Computed marks are never written.** Progress also comes from: completed tasks that are linked or
-  are in a linked project (also archived, repeating ones from their `ticks`, routines from day lines); and
+  are in a linked project (also archived, repeating ones from their `ticks`, routines from day lines); linked calendar events,
+  a mark per `done` day line, of a series also those of its moved occurrences; and
   results of goals that are `for` this one, one step up and no further. One item is one mark, however
   many links lead to it. They count from the goal's first day: the start of its first period.
-- **Links to other Spaces**: a goal in a Space of one person may link to tasks and projects of the other
+- **Links to calendar events**: `"[[sources/calendar/family/2027-01-03-walk|Walk]]"`, with the title as last seen,
+  since the calendar can delete an event. Then its marks stay. A renamed or moved event keeps its links.
+- **Links to other Spaces**: a goal in a Space of one person may link to tasks, projects and events of the other
   Spaces that person is in: `"[[family:projects/trips|Trips]]"`, the Space's id and the path, then the title
   as last seen (shown only when the task cannot be read). What anybody does there is progress. In a Space of
   several people such a link is ignored. Nothing is written to the other Space; a rename, a move or archiving there

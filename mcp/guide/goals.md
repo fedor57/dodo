@@ -3,7 +3,7 @@
 A goal is what a person focuses on now: this week, month, season, year, or in life. The Goals page looks **back**: it shows what happened for each goal, never what is planned. Only some Spaces have goals (`goals` in `dodo_overview` lists the scales).
 
 ## Facts, not plans
-- **Progress**: something was done for the goal. It comes by itself from completed tasks linked to the goal, from completed tasks of a linked project, and from the results of goals that are *for* this one. What happened outside dodo is recorded with `dodo_goal_mark`.
+- **Progress**: something was done for the goal. It comes by itself from completed tasks linked to the goal, from completed tasks of a linked project, from linked calendar events checked off on the board, and from the results of goals that are *for* this one. What happened outside dodo is recorded with `dodo_goal_mark`.
 - **Result**: what the goal is for was reached, all of it or a part. Record one **only when the person says it was a result**, and with their words on how it was met: ask if they did not say (also with `raise`: give `text`). Never conclude it from completed tasks; you may ask.
 - **Note**: a remark in the history, without a mark.
 - A result below is progress above, one step only. It takes a result in the upper goal to go further.
@@ -18,7 +18,8 @@ A goal is what a person focuses on now: this week, month, season, year, or in li
 
 ## Links
 - `for`: the goals this one serves, always written in the smaller goal; it may point to any larger scale, and to several goals.
-- `links`: tasks and projects whose completions count. A goal in the person's own Space may link to their other Spaces (`family:projects/trips`): work done there counts whoever did it, and `by` names someone else. The goal is private: never mention it in the other Space (titles, notes, comments, messages). Link a project when all work in it serves the goal, else single tasks.
+- `links`: tasks, projects and calendar events whose completions count. A goal in the person's own Space may link to their other Spaces (`family:projects/trips`): work done there counts whoever did it, and `by` names someone else. The goal is private: never mention it in the other Space (titles, notes, comments, messages). Link a project when all work in it serves the goal, else single tasks.
+- **An event is linked itself**, by its path from `dodo_list_events` (`family:sources/calendar/family/2027-01-03-walk`): it already has a title, a date, `who` and a check mark. Don't make a task that repeats an event; a task is for something to do besides being there (buy the tickets). A series counts once per checked occurrence. An event counts only when a person checks it, never because its day has passed. dodo cannot create events: when one was just added to the calendar, it can be linked after the next sync.
 - A task for a goal: `dodo_create_task` with `goal`. It is made and linked in one step, and lives with the other tasks from then on.
 - A life goal never ends and is not chosen anew: `dodo_goals_get` with scale `life` shows this season's marks by the goal they came from, and `in_focus_without_results`. Life goals come up only when the person asks about them.
 - A goal has one scale. A smaller piece of a large goal is a goal of its own that is `for` it.

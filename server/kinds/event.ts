@@ -8,6 +8,8 @@ import { parsePeople, peopleOut } from './task.ts';
 import type { Yaml, YamlMap, EventFile } from '../types.ts';
 
 export const EVENTS = 'sources/calendar';
+/** Is a path (or what a link leads to) a calendar event? */
+export const isEvent = (path: string): boolean => path.startsWith(`${EVENTS}/`);
 export const EVENT_KEYS = ['id', 'title', 'name', 'who', 'start', 'end', 'repeat', 'except', 'location', 'url'];
 
 /** text: the file; path: repo-relative without ".yaml" (sources/calendar/<calendar>/<name>). */

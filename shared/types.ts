@@ -421,8 +421,8 @@ export interface GoalTab {
   count: number;
 }
 
-/** One line of a goal's history: a comment, or a fact found elsewhere (a task done, a result of a
- * goal that is for this one). */
+/** One line of a goal's history: a comment, or a fact found elsewhere (a task or a calendar event
+ * done, a result of a goal that is for this one). */
 export interface GoalRecord {
   /** its time ("2027-01-10T21:00", or the date alone), with "~<what it came from>" or a number
    * when the time does not say which; stable while the record is not changed */
@@ -432,13 +432,15 @@ export interface GoalRecord {
   /** "HH:MM" */
   time: string | null;
   text: string;
-  from: 'comment' | 'task' | 'goal';
+  from: 'comment' | 'task' | 'event' | 'goal';
   /** a comment's */
   author?: string;
   /** a comment the signed-in person may change */
   own?: true;
   /** the task it came from, or a raised one: a comment that stands for the task's own mark */
   task?: { id: string; projectId: string; project: string; /** when it is in another Space */ space?: string };
+  /** the calendar event it came from (its path), or a raised one */
+  event?: { id: string; /** when it is in another Space */ space?: string };
   /** who did a task of another Space, when it was someone else */
   by?: string;
   /** the occurrence of a repeating task that was done, when it is of another day */
@@ -522,9 +524,9 @@ export interface GoalDetail extends GoalCard {
   total: MarkCount & { since: Ymd | null };
   /** everything, newest first, by the goal's periods */
   history: { period: string; label: string; records: GoalRecord[] }[];
-  /** the tasks and projects whose completions count; missing: no such file any more, or in a Space the
+  /** the tasks, projects and calendar events whose completions count; missing: no such file any more, or in a Space the
    * person is not in. path: as in GoalFields.links; space: when it is another one */
-  links: { path: string; space?: string; kind: 'project' | 'task' | 'missing'; title: string; done: boolean }[];
+  links: { path: string; space?: string; kind: 'project' | 'task' | 'event' | 'missing'; title: string; done: boolean }[];
   /** the goals that are for this one */
   movedBy: GoalRef[];
 }
@@ -533,7 +535,7 @@ export interface GoalFields {
   title?: string;
   /** goals it serves ("goals/<name>" or names) */
   for?: string[];
-  /** paths of tasks and projects; "<space>:<path>" for another Space (only from a Space of one person) */
+  /** paths of tasks, projects and calendar events; "<space>:<path>" for another Space (only from a Space of one person) */
   links?: string[];
   notes?: string | null;
 }

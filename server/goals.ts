@@ -10,7 +10,8 @@ import { doneBy, follow, reach, readVersion } from './cross.ts';
 import { projectAt, taskAt, todayIn } from './engine.ts';
 import { fail } from './errors.ts';
 import { localStamp, normStamp, rewriteLinks, slugify } from './format.ts';
-import { GOALS, goalName, goalPath, parseGoal, readRecord, serializeGoal, writeRecord } from './kinds/goal.ts';
+import { isEvent } from './kinds/event.ts';
+import { GOALS, goalName, goalPath, keepsTitle, parseGoal, readRecord, serializeGoal, writeRecord } from './kinds/goal.ts';
 import { emptyPlan, lineContext, parsePlan, planPath, serializePlan } from './kinds/plan.ts';
 import { parseTask } from './kinds/task.ts';
 import { addDays, fromYmd, ymd } from '../shared/dates.ts';
@@ -134,6 +135,23 @@ async function taskSource(from: Space, ref: string): Promise<NonNullable<GoalRec
   return { id: path, projectId, project: projectAt(s.data, projectId)?.title ?? baseOf(projectId), ...(s === from ? {} : { space: s.id }) };
 }
 
+/** What a record came from: a task or a calendar event (also one the calendar no longer has). */
+async function origin(from: Space, ref: string): Promise<Pick<GoalRecord, 'task' | 'event'>> {
+  const at = follow(from, ref);
+  if (at && isEvent(at.path)) return { event: { id: at.path, ...(at.s === from ? {} : { space: at.s.id }) } };
+  return await taskFile(from, ref) ? { task: await taskSource(from, ref) } : {};
+}
+/** The title of a linked task or event: as it is now, else as last seen. */
+async function titleOf(from: Space, g: GoalFile, ref: string): Promise<string | undefined> {
+  const at = follow(from, ref);
+  return (at?.s.data.events.get(at.path) ?? await taskFile(from, ref))?.title ?? g.titles[ref];
+}
+/** The events a link to one stands for: itself, and the occurrences of its series that were moved (files of their own). */
+function eventsOf(s: Space, path: string): string[] {
+  const id = s.data.events.get(path)?.id;
+  return [path, ...(id ? [...s.data.events.values()].filter(e => e.id.startsWith(`${id}#`)).map(e => e.path) : [])];
+}
+
 /** A linked path as a test for tasks: a project has every task it had, now or in the archive; a task only
  * itself and its sub-tasks (the same name in the archive may be an earlier one). */
 async function matcher(s: Space, link: string): Promise<(path: string) => boolean> {
@@ -178,8 +196,7 @@ async function readRecords(s: Space, g: GoalFile): Promise<GoalRecord[]> {
     if (r.task) raised.push({ key: `${r.task} ${date}`, time: c.at.slice(11) || null });
     out.push({
       id: ids[i]!, kind: r.kind, date, time: c.at.slice(11) || null, from: 'comment', author: c.author,
-      text: r.text || (r.task && (await taskFile(s, r.task))?.title) || r.text,
-      ...(r.task && await taskFile(s, r.task) ? { task: await taskSource(s, r.task) } : {}),
+      text: r.text || (r.task && await titleOf(s, g, r.task)) || r.text, ...(r.task ? await origin(s, r.task) : {}),
     });
   }
   const seen = new Set(out.map(r => r.id));
@@ -191,7 +208,7 @@ async function readRecords(s: Space, g: GoalFile): Promise<GoalRecord[]> {
     out.push({ id, ...r });
   };
   type Mark = { path: string; date: string; time: string | null; title: string; occurrence?: string; by?: string | null }; // path: as a link
-  const linked = g.links.flatMap(l => follow(s, l) ?? []);
+  const all = g.links.flatMap(l => follow(s, l) ?? []), linked = all.filter(l => !isEvent(l.path));
   const by = (o: Space, what: string, at: string) => (o === s ? null : doneBy(s, o, start, what, at));
   const done: Mark[] = [];
   const inRange = (date: string) => date >= start && date <= today;
@@ -204,20 +221,26 @@ async function readRecords(s: Space, g: GoalFile): Promise<GoalRecord[]> {
       if (inRange(date)) done.push({ path, date, time: x.at.slice(11) || null, title: t.title, by: await by(o, t.path, x.at), ...(x.due.slice(0, 10) === date ? {} : { occurrence: x.due }) });
     }
   }
-  // Routines: every `done` line of the week plans.
+  // Routines and calendar events: every `done` line of the week plans.
   const lines = new Set<string>(); // "<task> <date>"
-  for (const [o, links] of Map.groupBy(linked, l => l.s)) {
-    const tests = await Promise.all(links.map(l => matcher(o, l.path))), { pre } = links[0]!;
+  for (const [o, links] of Map.groupBy(all, l => l.s)) {
+    const tests = await Promise.all(links.filter(l => !isEvent(l.path)).map(l => matcher(o, l.path))), { pre } = links[0]!;
+    const events = new Map(links.filter(l => isEvent(l.path)).flatMap(l => eventsOf(o, l.path).map(p => [p, l.pre + l.path])));
     for (const p of o.data.plans.values()) {
       if (periodKind(p.period) !== 'week' || rangeOf(p.period).to < start) continue;
       const dates = weekDates(p.period);
       for (const [i, day] of WEEKDAYS.entries()) for (const l of p.days[day] ?? []) {
         if (isBad(l) || !l.done || !l.link || !inRange(dates[i]!)) continue;
-        const path = linkTarget(l.what);
+        const path = linkTarget(l.what), time = /^\d{2}:\d{2}$/.test(l.done) ? l.done : null;
+        if (events.has(path)) {
+          const title = await titleOf(s, g, pre + path) ?? g.titles[events.get(path)!] ?? baseOf(path);
+          done.push({ path: pre + path, by: await by(o, `plan/${p.period} ${l.what}`, l.done), date: dates[i]!, time, title });
+          continue;
+        }
         const file = tests.some(t => t(path)) ? await taskFile(o, path) : null;
         if (!file || !isRoutine(rhythmOf(file))) continue; // a one-off is done in its own file
         lines.add(`${pre}${path} ${dates[i]}`);
-        done.push({ path: pre + path, by: await by(o, `plan/${p.period} ${l.what}`, l.done), date: dates[i]!, time: /^\d{2}:\d{2}$/.test(l.done) ? l.done : null, title: file.title });
+        done.push({ path: pre + path, by: await by(o, `plan/${p.period} ${l.what}`, l.done), date: dates[i]!, time, title: file.title });
       }
     }
   }
@@ -234,14 +257,17 @@ async function readRecords(s: Space, g: GoalFile): Promise<GoalRecord[]> {
     const same = done.filter(d => `${d.path} ${d.date}` === r.key), hit = same.find(d => d.time === r.time) ?? same[0];
     if (hit) done.splice(done.indexOf(hit), 1);
   }
-  for (const d of done) add({ kind: 'progress', date: d.date, time: d.time, text: d.title, from: 'task', task: await taskSource(s, d.path), ...(d.occurrence ? { occurrence: d.occurrence } : {}), ...(d.by ? { by: d.by } : {}) }, d.path);
+  for (const d of done) {
+    const from = await origin(s, d.path);
+    add({ kind: 'progress', date: d.date, time: d.time, text: d.title, from: from.event ? 'event' : 'task', ...from, ...(d.occurrence ? { occurrence: d.occurrence } : {}), ...(d.by ? { by: d.by } : {}) }, d.path);
+  }
   // A result of a goal for this one is progress here: one step, it goes no further up.
   for (const x of goalsFor(data, g.path)) {
     const xids = commentIds(x.comments);
     for (const [i, c] of x.comments.entries()) {
       const r = readRecord(c.text), date = c.at.slice(0, 10);
       if (r.kind !== 'result' || !inRange(date)) continue;
-      const text = r.text || (r.task && (await taskFile(s, r.task))?.title) || '';
+      const text = r.text || (r.task && await titleOf(s, x, r.task)) || '';
       const period = periodsWith(data, x.path).findLast(p => rangeOf(p).from <= date && date <= rangeOf(p).to);
       const ref = refOf(data, x);
       add({ kind: 'progress', date, time: c.at.slice(11) || null, text: text ? `${x.title}: ${text}` : x.title, from: 'goal', goal: period ? { ...ref, period, label: periodLabel(period, today) } : ref }, `${x.path}@${xids[i]}`);
@@ -358,6 +384,10 @@ export async function goalsPage(s: Space, period: string): Promise<GoalsPage> {
   };
 }
 
+/** Was the event marked done, on any of its days? */
+const ticks = (data: SpaceData, path: string): boolean =>
+  [...data.plans.values()].some(p => Object.values(p.days).flat().some(l => !!l && !isBad(l) && !!l.done && l.link && linkTarget(l.what) === path));
+
 /** An open goal. asked: the period its line shows (one of its scale), default the current one or its last;
  * me: the signed-in person's name, whose comments they may change. */
 export async function goalOut(s: Space, ref: string, me: string, asked?: string): Promise<GoalDetail> {
@@ -375,8 +405,10 @@ export async function goalOut(s: Space, ref: string, me: string, asked?: string)
     history.at(-1)!.records.push(r.from === 'comment' && isOwn(data, r.author, me) ? { ...r, own: true } : r);
   }
   const links = await Promise.all(g.links.map(async (ref): Promise<GoalDetail['links'][number]> => {
-    const at = follow(s, ref), { space, path } = splitRef(ref), l = { path: ref, ...(space ? { space } : {}) }, title = g.titles[ref] ?? baseOf(path);
+    const at = follow(s, ref), { space, path } = splitRef(ref), l = { path: ref, ...(space ? { space } : {}) }, title = g.titles[ref] ?? baseOf(path), e = at?.s.data.events.get(path);
     if (!at) return { ...l, kind: 'missing', title, done: false };
+    if (e) return { ...l, kind: 'event', title: e.title, done: !e.repeat && ticks(at.s.data, path) };
+    if (isEvent(path)) return { ...l, kind: 'missing', title, done: false };
     const project = projectAt(at.s.data, path), t = project ? null : await taskFile(s, ref), home = archivedPath(path)?.home;
     if (project) return { ...l, kind: 'project', title: project.title, done: false };
     if (t) return { ...l, kind: 'task', title: t.title, done: !!t.done };
@@ -395,12 +427,12 @@ export async function goalOut(s: Space, ref: string, me: string, asked?: string)
 /** A goal's fields as the API gives them (text limits checked there). */
 export interface GoalPatch { title?: string; for?: string[]; links?: string[]; notes?: string | null }
 
-/** Links to other Spaces are written with the title they lead to now, or else the last one known. */
+/** Links to other Spaces and to calendar events are written with the title they lead to now, or else the last one known. */
 async function write(tx: Tx, g: GoalFile): Promise<void> {
   const titles: Record<string, string> = {};
   for (const l of g.links) {
-    if (!splitRef(l).space) continue;
-    const at = follow(tx.s, l), title = (at && projectAt(at.s.data, at.path)?.title) ?? (await taskFile(tx.s, l))?.title ?? g.titles[l];
+    if (!keepsTitle(l)) continue;
+    const at = follow(tx.s, l), title = (at && projectAt(at.s.data, at.path)?.title) ?? await titleOf(tx.s, g, l);
     if (title) titles[l] = title;
   }
   await tx.write(`${g.path}.yaml`, serializeGoal({ ...g, titles }));
@@ -415,8 +447,8 @@ async function checkedLink(tx: Tx, data: SpaceData, g: GoalFile, x: string): Pro
   const at = follow(tx.s, l);
   if (!at) fail(400, data.space.members.length === 1 ? `No such Space, or you are not in it: ${ref.space}` : `Only a goal in a Space of one person can link to another Space (${x}): the others here may not see it`);
   const { s, path } = at!, d = s === tx.s ? data : s.data;
-  const known = !!taskAt(d, path) || !!projectAt(d, path) || (!!archivedPath(path) && (await onDisk(s, `${path}.yaml`) || await onDisk(s, `${path}/project.yaml`)));
-  return known ? l : fail(400, `No such task or project in ${s === tx.s ? 'this Space' : s.id}: ${x} (a link is its path, like projects/home/fix-the-sink; in another Space <space>:<path>)`);
+  const known = d.events.has(path) || !!taskAt(d, path) || !!projectAt(d, path) || (!!archivedPath(path) && (await onDisk(s, `${path}.yaml`) || await onDisk(s, `${path}/project.yaml`)));
+  return known ? l : fail(400, `No such task, project or event in ${s === tx.s ? 'this Space' : s.id}: ${x} (a link is its path, like projects/home/fix-the-sink; in another Space <space>:<path>)`);
 }
 
 /** `for` and `links` as a file holds them: they exist, and no goal serves itself through others. */
@@ -577,9 +609,10 @@ export async function addMark(tx: Tx, data: SpaceData, ref: string, m: { author:
   const g = findGoal(data, ref);
   let at = m.at ? pastStamp(m.at, now) : now, task: string | null = null, { text } = m;
   if (m.raise) {
-    const r = (await recordsOf(tx.s, g)).find(x => x.id === m.raise && x.from === 'task') ?? fail(404, 'No such record of a task in this goal');
-    if (m.kind === 'note') fail(400, 'a task\'s mark can be raised to a result, not made a note');
-    ({ task, at, text } = { task: refTo(tx.s.id, r.task!.space ?? tx.s.id, r.task!.id), at: r.date + (r.time ? ` ${r.time}` : ''), text: text || r.text });
+    const r = (await recordsOf(tx.s, g)).find(x => x.id === m.raise && (x.task || x.event) && x.from !== 'comment') ?? fail(404, 'No such record of a task or an event in this goal');
+    if (m.kind === 'note') fail(400, 'the mark of a task or an event can be raised to a result, not made a note');
+    const from = (r.task ?? r.event)!;
+    ({ task, at, text } = { task: refTo(tx.s.id, from.space ?? tx.s.id, from.id), at: r.date + (r.time ? ` ${r.time}` : ''), text: text || r.text });
   }
   if (!text) return fail(400, 'text is required: what happened');
   await write(tx, { ...g, comments: sorted([...g.comments, { author: m.author, at, text: writeRecord({ kind: m.kind, task, text }) }]) });
@@ -588,7 +621,7 @@ export async function addMark(tx: Tx, data: SpaceData, ref: string, m: { author:
 
 function ownComment(data: SpaceData, g: GoalFile, record: string, me: string): number {
   const i = commentIds(g.comments).indexOf(record);
-  if (i < 0) fail(record.includes('~') ? 400 : 404, /~([^\s:/]+:)?(projects|inbox|archive)\//.test(record) ? 'This record comes from a task: change the task, or raise it to a result' : record.includes(`~${GOALS}/`) ? 'This record comes from another goal: change it there' : `No such record: ${record}`);
+  if (i < 0) fail(record.includes('~') ? 400 : 404, /~([^\s:/]+:)?(projects|inbox|archive|sources)\//.test(record) ? 'This record comes from a task or an event: change it there, or raise it to a result' : record.includes(`~${GOALS}/`) ? 'This record comes from another goal: change it there' : `No such record: ${record}`);
   if (!isOwn(data, g.comments[i]!.author, me)) fail(403, `Only ${g.comments[i]!.author} can change this record`);
   return i;
 }

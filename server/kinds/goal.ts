@@ -2,12 +2,16 @@
 // file says in which periods it is in focus. Its comments are its history, in the format tasks use.
 import { parseYaml, dumpYaml } from '../yaml.ts';
 import { commentsOut, multiline, names, parseComments, str, trimEnd, LINK_RE } from '../format.ts';
+import { isEvent } from './event.ts';
 import { splitRef } from '../../shared/ids.ts';
 import type { MarkKind } from '../../shared/types.ts';
 import type { GoalFile, Yaml, YamlMap } from '../types.ts';
 
 export const GOALS = 'goals';
 export const GOAL_KEYS = ['title', 'for', 'links', 'notes', 'comments'];
+
+/** Does a link carry the title it was last seen with? One that may stop leading anywhere without a change here. */
+export const keepsTitle = (link: string): boolean => { const { space, path } = splitRef(link); return !!space || isEvent(path); };
 
 /** "goals/x", "x" or "[[goals/x]]" -> "goals/x" */
 export const goalPath = (ref: string): string => {
@@ -22,7 +26,7 @@ export function parseGoal(text: string, path: string): GoalFile {
   const extra: YamlMap = {};
   for (const [k, v] of Object.entries(y)) if (!GOAL_KEYS.includes(k)) extra[k] = v;
   const titles: Record<string, string> = {};
-  for (const x of names(y.links)) for (const [, target = '', label] of x.matchAll(LINK_RE)) if (label && splitRef(target.trim()).space) titles[target.trim()] = label.slice(1).trim();
+  for (const x of names(y.links)) for (const [, target = '', label] of x.matchAll(LINK_RE)) if (label && keepsTitle(target.trim())) titles[target.trim()] = label.slice(1).trim();
   return {
     path, title: str(y.title)?.trim() || goalName(path),
     for: names(y.for).map(x => goalName(goalPath(x))),
@@ -43,14 +47,14 @@ export function serializeGoal(g: GoalFile): string {
 
 // ---------- a comment as a record ----------
 const SIGN: Record<MarkKind, string> = { progress: '+ ', result: '★ ', note: '' };
-const TASK_LINK = /^\[\[((?:[^\s:/[\]|]+:)?(?:inbox|projects|archive)\/[^\]|\n]+?)(?:\|[^\]\n]*)?\]\]\s*/;
+const ITEM_LINK = /^\[\[((?:[^\s:/[\]|]+:)?(?:inbox|projects|archive|sources)\/[^\]|\n]+?)(?:\|[^\]\n]*)?\]\]\s*/;
 
-/** task: the comment stands for this task's own mark of the same day (a raised one). */
+/** task: the comment stands for the own mark of this task or calendar event of the same day (a raised one). */
 export function readRecord(text: string): { kind: MarkKind; task: string | null; text: string } {
   const kind: MarkKind = /^\+\s/.test(text) ? 'progress' : /^★\uFE0F?(\s|$)/.test(text) ? 'result' : 'note';
   if (kind === 'note') return { kind, task: null, text };
   const rest = text.replace(/^(\+|★\uFE0F?)\s*/, '');
-  const link = TASK_LINK.exec(rest);
+  const link = ITEM_LINK.exec(rest);
   return { kind, task: link ? link[1]!.trim() : null, text: link ? rest.slice(link[0].length) : rest };
 }
 

@@ -78,8 +78,8 @@ async function remove(place: FormPlace, f: Form): Promise<void> {
     f.onDone(g);
     rerender();
     toast('Record deleted', { action: 'Undo', onAction: () => {
-      const at = r.date + (r.time ? ` ${r.time}` : '');
-      mark(f.space, f.goal, 'POST', { kind: r.kind, text: r.text, ...(r.task ? { raise: `${at.replace(' ', 'T')}~${refTo(f.space, r.task.space ?? f.space, r.task.id)}` } : { at }) }).catch(() => {});
+      const at = r.date + (r.time ? ` ${r.time}` : ''), from = r.task ?? r.event;
+      mark(f.space, f.goal, 'POST', { kind: r.kind, text: r.text, ...(from ? { raise: `${at.replace(' ', 'T')}~${refTo(f.space, from.space ?? f.space, from.id)}` } : { at }) }).catch(() => {});
     } });
   } catch { /* mutate has shown it */ }
 }

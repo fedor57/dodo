@@ -1,7 +1,7 @@
 // Ids of the API. Tasks and projects are repo paths; a section is "<project path>#<section name>"; a
 // link of a goal to another Space is "<space>:<path>" (docs/storage-format.md, Goal files).
 
-const CROSS = /^([^\s:/[\]|]+):((?:inbox|projects|archive|goals)(?:\/.+)?)$/;
+const CROSS = /^([^\s:/[\]|]+):((?:inbox|projects|archive|goals|sources)(?:\/.+)?)$/;
 /** A link's Space (null: the one it is written in) and the path in it. */
 export function splitRef(ref: string): { space: string | null; path: string } {
   const m = CROSS.exec(ref);

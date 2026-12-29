@@ -112,6 +112,14 @@ export function startsBetween(rule: string | null, start: string, from: string, 
   return out;
 }
 
+/** The first day from `from` on that the event starts on, within a year; null: none. */
+export function nextStart(rule: string | null, start: string, from: string, except: readonly string[] = []): string | null {
+  if (start >= from && startsOn(rule, start, start, except)) return start;
+  if (!rule) return null;
+  for (let x = fromYmd(from), n = 0; n <= 366; x = addDays(x, 1), n++) if (startsOn(rule, start, ymd(x), except)) return ymd(x);
+  return null;
+}
+
 /** Does the event start an occurrence on `from` or later? No upper limit: an endless rule always
  * does; a rule with UNTIL or COUNT is followed to its last occurrence. An unknown rule: only `start`. */
 export function occursFrom(rule: string | null, start: string, from: string, except: readonly string[] = []): boolean {

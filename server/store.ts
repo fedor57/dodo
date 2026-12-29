@@ -500,7 +500,7 @@ export class Tx {
   }
 
   async rewriteLinks(from: string, to: string): Promise<void> {
-    if (/^(inbox|projects|archive)\//.test(from)) this.moves.push({ from, to });
+    if (/^(inbox|projects|archive|sources)\//.test(from)) this.moves.push({ from, to });
     const files = await this.s.git(['grep', '-l', '--untracked', '-F', '-e', `[[${from}`]).catch(() => '');
     for (const f of files.split('\n').filter(Boolean)) {
       const text = await this.read(f);

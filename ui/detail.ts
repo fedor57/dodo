@@ -10,7 +10,7 @@ import { openLayer, el, datePicker, priorityMenu, projectPicker, menu, confirmDi
 import { SIZES } from '../shared/model.ts';
 import { updateTask, completeTask, reopenTask, tickAgain, deleteTask, moveTask, duplicateTask, copyLink, addTask } from './actions.ts';
 import { taskRow } from './views.ts';
-import { chipHtml, goalDialog, goalLock, goalMenu, goalSpacesOf, goalsProp, goalsServed, sameGoal, setGoalLink } from './goal-edit.ts';
+import { goalDialog, goalMenu, goalsField, goalsFieldOf, goalSpacesOf, goalsProp, goalsServed, setGoalLink } from './goal-edit.ts';
 import { refTo } from '../shared/ids.ts';
 import type { Layer } from './pickers.ts';
 import type { Task, Project, Section, Renamed, Size } from '../shared/types.ts';
@@ -279,7 +279,7 @@ export function projectDialog({ space, project = null, parentId = null }: { spac
     <label class="field"><span>Name</span><input type="text" name="name" value="${esc(p.name)}" maxlength="120" ${p.inbox ? 'disabled' : ''}></label>
     <label class="field"><span>Color</span><select name="color">${Object.keys(COLORS).map(c => `<option value="${c}" ${c === p.color ? 'selected' : ''}>${c.replace('_', ' ')}</option>`).join('')}</select></label>
     ${p.inbox ? '' : `<label class="field"><span>Parent project</span><select name="parentId"><option value="">No parent</option>${parents.map(({ p: x, depth }) => `<option value="${esc(x.id)}" ${x.id === p.parentId ? 'selected' : ''}>${'  '.repeat(depth)}${esc(x.name)}</option>`).join('')}</select></label>`}
-    ${goalSpacesOf(space).length ? '<div class="field"><span>Goals: completing its tasks is progress</span><div class="chips-row" data-r="goals"></div></div>' : ''}
+    ${goalsField(space, 'Goals: completing its tasks is progress')}
     <label class="check-field"><input type="checkbox" name="favorite" ${p.favorite ? 'checked' : ''}> Add to favorites</label>
     <div class="dialog-foot"><button class="btn secondary" data-r="cancel">Cancel</button><button class="btn primary" data-r="ok">${project ? 'Save' : 'Add'}</button></div></div>`);
   const layer = openLayer(box);
@@ -288,20 +288,7 @@ export function projectDialog({ space, project = null, parentId = null }: { spac
   const swatch = () => { f<HTMLSelectElement>('color').style.borderLeft = `6px solid ${colorOf(f<HTMLSelectElement>('color').value)}`; };
   f<HTMLSelectElement>('color').onchange = swatch; swatch();
   // Its goals: linked after the project is saved, by its id then.
-  const linked = p.id ? goalsServed(space, p.id).own : [], chosen = [...linked];
-  const goalChips = box.querySelector<HTMLElement>('[data-r=goals]');
-  const drawGoals = () => {
-    if (!goalChips) return;
-    goalChips.innerHTML = chosen.map((g, i) => chipHtml(goalLock(g, space) + esc(g.title), g.title, i, 'goal')).join('') + '<button type="button" class="chip-btn" data-x="add">+ Goal</button>';
-    goalChips.querySelectorAll<HTMLElement>('[data-x=goal]').forEach(b => { b.onclick = () => { chosen.splice(Number(b.dataset.i), 1); drawGoals(); }; });
-    goalChips.querySelector<HTMLElement>('[data-x=add]')!.onclick = e => goalMenu(e.currentTarget as Element, space, chosen, (goal, on) => { if (on) chosen.push(goal); else chosen.splice(chosen.findIndex(g => sameGoal(g, goal)), 1); drawGoals(); });
-  };
-  drawGoals();
-  const saveGoals = async (id: string) => {
-    const has = (list: typeof chosen, g: typeof chosen[number]) => list.some(x => sameGoal(x, g));
-    for (const g of linked) if (!has(chosen, g)) await setGoalLink(g, space, id, false);
-    for (const g of chosen) if (!has(linked, g)) await setGoalLink(g, space, id, true);
-  };
+  const goals = goalsFieldOf(box, space, p.id);
   f('name').focus();
   const save = async () => {
     const body: { name: string; color: string; favorite: boolean; parentId?: string | null } = { name: f('name').value.trim() || p.name, color: f<HTMLSelectElement>('color').value, favorite: f('favorite').checked };
@@ -310,12 +297,12 @@ export function projectDialog({ space, project = null, parentId = null }: { spac
     layer.close();
     if (project) {
       const res = await mutate(null, () => api<Project & { renamed?: Renamed }>('PATCH', `/api/projects/${enc(space)}/${enc(project.id)}`, body)); // p is project here
-      await saveGoals(res.id);
+      await goals.save(res.id);
       if (res?.renamed && location.hash === `#/project/${space}/${p.id}`) location.hash = `#/project/${res.renamed.to}`;
     }
     else {
       const res = await mutate(null, () => api<Project>('POST', '/api/projects', { space, ...body }));
-      await saveGoals(res.id);
+      await goals.save(res.id);
       location.hash = `#/project/${space}/${res.id}`;
     }
   };

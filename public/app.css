@@ -742,6 +742,8 @@ button.r-text:hover { text-decoration: underline; text-decoration-color: var(--b
 .g-links a { text-decoration: none; }
 .g-links a:hover, .as-link:hover { text-decoration: underline; }
 .as-link.done { color: var(--text3); }
+.add-links { display: inline-flex; gap: 12px; }
+.add-links:not(:first-child) { margin-left: 12px; }
 .field .chips-row { margin: 0; }
 @media (max-width: 767px) {
   .goal-top .tabs a { padding: 0 10px; }

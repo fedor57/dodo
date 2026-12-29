@@ -17,7 +17,7 @@ const refOut = (r: GoalRef) => prune({ id: r.id, title: r.title, period: r.perio
 const recordOut = (r: GoalRecord) => prune({
   record: r.id, date: r.time ? `${r.date} ${r.time}` : r.date, kind: r.kind, text: r.text, occurrence: dateOut(r.occurrence),
   from: r.from === 'comment' ? undefined : r.from === 'goal' ? `a result of ${r.goal?.id}${r.goal?.label ? ` (${r.goal.label})` : ''}` : undefined,
-  task: r.task && refTo('', r.task.space ?? '', r.task.id), project: r.task?.project, by: r.author ?? r.by,
+  task: r.task && refTo('', r.task.space ?? '', r.task.id), project: r.task?.project, event: r.event && refTo('', r.event.space ?? '', r.event.id), by: r.author ?? r.by,
 });
 const datesOut = (d: { from: string; to: string } | null) => (d ? `${d.from} to ${d.to}` : undefined);
 const cardOut = (g: GoalCard) => prune({
@@ -69,7 +69,7 @@ export function goalTools({ api, spaceFor, withRequest }: McpContext): Tool[] {
     },
     {
       name: 'dodo_goal_get',
-      description: 'One goal with everything: its whole history (newest first, by period), all counts, what it is for, the tasks and projects linked to it, the goals that are for it, notes.',
+      description: 'One goal with everything: its whole history (newest first, by period), all counts, what it is for, the tasks, projects and calendar events linked to it, the goals that are for it, notes.',
       inputSchema: { type: 'object', properties: { space: SPACE, goal: GOAL }, required: ['space', 'goal'] },
       async run(a: { space: string; goal: string }) { return detailOut(await api('GET /api/goals/:space/:id', await url(a.space, a.goal))); },
     },
@@ -80,7 +80,7 @@ export function goalTools({ api, spaceFor, withRequest }: McpContext): Tool[] {
         type: 'object', properties: {
           space: SPACE, goal: S('string', 'The id of the goal to change; none: a new one.'), title: S('string', 'The goal, in the person\'s words.'),
           for: { type: ['array', 'null'], items: { type: 'string' }, description: 'The goals this one serves, by id: any larger ones, several if so. The whole list; null or [] clears.' },
-          links: { type: ['array', 'null'], items: { type: 'string' }, description: 'Ids of tasks and projects whose completions count as its progress ("projects/music"). A goal in a Space of one person may link to the person\'s other Spaces: "<space>:projects/trips"; nobody there sees it. The whole list; null or [] clears.' },
+          links: { type: ['array', 'null'], items: { type: 'string' }, description: 'Ids of tasks and projects, and paths of calendar events (dodo_list_events), whose completions count as its progress ("projects/music"). A goal in a Space of one person may link to the person\'s other Spaces: "<space>:projects/trips"; nobody there sees it. The whole list; null or [] clears.' },
           notes: STR_OR_NULL('Markdown.'),
           scale: S('string', 'New goal: week, month, season, year or life: put in its current period.'), period: S('string', 'New goal: instead of scale, a period that has not ended, by its id.'), ...REQUEST,
         }, required: ['space'],
@@ -105,13 +105,13 @@ export function goalTools({ api, spaceFor, withRequest }: McpContext): Tool[] {
     },
     {
       name: 'dodo_goal_mark',
-      description: 'Record something that happened for a goal: text and kind. progress: something was done for it; result: what it is for was reached, all or a part, and only when the person says so; note: no mark, only in the history. Completed linked tasks and results of lower goals count by themselves: don\'t record them again. '
-        + 'With record (its id from dodo_goal_get): change that record, or with remove delete it. With raise (the id of a record that came from a task): make it a result; give text too: how it was met, in the person\'s words.',
+      description: 'Record something that happened for a goal: text and kind. progress: something was done for it; result: what it is for was reached, all or a part, and only when the person says so; note: no mark, only in the history. Completed linked tasks, checked linked events and results of lower goals count by themselves: don\'t record them again. '
+        + 'With record (its id from dodo_goal_get): change that record, or with remove delete it. With raise (the id of a record that came from a task or an event): make it a result; give text too: how it was met, in the person\'s words.',
       inputSchema: {
         type: 'object', properties: {
           space: SPACE, goal: GOAL, kind: S('string', `${MARK_KINDS.join(' | ')}; default progress`, { enum: [...MARK_KINDS] }), text: S('string', 'What happened, a phrase in the person\'s words.'),
           date: S('string', 'YYYY-MM-DD or YYYY-MM-DD HH:MM, past; default now.'), record: S('string', 'An existing record (a comment) to change.'), remove: S('boolean', 'With record: delete it.'),
-          raise: S('string', 'A record that came from a task, to stand as a result.'), ...REQUEST,
+          raise: S('string', 'A record that came from a task or an event, to stand as a result.'), ...REQUEST,
         }, required: ['space', 'goal'],
       },
       async run(a: { space: string; goal: string; kind?: MarkKind; text?: string; date?: string; record?: string; remove?: boolean; raise?: string } & RequestArg) {

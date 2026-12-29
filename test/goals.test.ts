@@ -218,7 +218,7 @@ test('names: a rename and a delete reach every list; loops and unknown names are
   await assert.rejects(update('a-tidy-flat', { for: ['b'] }), /for itself/);
   await assert.rejects(update('b', { for: ['b'] }), /for itself/);
   await assert.rejects(update('b', { for: ['nobody'] }), /No such goal/);
-  await assert.rejects(update('b', { links: ['projects/nothing'] }), /No such task or project/);
+  await assert.rejects(update('b', { links: ['projects/nothing'] }), /No such task, project or event/);
   valid();
   await s.change('x', me, (tx, d) => goals.deleteGoal(tx, d, 'a-tidy-flat', nowStamp(d)));
   assert.deepEqual([read('goals/b.yaml').includes('for:'), read('plan/2027-02.yaml')], [false, 'goals: [b]\n']);

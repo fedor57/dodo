@@ -1,5 +1,5 @@
-// The dialogs of goals: a goal (new or changed), the notes on a period, and linking: a goal to projects and
-// tasks, and from a task or a project to goals. A link is stored in the goal only (docs/storage-format.md);
+// The dialogs of goals: a goal (new or changed), the notes on a period, and linking: a goal to projects,
+// tasks and calendar events, and from one of those to goals. A link is stored in the goal only (docs/storage-format.md);
 // a goal in the person's own Space may link to their other Spaces, which do not hear of it.
 import { S, goalsOf, projectOf, spaceOf, todayStr, writable } from './core.ts';
 import { api, mutate } from './api.ts';
@@ -7,6 +7,8 @@ import { esc, hash } from './markup.ts';
 import { icon } from './icons.ts';
 import { el, menu, openLayer, popover, type Layer } from './pickers.ts';
 import { focusOps, goalHref, goalsUrl, goalUrl, openPeriods, periodHref, SCALE_NAME } from './goals.ts';
+import { dayLabel } from './goal-marks.ts';
+import { nextStart } from '../shared/recur.ts';
 import { periodLabel } from '../shared/rhythm.ts';
 import { refTo, splitRef } from '../shared/ids.ts';
 import type { GoalDetail, GoalFields, GoalLinks } from '../shared/types.ts';
@@ -34,7 +36,7 @@ export function goalDialog(space: string, g: GoalDetail | null, { period, links 
     <label class="field"><span>Goal</span><input type="text" data-k="title" maxlength="500" autocomplete="off" value="${esc(g?.title ?? '')}"></label>
     ${g ? '' : `<div class="g-again" data-k="again"></div><label class="field"><span>Period</span><select data-k="period">${periods.map(option).join('')}</select></label>`}
     <div class="field"><span>For a larger goal</span><div class="chips-row" data-k="for"></div></div>
-    <div class="field"><span>Linked projects and tasks: completing them is progress</span><div class="chips-row" data-k="links"></div></div>
+    <div class="field"><span>Linked projects, tasks and events: completing them is progress</span><div class="chips-row" data-k="links"></div></div>
     <label class="field"><span>Notes</span><textarea data-k="notes" rows="3" placeholder="How will you know it is met?">${esc(g?.notes ?? '')}</textarea></label>
     <div class="dialog-foot"><button class="btn secondary" data-k="cancel">Cancel</button><button class="btn primary" data-k="save">${g ? 'Save' : 'Add'}</button></div></div>`);
   const layer = openLayer(box);
@@ -42,7 +44,7 @@ export function goalDialog(space: string, g: GoalDetail | null, { period, links 
   const title = q<HTMLInputElement>('title'), when = () => q<HTMLSelectElement>('period').value;
   const drawChips = () => {
     q('for').innerHTML = st.for.map((id, i) => chip(all.find(x => x.id === id)?.title ?? id, i, 'for')).join('') + (all.length > st.for.length ? '<button class="chip-btn" data-x="add-for">+ Goal</button>' : '<span class="faint">No other goals yet</span>');
-    q('links').innerHTML = st.links.map((l, i) => chip(linkLabel(l), i, 'links')).join('') + '<button class="chip-btn" data-x="add-link">+ Project or task</button>';
+    q('links').innerHTML = st.links.map((l, i) => chip(linkLabel(l), i, 'links')).join('') + linkButtons(space, 'chip-btn', 'data-x="add-link"');
   };
   drawChips();
   const again = async (id: string) => { const p = when(); await focusOps(space, p, { op: 'focus', goal: id, rescale: true }); layer.close(); location.hash = periodHref(space, p); };
@@ -98,30 +100,43 @@ export function notesDialog(space: string, period: string, text: string): void {
   input.setSelectionRange(input.value.length, input.value.length);
 }
 
-/** Find projects or tasks to link a goal of `space` to: a few of both at once, all of them by typing. Of
- * the person's own Space first, then of their other ones; a goal of a shared Space stays in it. */
-export function linkPicker(anchor: Element, space: string, taken: string[], onPick: (l: Linked) => void): void {
-  const box = el('<div class="pp link-picker"><input placeholder="Find a project or a task" aria-label="Find a project or a task" autocomplete="off"><div class="list"></div></div>');
+const LINK_KINDS = [['project', 'Project'], ['task', 'Task'], ['event', 'Event']] as const;
+export type LinkKind = typeof LINK_KINDS[number][0];
+/** The Spaces a goal of `space` may link to: its own first, then the person's other ones; a goal of a shared Space stays in it. */
+const linkSpaces = (space: string) => [spaceOf(space)!, ...(ownSpace(space) ? S.spaces.filter(s => s.id !== space) : [])];
+/** A button for each kind of thing a goal can link to; events only where there is a calendar. */
+export const linkButtons = (space: string, cls: string, attr: string): string => LINK_KINDS.filter(([k]) => k !== 'event' || linkSpaces(space).some(s => s.events.length))
+  .map(([k, label]) => `<button type="button" class="${cls}" ${attr} data-kind="${k}">+ ${label}</button>`).join(' ');
+
+/** Find a project, a task or a calendar event to link a goal of `space` to: a few at once, all of them by typing. */
+export function linkPicker(anchor: HTMLElement, space: string, taken: string[], onPick: (l: Linked) => void): void {
+  const kind = anchor.dataset.kind as LinkKind, find = `Find ${kind === 'event' ? 'an' : 'a'} ${kind}`;
+  const box = el(`<div class="pp link-picker"><input placeholder="${find}" aria-label="${find}" autocomplete="off"><div class="list"></div></div>`);
   const input = box.querySelector('input')!, list = box.querySelector<HTMLElement>('.list')!;
-  const spaces = [spaceOf(space)!, ...(ownSpace(space) ? S.spaces.filter(s => s.id !== space) : [])], several = spaces.length > 1;
-  const free = (x: { space: string; id: string }) => !taken.includes(refTo(space, x.space, x.id));
-  const projects = S.projects.filter(free);
-  const tasks = S.tasks.filter(free).sort((a, b) => Number(!!a.done) - Number(!!b.done) || (b.updated ?? '').localeCompare(a.updated ?? ''));
-  let hits: Linked[] = [];
+  const spaces = linkSpaces(space), several = spaces.length > 1, today = todayStr();
+  interface Row extends Linked { icon: string; right: string; /** found only by typing */ rest?: boolean }
+  const rowsOf = (id: string): Row[] => {
+    const row = (path: string, title: string, icon: string, right = '', rest = false): Row => ({ path: refTo(space, id, path), title, icon, right, rest });
+    if (kind === 'project') return S.projects.filter(p => p.space === id).map(p => row(p.id, p.name, p.inbox ? icon.inbox(14) : hash(p.color, 14)));
+    if (kind === 'task') return S.tasks.filter(t => t.space === id).sort((a, b) => Number(!!a.done) - Number(!!b.done) || (b.updated ?? '').localeCompare(a.updated ?? ''))
+      .map(t => row(t.id, t.title, icon.check(14), esc(projectOf(id, t.projectId)?.name ?? ''), !!t.done));
+    // Events: what comes next first, then what has been, the latest first.
+    return spaceOf(id)!.events.map(e => { const first = e.start.slice(0, 10), next = nextStart(e.repeat, first, today, e.except); return { e, next, day: next ?? first }; })
+      .sort((a, b) => Number(!a.next) - Number(!b.next) || (a.next ? a.day.localeCompare(b.day) : b.day.localeCompare(a.day)))
+      .map(({ e, day }) => row(e.path, e.title, icon.calendar(14), `${e.repeat ? `${icon.repeat(12)} ` : ''}${esc(dayLabel(day))}`));
+  };
+  const groups = spaces.map(s => ({ name: s.name, rows: rowsOf(s.id).filter(r => !taken.includes(r.path)) }));
+  let hits: Row[] = [];
   let layer: Layer;
-  const pick = (h: Linked) => { layer.close('pick'); onPick(h); };
+  const pick = (h: Row) => { layer.close('pick'); onPick({ path: h.path, title: h.title }); };
   const show = () => {
-    const words = input.value.toLowerCase().split(/\s+/).filter(Boolean), has = (s: string) => words.every(w => s.toLowerCase().includes(w));
-    const n = words.length ? 20 : several ? 3 : 6;
+    const words = input.value.toLowerCase().split(/\s+/).filter(Boolean);
+    const n = words.length ? 20 : several ? 5 : 10;
     hits = [];
-    const add = (x: { space: string; id: string }, title: string) => hits.push({ path: refTo(space, x.space, x.id), title }) - 1;
-    const item = (html: string, i: number) => `<button class="menu-item${i ? '' : ' kbd'}" data-i="${i}">${html}</button>`;
-    const more = (k: number) => (k > n ? `<div class="faint more">${k - n} more: type to find</div>` : '');
-    list.innerHTML = spaces.map(({ id, name }) => {
-      const ps = projects.filter(p => p.space === id && has(p.name)), ts = tasks.filter(t => t.space === id && has(t.title) && (words.length || !t.done));
-      const label = (kind: string) => `<div class="menu-label">${several ? `${esc(name)}: ${kind.toLowerCase()}` : kind}</div>`;
-      return (ps.length ? `${label('Projects')}${ps.slice(0, n).map(p => item(`${p.inbox ? icon.inbox(14) : hash(p.color, 14)}<span>${esc(p.name)}</span>`, add(p, p.name))).join('')}${more(ps.length)}` : '')
-        + (ts.length ? `${label('Tasks')}${ts.slice(0, n).map(t => item(`${icon.check(14)}<span>${esc(t.title)}</span><span class="right">${esc(projectOf(id, t.projectId)?.name ?? '')}</span>`, add(t, t.title))).join('')}${more(ts.length)}` : '');
+    list.innerHTML = groups.map(({ name, rows }) => {
+      const found = rows.filter(r => (words.length || !r.rest) && words.every(w => r.title.toLowerCase().includes(w)));
+      if (!found.length) return '';
+      return `${several ? `<div class="menu-label">${esc(name)}</div>` : ''}${found.slice(0, n).map(r => { const i = hits.push(r) - 1; return `<button class="menu-item${i ? '' : ' kbd'}" data-i="${i}">${r.icon}<span>${esc(r.title)}</span><span class="right">${r.right}</span></button>`; }).join('')}${found.length > n ? `<div class="faint more">${found.length - n} more: type to find</div>` : ''}`;
     }).join('') || '<div class="menu-label">Nothing found</div>';
     list.querySelectorAll<HTMLElement>('[data-i]').forEach(b => { b.onclick = () => pick(hits[Number(b.dataset.i)]!); });
   };
@@ -132,11 +147,11 @@ export function linkPicker(anchor: Element, space: string, taken: string[], onPi
   input.focus();
 }
 
-// ---------- from a task or a project ----------
+// ---------- from a task, a project or an event ----------
 const ownSpace = (id: string): boolean => spaceOf(id)?.members.length === 1;
 /** The Spaces whose goals may link to things in `space`: itself, and the person's own. */
 export const goalSpacesOf = (space: string) => S.spaces.filter(s => s.goals.length && (s.id === space || ownSpace(s.id))).sort((a, b) => Number(b.id === space) - Number(a.id === space));
-/** A goal as a task or project of some Space sees it: `space` is the goal's. */
+/** A goal as a task, project or event of some Space sees it: `space` is the goal's. */
 export type LinkingGoal = GoalLinks & { space: string };
 const goalsFor = (space: string): LinkingGoal[] => goalSpacesOf(space).flatMap(s => goalsOf(s.id).map(g => ({ ...g, space: s.id })));
 export const sameGoal = (a: LinkingGoal, b: LinkingGoal): boolean => a.space === b.space && a.id === b.id;
@@ -149,7 +164,7 @@ export function goalsServed(space: string, path: string) {
   return { own, through: all.filter(g => !own.includes(g) && g.links.some(l => ref(g).startsWith(l + '/'))) };
 }
 
-/** Link or unlink a task or a project of `space`. */
+/** Link or unlink a task, a project or an event of `space`. */
 export function setGoalLink(goal: LinkingGoal, space: string, path: string, on: boolean): Promise<unknown> {
   const ref = refTo(goal.space, space, path);
   const links = (goalsOf(goal.space).find(g => g.id === goal.id)?.links ?? []).filter(l => l !== ref);
@@ -168,6 +183,25 @@ export function goalMenu(anchor: Element, space: string, chosen: LinkingGoal[], 
     }),
     ...(onNew && spaces.length ? ['-' as const, ...spaces.map(s => ({ label: spaces.length > 1 ? `New goal in ${s.name}…` : 'New goal…', icon: icon.plus(16), onClick: () => onNew(s.id) }))] : []),
   ]);
+}
+
+/** The Goals field of a dialog that is saved as a whole (a project, an event), and its part in the saving. path: of one that exists. */
+export const goalsField = (space: string, label: string): string => (goalSpacesOf(space).length ? `<div class="field"><span>${label}</span><div class="chips-row" data-r="goals"></div></div>` : '');
+export function goalsFieldOf(box: HTMLElement, space: string, path?: string): { save: (path: string) => Promise<void> } {
+  const linked = path ? goalsServed(space, path).own : [], chosen = [...linked];
+  const chips = box.querySelector<HTMLElement>('[data-r=goals]');
+  const draw = () => {
+    if (!chips) return;
+    chips.innerHTML = chosen.map((g, i) => chipHtml(goalLock(g, space) + esc(g.title), g.title, i, 'goal')).join('') + '<button type="button" class="chip-btn" data-x="add">+ Goal</button>';
+    chips.querySelectorAll<HTMLElement>('[data-x=goal]').forEach(b => { b.onclick = () => { chosen.splice(Number(b.dataset.i), 1); draw(); }; });
+    chips.querySelector<HTMLElement>('[data-x=add]')!.onclick = e => goalMenu(e.currentTarget as Element, space, chosen, (goal, on) => { if (on) chosen.push(goal); else chosen.splice(chosen.findIndex(g => sameGoal(g, goal)), 1); draw(); });
+  };
+  draw();
+  const has = (list: LinkingGoal[], g: LinkingGoal) => list.some(x => sameGoal(x, g));
+  return { save: async at => {
+    for (const g of linked) if (!has(chosen, g)) await setGoalLink(g, space, at, false);
+    for (const g of chosen) if (!has(linked, g)) await setGoalLink(g, space, at, true);
+  } };
 }
 
 /** The Goals property of a task's dialog. */

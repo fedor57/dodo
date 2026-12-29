@@ -8,7 +8,8 @@ import { confirmDialog, el, menu, openLayer, toast, type Layer, type MenuItem } 
 import { beforeStack, dayLabel, layoutLines, markIcon, markLine, star } from './goal-marks.ts';
 import { formGoal, formHtml, startForm, stopForm } from './goal-form.ts';
 import { focusOps, goalHref, goalRefs as refs, goalsUrl, goalUrl, SCALE_NAME } from './goals.ts';
-import { goalDialog, linkPicker } from './goal-edit.ts';
+import { goalDialog, linkButtons, linkPicker } from './goal-edit.ts';
+import { openEvent } from './dashboard.ts';
 import { openCompleted } from './completed.ts';
 import { openQuickAdd } from './quickadd-ui.ts';
 import { refTo, splitRef } from '../shared/ids.ts';
@@ -73,6 +74,7 @@ async function load(): Promise<void> {
 afterRender.add(() => { layoutLines(); if (open && open.tag !== tagNow()) void load(); });
 
 const sourceOf = (g: GoalDetail, r: GoalRecord): string => (r.from === 'goal' ? `<span class="src">${star(13)} ${esc(r.goal?.label ?? '')}</span>`
+  : r.event ? `<span class="src">event${r.event.space ? ` in ${esc(spaceOf(r.event.space)?.name ?? r.event.space)}` : ''}${r.by ? `, ${esc(r.by)}` : ''}</span>`
   : r.task ? `<span class="src">${g.links.some(l => l.path === refTo(g.space, r.task!.space ?? g.space, r.task!.id)) ? 'task' : esc(r.task.project)}${r.task.space ? ` in ${esc(spaceOf(r.task.space)?.name ?? r.task.space)}` : ''}${r.by ? `, ${esc(r.by)}` : ''}</span>` : '');
 
 function recordRow(g: GoalDetail, r: GoalRecord, ro: boolean, hl: Set<string>): string {
@@ -81,7 +83,7 @@ function recordRow(g: GoalDetail, r: GoalRecord, ro: boolean, hl: Set<string>): 
   const tap = r.from === 'comment' ? r.own && !ro : true;
   return `<div class="g-rec ${r.kind}${hl.has(r.id) ? ' hl' : ''}" data-record="${esc(r.id)}"><span class="r-mark">${markIcon(r.kind, 20)}</span>
     ${tap ? `<button class="r-text" data-g="record">` : '<div class="r-text">'}${mdInline(r.text, { links: !tap })}${tap ? '</button>' : '</div>'}
-    <span class="r-side">${r.from === 'task' && !ro && !editing ? '<button class="quiet-link r-raise" data-g="raise" title="More than progress: say what was reached">A result…</button>' : ''}${sourceOf(g, r)}${sourceOf(g, r) ? ' · ' : ''}${esc(dayLabel(r.date))}${r.occurrence ? `, for ${esc(occurrenceLabel(r.occurrence))}` : ''}</span></div>${editing ? `<div class="g-rec editing">${formHtml('edit')}</div>` : ''}`;
+    <span class="r-side">${(r.from === 'task' || r.from === 'event') && !ro && !editing ? '<button class="quiet-link r-raise" data-g="raise" title="More than progress: say what was reached">A result…</button>' : ''}${sourceOf(g, r)}${sourceOf(g, r) ? ' · ' : ''}${esc(dayLabel(r.date))}${r.occurrence ? `, for ${esc(occurrenceLabel(r.occurrence))}` : ''}</span></div>${editing ? `<div class="g-rec editing">${formHtml('edit')}</div>` : ''}`;
 }
 
 function highlighted(g: GoalDetail, s: Show): Set<string> {
@@ -107,6 +109,7 @@ function draw(): void {
     const where = l.space ? ` <span class="faint">in ${esc(spaceOf(l.space)?.name ?? l.space)}</span>` : '';
     return (p ? `<a href="#/project/${esc(at)}/${esc(p.id)}">${p.inbox ? icon.inbox(13) : hash(p.color, 14)} ${esc(l.title)}</a>`
       : l.kind === 'task' ? `<button class="as-link${l.done ? ' done' : ''}" data-g="task" data-space="${esc(at)}" data-id="${esc(path)}">${esc(l.title)}</button>`
+      : l.kind === 'event' ? `<button class="as-link${l.done ? ' done' : ''}" data-g="event" data-space="${esc(at)}" data-id="${esc(path)}">${icon.calendar(13)} ${esc(l.title)}</button>`
       : `<span class="faint" title="${l.kind === 'project' ? 'Deleted project' : l.space ? 'Deleted, or you cannot open it any more' : 'It is not there any more'}">${esc(l.title)}${l.kind === 'missing' && l.space ? ' (not available)' : ''}</span>`) + where;
   };
   box.innerHTML = `
@@ -120,7 +123,7 @@ function draw(): void {
     ${ro ? '' : formGoal('open') ? formHtml('open') : '<button class="text-link" data-g="new">Record what happened…</button>'}
     <div class="g-history">${g.history.map(h => `<h3>${esc(h.label)}</h3>${h.records.map(r => recordRow(g, r, ro, hl)).join('')}`).join('')}</div>
     <dl class="g-links">
-      ${g.links.length || !ro ? `<dt>Linked</dt><dd>${g.links.map(link).join(' · ')}${ro ? '' : ` <button class="quiet-link" data-g="link">${g.links.length ? '+' : 'Link a project or a task…'}</button>`}</dd>` : ''}
+      ${g.links.length || !ro ? `<dt>Linked</dt><dd>${g.links.map(link).join(' · ')}${ro ? '' : `<span class="add-links">${linkButtons(space, 'quiet-link', 'data-g="link"')}</span>`}</dd>` : ''}
       ${g.movedBy.length ? `<dt>Moved by</dt><dd>${refs(space, g.movedBy)}</dd>` : ''}</dl>
     ${ro ? '' : `<button class="btn secondary small" data-g="add-task">${icon.plus(14)} Add task</button>`}`;
   layoutLines();
@@ -155,10 +158,12 @@ function onClick(e: Event): void {
     case 'close': x.layer.close(); break;
     case 'new': newForm(x.space, g.id); break;
     case 'task': void openCompleted(b.dataset.space!, b.dataset.id!); break;
+    case 'event': openEvent(b.dataset.space!, b.dataset.id!); break;
     case 'record': {
       const r = record();
       if (r.from === 'goal') location.hash = goalHref(x.space, r.goal!.id, `at=${enc(r.id.slice(r.id.lastIndexOf('@') + 1))}`);
       else if (r.from === 'task') void openCompleted(r.task!.space ?? x.space, r.task!.id);
+      else if (r.from === 'event') openEvent(r.event!.space ?? x.space, r.event!.id);
       else { startForm('edit', { key: `${x.space}/${g.id} ${r.id}`, space: x.space, goal: g.id, record: r, onDone: n => { if (n) set(n); else draw(); } }); draw(); document.getElementById('mark-edit')?.focus(); }
       break;
     }

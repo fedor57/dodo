@@ -86,7 +86,7 @@ answers one question: **what happened for this?** It is for a review done by han
 a plan, a percentage or anything late.
 
 - **Facts, not plans.** A mark is something that happened: progress (a check) or a result (a star).
-  Most checks come by themselves, from completed tasks and projects linked to the goal; the rest is one
+  Most checks come by themselves, from completed tasks, projects and calendar events linked to the goal; the rest is one
   phrase. Whether something was a *result* is for the person to say, never computed.
 - **A goal and its period are two things.** The goal keeps its history; a period only lists what is in
   focus. Letting a goal go is taking it off a list: nothing is failed or lost, and taking it up again
@@ -102,7 +102,7 @@ a plan, a percentage or anything late.
 - **Looked at often, changed rarely.** The page only shows; changes are behind links. A result is always
   said in words, how the goal was met: a star alone tells nothing a year later.
 - **A goal lives where its audience is, a task where its doers are.** A private goal may link to shared
-  tasks; the others see the tasks and never the goal. Links go only from a person's own Space: a shared goal with a
+  tasks and events; the others see the tasks and never the goal. Links go only from a person's own Space: a shared goal with a
   private task would name what the others cannot see. The work counts whoever did it, and the mark says who.
 - **Life has no period.** A life goal is never chosen anew or finished, so it has no line: it shows
   this season's marks by the goal they came from, and the goals in focus for it that gave none.
@@ -122,8 +122,8 @@ its place says who wrote it:
 - **Done is stored once.** Completing a plan line that points to a one-off task sets `done` on the
   task; the line shows done because the task is.
 - **Synced records are not copied.** What a calendar or a school system says lives in `sources/`,
-  written only by the sync. A task that is the same thing claims the record with a link and shows its
-  time and link; the record is then not shown on its own.
+  written only by the sync. An event has all a day needs (title, time, who, a check mark), so it is not
+  repeated as a task; a goal links to the event itself.
 - **Views compute, never store.** Nothing a dashboard shows is saved a second time; carried-over
   items, staleness and progress are computed from the files.
 - **One field per meaning.** `who` is who it concerns, for every kind; `name` is the short word the

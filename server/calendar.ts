@@ -4,6 +4,7 @@
 // Only events with an occurrence from two weeks ago to half a year ahead are kept; the rest of the
 // history stays in git. The URL is a secret: it is never logged or written to the repo.
 import { slugify, localStamp, uniqueSlug } from './format.ts';
+import { reach } from './cross.ts';
 import { serializeEvent, EVENTS } from './kinds/event.ts';
 import { occursFrom } from '../shared/recur.ts';
 import { addDays, fromYmd, ymd } from '../shared/dates.ts';
@@ -274,11 +275,13 @@ export async function applyCalendar(s: Space, cal: CalendarConfig, raws: RawEven
   });
 }
 
-/** Which of the event paths something in the Space points at (a plan line or a [[link]]). */
+/** Which of the event paths something in the Space points at (a plan line or a [[link]]), or a goal of a
+ * Space that may link here. */
 async function linkedPaths(s: Space, paths: string[]): Promise<Set<string>> {
   if (!paths.length) return new Set();
   const out = await s.git(['grep', '--untracked', '-h', '-o', '-F', ...paths.flatMap(p => ['-e', p]), '--', '.', `:!${EVENTS}`]).catch(() => '');
-  return new Set(out.split('\n').filter(Boolean));
+  const goals = s.others.filter(o => reach(o, s.id)).flatMap(o => [...o.data.goals.values()]).flatMap(g => g.links);
+  return new Set([...out.split('\n').filter(Boolean), ...paths.filter(p => goals.includes(`${s.id}:${p}`))]);
 }
 
 /** Read a calendar (its iCal address, or a connected Google account) and apply it. Errors name the
