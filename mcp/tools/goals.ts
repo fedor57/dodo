@@ -22,8 +22,10 @@ const datesOut = (d: { from: string; to: string } | null) => (d ? `${d.from} to 
 const cardOut = (g: GoalCard) => prune({
   id: g.id, title: g.title, for: g.for.map(refOut), carried_from: g.carried ? `${g.carried.period} (${g.carried.label}): not kept in this period yet` : undefined,
   before: g.before.progress + g.before.result ? { progress: g.before.progress, results: g.before.result, dates: `${g.before.from} to ${g.before.to}` } : undefined,
-  in_period: { progress: g.marks.filter(r => r.kind === 'progress').length, results: g.marks.filter(r => r.kind === 'result').length },
-  marks: g.marks.map(recordOut), last_move: g.lastMove ? `${g.lastMove.date}: ${g.lastMove.goal.title} (${g.lastMove.goal.id})` : undefined,
+  [g.season ? 'in_season' : 'in_period']: { ...(g.season ? { season: g.season.period } : {}), progress: g.marks.filter(r => r.kind === 'progress').length, results: g.marks.filter(r => r.kind === 'result').length },
+  marks: g.season ? undefined : g.marks.map(recordOut),
+  by_goal: g.season?.groups.map(x => ({ goal: x.goal ? refOut(x.goal) : 'recorded in this goal, or its own tasks', marks: x.marks.map(recordOut) })),
+  in_focus_without_results: g.season?.quiet.map(refOut), last_move: g.lastMove ? `${g.lastMove.date}: ${g.lastMove.goal.title} (${g.lastMove.goal.id})` : undefined,
 });
 const periodOut = (p: GoalPeriod) => prune({
   period: p.period, label: p.label, scale: p.kind, dates: datesOut(p.dates), planned: p.planned ?? (p.kind === 'life' ? undefined : 'not yet: the goals of the last period are shown as carried'),
@@ -31,7 +33,7 @@ const periodOut = (p: GoalPeriod) => prune({
 });
 function detailOut(g: GoalDetail) {
   return prune({
-    ...cardOut(g), marks: undefined, in_period: undefined, scale: g.scale, period: g.period, label: g.label, dates: datesOut(g.dates), in_focus: g.focus,
+    ...cardOut(g), marks: undefined, in_period: undefined, in_season: undefined, by_goal: undefined, scale: g.scale, period: g.period, label: g.label, dates: datesOut(g.dates), in_focus: g.focus,
     total: prune({ progress: g.total.progress, results: g.total.result, since: g.total.since }), notes: g.notes,
     links: g.links.map(l => prune({ id: l.path, kind: l.kind, title: l.title, done: l.done || undefined })), moved_by: g.movedBy.map(refOut),
     history: g.history.map(h => ({ period: h.period, label: h.label, records: h.records.map(recordOut) })),
@@ -50,7 +52,7 @@ export function goalTools({ api, spaceFor, withRequest }: McpContext): Tool[] {
   return [
     {
       name: 'dodo_goals_get',
-      description: 'The goals in focus in a period, with what happened for each: marks (progress, results) with date, text and source, and the counts before the period; carried ones (from the last period, not kept yet); the notes on the period; the goals of the larger scales; earlier goals of this scale. Facts, not plans. Read dodo_guide topic "goals" first.',
+      description: 'The goals in focus in a period, with what happened for each: marks (progress, results) with date, text and source, and the counts before the period; carried ones (from the last period, not kept yet); the notes on the period; the goals of the larger scales; earlier goals of this scale. A life goal has no period: its marks are those of this season, by the goal they came from, with the goals in focus for it that gave none. Facts, not plans. Read dodo_guide topic "goals" first.',
       inputSchema: { type: 'object', properties: { space: SPACE, scale: SCALE, period: PERIOD }, required: ['space'] },
       async run(a: Asked) {
         const s = await spaceFor(a.space);

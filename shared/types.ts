@@ -432,6 +432,9 @@ export interface GoalCard {
   marks: GoalRecord[];
   /** a goal for this one that moved more recently than this one did */
   lastMove: { goal: GoalRef; date: Ymd } | null;
+  /** a life goal has no period: its marks are those of a season (`before`: earlier ones), by where they
+   * came from (goal null: recorded in it, or its own tasks), and the goals in focus for it that gave none */
+  season?: { period: string; label: string; groups: { goal: GoalRef | null; marks: GoalRecord[] }[]; quiet: GoalRef[] };
 }
 
 export interface GoalPeriod {

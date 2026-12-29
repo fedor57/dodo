@@ -237,12 +237,25 @@ const recordsOf = (s: Space, g: GoalFile): Promise<GoalRecord[]> => cached(s, `g
 const isMark = (r: GoalRecord): boolean => r.kind !== 'note';
 const count = (list: GoalRecord[]): MarkCount => ({ progress: list.filter(r => r.kind === 'progress').length, result: list.filter(r => r.kind === 'result').length });
 
-async function cardOf(s: Space, g: GoalFile, period: string | null, from: string | null): Promise<GoalCard> {
+/** A life goal's season: its marks by the goal they came from, and the goals in focus for it without any. */
+function seasonOf(data: SpaceData, g: GoalFile, season: string, marks: GoalRecord[]): GoalCard['season'] {
+  const by = Map.groupBy(marks, r => r.goal?.id ?? null), today = todayOf(data);
+  const group = ([id, list]: [string | null, GoalRecord[]]) => ({ goal: id ? refOf(data, data.goals.get(id)!) : null, marks: list });
+  const inFocus = (x: GoalFile) => { const k = scaleOf(data, x.path); return !!k && isShown(data, x.path, periodOf(k, today)); };
+  return {
+    period: season, label: periodLabel(season, today), groups: [...by].map(group),
+    quiet: goalsFor(data, g.path).filter(x => !by.has(x.path) && inFocus(x)).map(x => refOf(data, x)),
+  };
+}
+
+/** day: for a life goal, a day of the season to show. */
+async function cardOf(s: Space, g: GoalFile, period: string | null, from: string | null, day?: string): Promise<GoalCard> {
   const { data } = s;
   const today = todayOf(data);
-  const range = period ? rangeOf(period) : { from: today, to: today };
+  const season = period === 'life' ? periodOf('season', day && day < today ? day : today) : null;
+  const range = period ? rangeOf(season ?? period) : { from: today, to: today };
   const marks = (await recordsOf(s, g)).filter(isMark);
-  const before = marks.filter(r => r.date < range.from);
+  const before = marks.filter(r => r.date < range.from), within = marks.filter(r => r.date >= range.from && r.date <= range.to);
   let lastMove: GoalCard['lastMove'] = null;
   if (range.from <= today && today <= range.to) {
     const last = marks.at(-1);
@@ -256,19 +269,19 @@ async function cardOf(s: Space, g: GoalFile, period: string | null, from: string
     space: s.id, id: g.path, title: g.title, for: servedBy(data, g),
     carried: from ? { period: from, label: periodLabel(from, today) } : null,
     before: { ...count(before), from: before[0]?.date ?? null, to: before.at(-1)?.date ?? null },
-    marks: marks.filter(r => r.date >= range.from && r.date <= range.to), lastMove,
+    marks: within, lastMove, ...(season ? { season: seasonOf(data, g, season, within)! } : {}),
   };
 }
 
 const datesOf = (period: string) => (period === 'life' ? null : rangeOf(period));
 
-/** A period with its goals and their marks. */
-export async function periodOut(s: Space, period: string): Promise<GoalPeriod> {
+/** A period with its goals and their marks. day: see cardOf. */
+export async function periodOut(s: Space, period: string, day?: string): Promise<GoalPeriod> {
   const p = planOf(s.data, period), f = focusOf(s.data, p);
   const cards = [...f.own.map(path => ({ path, from: null })), ...f.carried];
   return {
     period, kind: periodKind(period)!, label: periodLabel(period, todayOf(s.data)), dates: datesOf(period), planned: p.planned, review: p.review,
-    goals: await Promise.all(cards.map(c => cardOf(s, s.data.goals.get(c.path)!, period, c.from))),
+    goals: await Promise.all(cards.map(c => cardOf(s, s.data.goals.get(c.path)!, period, c.from, day))),
   };
 }
 
@@ -278,7 +291,7 @@ export async function goalsPage(s: Space, period: string): Promise<GoalsPage> {
   const when = range.to < today ? 'past' : range.from > today ? 'future' : 'current';
   const day = when === 'current' ? today : range.to; // the larger periods a past or future one ends in
   const larger = scales.filter(k => PERIOD_KINDS.indexOf(k) > PERIOD_KINDS.indexOf(kind)).map(k => periodOf(k, day));
-  const periods = await Promise.all([period, ...larger].map(p => periodOut(s, p)));
+  const periods = await Promise.all([period, ...larger].map(p => periodOut(s, p, day)));
   const shown = new Set(periods[0]!.goals.map(g => g.id));
   const lastEnd = (g: GoalFile): string => { const p = periodsWith(data, g.path).at(-1); return p ? rangeOf(p).to : ''; };
   return {

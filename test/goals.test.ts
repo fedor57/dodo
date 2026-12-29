@@ -288,3 +288,18 @@ test('a whole review through the MCP tools alone', async t => {
   s.data.space.goals = [];
   await refused('dodo_goals_get', {}, /no goals: add/);
 });
+
+test('a life goal: marks of the season by the goal they came from, and the goals that gave none', async t => {
+  const x = await setup(t, {
+    'goals/healthy.yaml': goal('Healthy', 'comments:\n  - Alex, 2026-11-20 09:00: + Autumn walk\n  - Alex, 2027-02-01 09:00: + Slept well\n'),
+    'goals/move.yaml': goal('Move', 'for: [healthy]\ncomments:\n  - Alex, 2027-01-10 09:00: ★ Ran 5 km\n  - Alex, 2027-01-11 09:00: + Walked\n'),
+    'goals/sleep.yaml': goal('Sleep', 'for: [healthy]\n'), 'goals/old.yaml': goal('Old', 'for: [healthy]\n'),
+    'plan/life.yaml': 'goals: [healthy]\n', 'plan/2027.yaml': 'goals: [move, sleep]\n', 'plan/2026.yaml': 'planned: 2026-01-01\ngoals: [old]\n', 'plan/2027-02.yaml': 'planned: 2027-02-01\n',
+  });
+  x.valid();
+  const card = (await goals.goalsPage(x.s, '2027-02')).periods.at(-1)!.goals[0]!;
+  assert.deepEqual([card.season!.period, card.before.progress], ['2027-winter', 1]);
+  assert.deepEqual(card.season!.groups.map(g => [g.goal?.title ?? null, g.marks.map(short)]), [['Move', ['01-10 ✓ Move: Ran 5 km']], [null, ['02-01 ✓ Slept well']]]);
+  assert.deepEqual(card.season!.quiet.map(g => g.title), ['Old', 'Sleep']);
+  assert.deepEqual((await goals.goalsPage(x.s, '2026-11')).periods.at(-1)!.goals[0]!.season!.groups.map(g => g.marks.map(short)), [['11-20 ✓ Autumn walk']]); // a past page: that season
+});

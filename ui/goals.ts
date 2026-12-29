@@ -40,7 +40,8 @@ export const goalUrl = (space: string, id: string) => `${goalsUrl(space)}/${enc(
 export const focusOps = (space: string, period: string, ...ops: PlanOp[]): Promise<GoalPeriod> => mutate(null, () => api<GoalPeriod>('POST', `${goalsUrl(space)}/focus`, { period, ops }));
 
 // ---------- the page ----------
-const add: { key: string; text: string; for: GoalRef[] } = { key: '', text: '', for: [] };
+// The add fields: one for the tab's period, one in the unfolded Life.
+const add: { key: string; text: string; for: GoalRef[]; life: string } = { key: '', text: '', for: [], life: '' };
 const reviews = new Map<string, string>(); // notes being written, by "<space>/<period>"
 
 export function viewGoals(params: { space?: string | undefined; scale?: string | undefined; period?: string | undefined }): string {
@@ -51,7 +52,7 @@ export function viewGoals(params: { space?: string | undefined; scale?: string |
   if (scale !== saved) localStorage.setItem(SCALE_KEY, saved = scale);
   const query = params.period ? `period=${enc(params.period)}` : `scale=${scale}`, key = `${sp.id}?${query}`;
   if (page.key !== key || (page.tag !== tagNow() && !page.loading)) void load(key, `${goalsUrl(sp.id)}?${query}`);
-  if (add.key !== key) Object.assign(add, { key, text: '', for: [] });
+  if (add.key !== key) Object.assign(add, { key, text: '', for: [], life: '' });
 
   const d = page.data;
   const tabs = `<div class="goal-top"><div class="tabs" role="tablist">${sp.goals.map(k => `<button role="tab" aria-selected="${k === scale}" data-action="goal-tab" data-href="${esc(pageHref(sp.id, k))}">${TAB[k]}</button>`).join('')}</div><span class="grow"></span>
@@ -61,7 +62,7 @@ export function viewGoals(params: { space?: string | undefined; scale?: string |
 
   const ro = !writable(sp.id);
   const [main, ...larger] = d.periods;
-  const above = larger.filter(p => p.kind !== 'life' && p.goals.length);
+  const above = larger.filter(p => p.kind !== 'life' && p.goals.length), life = larger.find(p => p.kind === 'life');
   return `<div class="goals">${tabs}
     <section class="gperiod main">${periodHead(sp.id, main!, 'h1', ro)}
       ${main!.goals.map(g => card(sp.id, main!, g, ro)).join('')}
@@ -69,7 +70,8 @@ export function viewGoals(params: { space?: string | undefined; scale?: string |
       ${notes(sp.id, main!, ro)}</section>
     ${above.slice(0, 1).map(p => `<section class="gperiod">${periodHead(sp.id, p, 'h2', ro)}${p.goals.map(g => card(sp.id, p, g, ro)).join('')}</section>`).join('')}
     ${above.slice(1).map(p => `<details class="gfold" id="goals-${esc(p.kind)}"><summary>${icon.chevron(14)}<b>${esc(p.label)}</b><span class="titles">${p.goals.map(g => esc(g.title)).join(' · ')}</span></summary>
-      ${buttons(sp.id, p, ro) ? `<div class="gp-head">${buttons(sp.id, p, ro)}</div>` : ''}${p.goals.map(g => card(sp.id, p, g, ro)).join('')}</details>`).join('')}</div>`;
+      ${buttons(sp.id, p, ro) ? `<div class="gp-head">${buttons(sp.id, p, ro)}</div>` : ''}${p.goals.map(g => card(sp.id, p, g, ro)).join('')}</details>`).join('')}
+    ${life && (life.goals.length || !ro) ? `<details class="gfold" id="goals-life"><summary>${icon.chevron(14)}<b>${esc(life.label)}</b></summary>${life.goals.map(g => card(sp.id, life, g, ro)).join('')}${ro ? '' : addLife(sp.id, d)}</details>` : ''}</div>`;
 }
 
 const ended = (p: GoalPeriod): boolean => !!p.dates && p.dates.to < todayStr();
@@ -92,23 +94,42 @@ function card(space: string, p: GoalPeriod, g: GoalCard, ro: boolean): string {
       ${ro ? '' : `<button class="icon-btn g-star" data-action="goal-mark" ${at} aria-label="What happened?" title="What happened?">${icon.star(20)}</button>`}</div>
     ${forLine(space, g.for)}
     ${p.dates ? `<div class="g-line">${beforeStack(g.before, href(`before=${p.dates.from}`))}${markLine(`${p.period} ${g.id}`, { ...p.dates, marks: g.marks, href })}</div>` : ''}
+    ${g.season ? season(space, g) : ''}
     ${g.lastMove ? `<div class="g-last">Last move: ${esc(dayLabel(g.lastMove.date))}, <a href="${esc(goalHref(space, g.lastMove.goal.id))}">${esc(g.lastMove.goal.title)}</a></div>` : ''}
     ${formGoal('card') === `${space}/${g.id} ${p.period}` ? formHtml('card') : ''}</article>`;
 }
+
+/** A life goal's marks of the season, by the goal they came from. */
+function season(space: string, g: GoalCard): string {
+  const x = g.season!;
+  const rows = x.groups.map(({ goal, marks }) => {
+    const n = { progress: marks.filter(r => r.kind === 'progress').length, result: marks.filter(r => r.kind === 'result').length, from: marks[0]!.date, to: marks.at(-1)!.date };
+    return `<div class="g-from">${beforeStack(n, esc(goalHref(space, g.id, `at=${enc(marks.at(-1)!.id)}`)))}${goal ? `<a href="${esc(goalHref(space, goal.id))}">${esc(goal.title)}</a>${goal.label ? `<span class="faint">${esc(goal.label)}</span>` : ''}` : '<span class="faint">recorded here</span>'}</div>`;
+  });
+  return `<div class="g-season"><div class="faint">${esc(x.label)}${rows.length ? '' : ': nothing yet'}</div>${rows.join('')}
+    ${x.quiet.length ? `<div class="g-last">No results yet: ${x.quiet.map(q => `<a href="${esc(goalHref(space, q.id))}">${esc(q.title)}</a>`).join(', ')}</div>` : ''}</div>`;
+}
+
+const lifeEarlier = (d: GoalsPage): GoalRef[] => {
+  const shown = new Set(d.periods.find(p => p.kind === 'life')?.goals.map(g => g.id));
+  return d.all.filter(g => !g.period && !shown.has(g.id));
+};
+const addLife = (space: string, d: GoalsPage): string => `<div class="goal-add"><div class="ga-row"><input id="goal-new-life" value="${esc(add.life)}" placeholder="Add a goal in life" autocomplete="off" enterkeyhint="done" maxlength="500" aria-label="Add a goal in life"></div>
+  <div class="ga-found" id="goal-found-life">${found(space, lifeEarlier(d), add.life, 'life')}</div></div>`;
 
 function addField(space: string, d: GoalsPage): string {
   const larger = d.periods.slice(1).flatMap(p => p.goals);
   return `<div class="goal-add"><div class="ga-row"><input id="goal-new" value="${esc(add.text)}" placeholder="Add a goal" autocomplete="off" enterkeyhint="done" maxlength="500" aria-label="Add a goal">
       ${larger.length ? `<button class="quiet-link" data-action="goal-new-for" data-space="${esc(space)}">For…</button>` : ''}</div>
     ${add.for.length ? `<div class="g-for">→ ${add.for.map(f => `${esc(f.title)}${f.label ? ` · ${esc(f.label)}` : ''}`).join(', ')}</div>` : ''}
-    <div class="ga-found" id="goal-found">${found(space, d)}</div></div>`;
+    <div class="ga-found" id="goal-found">${found(space, d.earlier, add.text, d.periods[0]!.period)}</div></div>`;
 }
 /** Earlier goals of the scale that match what is typed, to take one up again. */
-function found(space: string, d: GoalsPage): string {
-  const words = add.text.toLowerCase().split(/\s+/).filter(Boolean);
+function found(space: string, earlier: GoalRef[], text: string, period: string): string {
+  const words = text.toLowerCase().split(/\s+/).filter(Boolean);
   if (!words.length) return '';
-  return d.earlier.filter(g => words.every(w => g.title.toLowerCase().includes(w))).slice(0, 5)
-    .map(g => `<button class="menu-item" data-action="goal-keep" data-space="${esc(space)}" data-id="${esc(g.id)}" data-period="${esc(d.periods[0]!.period)}">${icon.repeat(14)}<span>${esc(g.title)}</span><span class="right">${esc(g.label ?? '')}</span></button>`).join('');
+  return earlier.filter(g => words.every(w => g.title.toLowerCase().includes(w))).slice(0, 5)
+    .map(g => `<button class="menu-item" data-action="goal-keep" data-space="${esc(space)}" data-id="${esc(g.id)}" data-period="${esc(period)}">${icon.repeat(14)}<span>${esc(g.title)}</span><span class="right">${esc(g.label ?? '')}</span></button>`).join('');
 }
 
 function notes(space: string, p: GoalPeriod, ro: boolean): string {
@@ -126,15 +147,15 @@ async function saveReview(key: string): Promise<void> {
   if (reviews.get(key) === text) reviews.delete(key);
 }
 
-async function createGoal(space: string, d: GoalsPage): Promise<void> {
-  const title = add.text.trim(), period = d.periods[0]!.period;
+async function createGoal(space: string, d: GoalsPage, life: boolean): Promise<void> {
+  const title = (life ? add.life : add.text).trim(), period = life ? 'life' : d.periods[0]!.period;
   if (!title) return;
-  const again = d.earlier.find(g => g.title.toLowerCase() === title.toLowerCase());
-  const kept = { text: add.text, for: add.for };
-  Object.assign(add, { text: '', for: [] });
+  const again = (life ? lifeEarlier(d) : d.earlier).find(g => g.title.toLowerCase() === title.toLowerCase());
+  const kept = life ? { life: add.life } : { text: add.text, for: add.for }, serves = life ? [] : add.for;
+  Object.assign(add, life ? { life: '' } : { text: '', for: [] });
   try {
     if (again) await focusOps(space, period, { op: 'focus', goal: again.id });
-    else await mutate(null, () => api<GoalDetail>('POST', goalsUrl(space), { title, period, ...(kept.for.length ? { for: kept.for.map(f => f.id) } : {}) }));
+    else await mutate(null, () => api<GoalDetail>('POST', goalsUrl(space), { title, period, ...(serves.length ? { for: serves.map(f => f.id) } : {}) }));
   } catch { Object.assign(add, kept); rerender(); }
 }
 
@@ -144,7 +165,7 @@ export function goalAction(act: string, a: HTMLElement): void {
   const run = (p: Promise<unknown>) => { p.catch(() => {}); }; // mutate has shown the error
   switch (act) {
     case 'goal-tab': location.hash = a.dataset.href!; break;
-    case 'goal-keep': if (add.text) add.text = ''; run(focusOps(space, period, { op: 'focus', goal: id })); break;
+    case 'goal-keep': if (period === 'life') add.life = ''; else add.text = ''; run(focusOps(space, period, { op: 'focus', goal: id })); break;
     case 'goal-keep-all': run(focusOps(space, period, { op: 'keep_all' })); break;
     case 'goal-done': run(focusOps(space, period, { op: 'set', planned: true }).then(() => toast('The goals of this period are chosen', { action: 'Undo', onAction: () => run(focusOps(space, period, { op: 'set', planned: null })) }))); break;
     case 'goal-mark': {
@@ -169,12 +190,16 @@ export function goalAction(act: string, a: HTMLElement): void {
 
 document.addEventListener('input', e => {
   const t = e.target as HTMLInputElement;
-  if (t.id === 'goal-new') { add.text = t.value; const d = page.data, el = document.getElementById('goal-found'); if (d && el) el.innerHTML = found(d.space, d); }
   if (t.id === 'goal-review') reviews.set(t.dataset.key!, t.value);
+  if (t.id !== 'goal-new' && t.id !== 'goal-new-life') return;
+  const d = page.data, life = t.id === 'goal-new-life', el = document.getElementById(life ? 'goal-found-life' : 'goal-found');
+  if (life) add.life = t.value; else add.text = t.value;
+  if (d && el) el.innerHTML = life ? found(d.space, lifeEarlier(d), add.life, 'life') : found(d.space, d.earlier, add.text, d.periods[0]!.period);
 });
 document.addEventListener('focusout', e => { const t = e.target as HTMLElement; if (t.id === 'goal-review') saveReview(t.dataset.key!).catch(() => {}); });
 document.addEventListener('keydown', e => {
-  if ((e.target as HTMLElement).id === 'goal-new' && e.key === 'Enter' && !e.isComposing && page.data) { e.preventDefault(); void createGoal(page.data.space, page.data); }
+  const { id } = e.target as HTMLElement;
+  if ((id === 'goal-new' || id === 'goal-new-life') && e.key === 'Enter' && !e.isComposing && page.data) { e.preventDefault(); void createGoal(page.data.space, page.data, id === 'goal-new-life'); }
 });
 document.addEventListener('toggle', e => { if ((e.target as HTMLElement).classList?.contains('gfold')) layoutLines(); }, true);
 addEventListener('resize', () => layoutLines());

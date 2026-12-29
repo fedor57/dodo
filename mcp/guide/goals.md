@@ -20,6 +20,7 @@ A goal is what a person focuses on now: this week, month, season, year, or in li
 - `for`: the goals this one serves, always written in the smaller goal; it may point to any larger scale, and to several goals.
 - `links`: tasks and projects of the same Space whose completions count. Link a project when all work in it serves the goal, else single tasks.
 - A task for a goal: `dodo_create_task` with `goal`. It is made and linked in one step, and lives with the other tasks from then on.
+- A life goal never ends and is not chosen anew: `dodo_goals_get` with scale `life` shows this season's marks by the goal they came from, and `in_focus_without_results`. Life goals come up only when the person asks about them.
 - A goal has one scale. A smaller piece of a large goal is a goal of its own that is `for` it.
 
 ## A review by hand, when asked for one

@@ -689,6 +689,10 @@ mark { background: var(--accent-soft); color: inherit; border-radius: 2px; }
 .gfold .titles { color: var(--text2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .gfold[open] .titles { display: none; }
 .gfold .goal:last-child { border-bottom: 0; }
+.g-season { margin-top: 8px; }
+.g-from { display: flex; align-items: center; gap: 10px; min-height: 32px; }
+.g-from > a:not(.before) { text-decoration: none; min-width: 0; overflow-wrap: anywhere; }
+.g-from > a:not(.before):hover { text-decoration: underline; }
 .goal-add { margin-top: 12px; }
 .ga-row { display: flex; align-items: center; gap: 12px; }
 .ga-row input { flex: 1; min-width: 0; border: 0; border-bottom: 1px solid var(--border); outline: 0; background: none; padding: 8px 0; font-size: 16px; }
