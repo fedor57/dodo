@@ -5,8 +5,8 @@ code: module headers, and `.md` files beside the code where a header is not enou
 
 | File | What |
 |---|---|
-| [product.md](product.md) | The product: a secretary over git, the kinds of records, pressure instead of plans, efforts over piles, each fact once, who it concerns, surfaces, messages and alerts, privacy |
-| [storage-format.md](storage-format.md) | The files of a Space repo: tasks and routines, projects, plans, messages, calendar events, `context/`, `space.yaml`, ordering, links, validation |
+| [product.md](product.md) | The product: a secretary over git, the kinds of records, pressure instead of plans, efforts over piles, goals, each fact once, who it concerns, surfaces, messages and alerts, privacy |
+| [storage-format.md](storage-format.md) | The files of a Space repo: tasks and routines, projects, plans, goals, messages, calendar events, `context/`, `space.yaml`, ordering, links, validation |
 | [design.md](design.md) | The web app's design system: tokens, icon, components |
 | [../server/board.md](../server/board.md) | The wall board: pages, fitting, signals, alerts, staying up to date |
 | [../deploy/README.md](../deploy/README.md), [../deploy/board.md](../deploy/board.md) | Hosting on a Mac behind Cloudflare; setting up a wall board |

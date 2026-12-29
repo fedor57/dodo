@@ -1,6 +1,6 @@
 # dodo
 
-A small self-hosted **personal (and family) secretary**: private git repos are the truth, GitHub issues are the inbox, and a clean, mobile-first web app is the view (inspired by classic task managers), with family dashboards and an E Ink wall board. Why it is shaped this way: [docs/product.md](docs/product.md); the files: [docs/storage-format.md](docs/storage-format.md); all docs: [docs/](docs/README.md).
+A small self-hosted **personal (and family) secretary**: private git repos are the truth, GitHub issues are the inbox, and a clean, mobile-first web app is the view (inspired by classic task managers), with goals to look back on, family dashboards and an E Ink wall board. Why it is shaped this way: [docs/product.md](docs/product.md); the files: [docs/storage-format.md](docs/storage-format.md); all docs: [docs/](docs/README.md).
 
 TypeScript, run directly by Node (≥ 23.6, type stripping) with git. Two packages: `esbuild` bundles the web UI into `public/dist/` (the server does it on start) and `typescript` checks types (`npm test`).
 
@@ -33,8 +33,9 @@ For local use set `"auth": {"mode": "dev", "devEmail": "you@example.com"}` in `d
 | `server/api/` | The JSON API: `router.ts`, `input.ts` (checks of what clients send), `shape.ts` (the API's view of a Space), `routes/` (one file per group of routes) |
 | `server/http/` | Static files and CSP (`static.ts`), request bodies and JSON answers (`io.ts`), the remote MCP and its OAuth endpoints (`mcp.ts`), the wall board's routes (`board.ts`) |
 | `server/store.ts` | A Space = git working copy in [storage v3](docs/storage-format.md) (one YAML file per task, content only; created / updated from git); in-memory model, one commit per change (writes, moves, link rewrites), pull --rebase / push, newest file wins on conflicts |
-| `server/engine.ts` | Task / project / section operations on paths: create, rename and move (with sub-tasks and `[[links]]`), complete (recurring → next date + log), sparse ordering, archive |
-| `server/format.ts`, `server/kinds/` | The file formats: slugs, local dates, `project.yaml` / `space.yaml`, links; one module per kind of record (task and routine, plan file, message, calendar event) |
+| `server/engine.ts` | Task / project / section operations on paths: create, rename and move (with sub-tasks and `[[links]]`), complete (recurring → next date + a tick in the task's file), sparse ordering, archive |
+| `server/goals.ts`, `server/cross.ts`, `server/archive.ts` | Goals: what is in focus in a period and what happened for each, computed from linked tasks, projects and calendar events; links from a personal goal to the person's other Spaces; completed tasks read from the archive |
+| `server/format.ts`, `server/kinds/` | The file formats: slugs, local dates, `project.yaml` / `space.yaml`, links; one module per kind of record (task and routine, goal, plan file, message, calendar event) |
 | `server/plans.ts`, `server/messages.ts` | Changes to plan files (done, skip, move lines) and to messages (post, dismiss: a one-off goes, a repeating one is done for the day) |
 | `server/calendar.ts`, `server/weather.ts` | Calendars as a read-only source (iCal → `sources/calendar/`); weather for the board |
 | `server/board.ts`, `server/light.ts` | The wall board: server-rendered E Ink pages, fitted, never scrolling ([server/board.md](server/board.md)); its frontlight over ADB |
@@ -45,7 +46,7 @@ For local use set `"auth": {"mode": "dev", "devEmail": "you@example.com"}` in `d
 | `public/` | What the browser loads: `index.html`, `app.css` (design tokens, see [docs/design.md](docs/design.md)), icons, the bundle |
 | `shared/` | Shared by the UI, server, MCP and scripts: the API types, dates + EN/RU parsing + recurrence, quick-add parser, ordering; the routine fields (`rhythm.ts`), plan lines (`lines.ts`), the day of a person or a family (`day.ts`), when messages show (`messages.ts`) |
 | `mcp/` | The MCP server for agents (stdio `dodo-mcp.ts`; the same tools at `/mcp`): tools, the `secretary` prompt, the guides for agents (`guide/`) |
-| `scripts/` | `init-space.ts`, `import-todoist.ts` (a Todoist backup → Space files, [format](scripts/todoist-backup-format.md)), `validate.ts` (schemas, folders, sections, file names, links; `--fix`), `create-token.ts`, `board-token.ts` |
+| `scripts/` | `init-space.ts`, `import-todoist.ts` (a Todoist backup → Space files, [format](scripts/todoist-backup-format.md)), `validate.ts` (schemas, folders, sections, file names, links; `--fix`), `migrate-*.ts` (one-time changes of the format), `create-token.ts`, `board-token.ts` |
 | `deploy/` | Hosting on a Mac behind Cloudflare Tunnel + Access, launchd agents, [setting up a wall board](deploy/board.md) |
 | `schemas/` | JSON Schemas for the frontmatter of tasks and project READMEs, and for `space.yaml` |
 | `examples/space-template/` | What a new Space repo starts with: `AGENTS.md`, issue templates |
@@ -79,8 +80,9 @@ Each Space has a short `AGENTS.md`. Agents work with a Space in two ways.
 
 **Through dodo: the MCP server**, for everyday changes and for the secretary. Its tools go through the dodo API, so changes get the same checks, commits and sync as the app:
 - tasks and projects: overview, list/get/create/update/complete/reopen/delete, quick add, comments, moves between Spaces, and `dodo_apply` (several changes as one commit, all or nothing, with a dry run);
+- goals: `dodo_goals_get`, `dodo_goal_get`, `dodo_goal_save`, `dodo_goal_mark`, `dodo_goals_plan`, `dodo_goal_delete`;
 - requests to the secretary (GitHub issues): `dodo_requests` (with whose turn it is), `dodo_get_request` (the thread with each author's verified identity and role), `dodo_request_reply`, `dodo_request_state`, `dodo_request_close` (summary plus links to the commits). Task changes take `request: <number>`, and the commit then says `Refs #<number>`. The bot posts everything: agents sign as the secretary, and people answering in the app sign with their own names;
-- `dodo_guide`: the rules for agents (topic `secretary`, `tasks`) plus each Space's conventions from its `AGENTS.md`. The `secretary` prompt (`/mcp__dodo__secretary` in Claude Code) processes the open requests.
+- `dodo_guide`: the rules for agents (topics `secretary`, `tasks`, `goals`) plus each Space's conventions from its `AGENTS.md`. The `secretary` prompt (`/mcp__dodo__secretary` in Claude Code) processes the open requests.
 
 Agents need nothing else: no repo access, `gh` or skill files.
 
@@ -117,7 +119,9 @@ Secretary: requests from the add dialog, with whose turn it is, the thread and r
 
 Dashboards (v1.0, December 2026): routines with a pressure (`at`, `cadence`, `aim`), week plan files with day lines, `who` and `name`; the personal Board, the family Board (a column per person), person and family weeks, the Plan of a Space, Review; calendars as a read-only source; messages for the board (one-off or repeating, with alerts); the E Ink wall board (device token, layouts, night screen, frontlight, weather, change polling, a service worker for outages); MCP tools for plans, events and messages.
 
-Not yet: webhooks (polls every 45 s instead), offline cache, task drag-and-drop on mobile, browsing `archive/` in the app, waking an assistant for requests and comments written on GitHub.
+Goals: by week, month, season, year or in life, a page that looks back at what happened for each; progress from completed tasks, projects and checked calendar events, results in the person's own words; a personal goal may link to shared Spaces without showing there; the same through MCP tools. Completed tasks of a project, also archived ones, listed and reopened in the app.
+
+Not yet: webhooks (polls every 45 s instead), offline cache, task drag-and-drop on mobile, waking an assistant for requests and comments written on GitHub.
 
 ## License
 

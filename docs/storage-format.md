@@ -327,7 +327,7 @@ dodo only reads these files: a person or an agent writes them.
 # boards/home.yaml in the family Space
 title: Home                  # default: the Space's name (family), "My board" (personal)
 view: family                 # family | personal; default: family in a shared Space, else personal
-spaces: [study, misha]       # Space ids (config ids); its own Space is always first.
+spaces: [study, sam]         # Space ids (config ids); its own Space is always first.
                              # default: its own Space (family) or `all` (personal): every Space
                              # the viewer can see
 ```
