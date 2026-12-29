@@ -96,10 +96,15 @@ a plan, a percentage or anything late.
   a year's directly.
 - **Each period is chosen.** Goals of the last period are shown as carried until kept or let go, and
   nothing is written without a person. dodo does not remind, prompt or count skipped reviews.
-- **Life has no period.** A life goal is never chosen anew or finished, so it has no line: unfolded, it shows
+- **A period ends when the next one is chosen**, not at midnight: until the new one has a goal of its own (or
+  choosing was finished without any), the page keeps showing the last one, with what happened since. So the
+  review can wait a few days. Weeks wait four at most.
+- **Looked at often, changed rarely.** The page only shows; changes are behind links. A result is always
+  said in words, how the goal was met: a star alone tells nothing a year later.
+- **Life has no period.** A life goal is never chosen anew or finished, so it has no line: it shows
   this season's marks by the goal they came from, and the goals in focus for it that gave none.
-- **Not a heat map.** Counts are of one goal, never added up or ranked. Zero is shown plainly: an empty
-  line up to today.
+- **Not a heat map.** Counts are of one goal, never added up or ranked. Zero is shown plainly, in words:
+  "Nothing yet".
 - Seasons and not quarters, since personal plans follow the weather and the school year. Goals are in
   their own page, not on boards: a board is for acting today.
 

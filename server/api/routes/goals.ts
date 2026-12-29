@@ -30,7 +30,7 @@ const markFields = (body: Body) => ({
 export function goalRoutes({ route }: Router): void {
   route('GET', '/api/goals/:space', ({ user, params, query }) => {
     const s = access(user, params.space);
-    return goals.goalsPage(s, goals.askedPeriod(s.data, query.period, query.scale));
+    return goals.goalsPage(s, query.period || query.scale ? goals.askedPeriod(s.data, query.period, query.scale) : goals.openingPeriod(s.data, query.tab));
   });
 
   route('POST', '/api/goals/:space', async ({ user, params, body }) => {

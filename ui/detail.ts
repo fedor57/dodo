@@ -1,6 +1,6 @@
 // Task detail (modal on desktop, full screen on mobile) and project / section dialogs.
 import {
-  S, enc, occurrenceLabel, currentKey, tkey, taskByKey, childrenOf, projectOf, sectionOf, spaceOf, writable, fmtDate, dateTone, named, treeOf, remindable, remindLabel,
+  S, enc, goalsOf, occurrenceLabel, currentKey, tkey, taskByKey, childrenOf, projectOf, sectionOf, spaceOf, writable, fmtDate, dateTone, named, treeOf, remindable, remindLabel,
 } from './core.ts';
 import { api, mutate } from './api.ts';
 import { esc, md, mdInline, priorityColor, colorOf, SIZE_NAMES } from './markup.ts';
@@ -10,6 +10,7 @@ import { openLayer, el, datePicker, priorityMenu, projectPicker, menu, confirmDi
 import { SIZES } from '../shared/model.ts';
 import { updateTask, completeTask, reopenTask, tickAgain, deleteTask, moveTask, duplicateTask, copyLink, addTask } from './actions.ts';
 import { taskRow } from './views.ts';
+import { chip, goalDialog, goalMenu, goalsProp, goalsServed, setGoalLink } from './goal-edit.ts';
 import type { Layer } from './pickers.ts';
 import type { Task, Project, Section, Renamed, Size } from '../shared/types.ts';
 
@@ -99,6 +100,7 @@ export function openDetail(t: Task): void {
           ${prop('Priority', `<span style="color:${priorityColor(t.priority)}">${icon.flag(14, t.priority < 4 ? 'currentColor' : 'none')}</span> P${t.priority}`, 'priority')}
           <div class="prop size-pick">${SIZES.map(s => `<button class="chip size${t.size === s ? ' on' : ''}" data-size="${s}" aria-pressed="${t.size === s}" title="${SIZE_NAMES[s]}" ${ro ? 'disabled' : ''}>${s}</button>`).join('')}</div>
           ${sp.members.length > 1 ? `<div class="prop"><div class="p-label">Who${t.who == null ? ' <span class="faint">(not decided)</span>' : ''}</div><div class="people">${[{ email: 'all', name: 'All', on: t.who === 'all' }, ...sp.members.map(m => ({ email: m.email, name: m.name, on: named(t).includes(m.email) }))].map(m => `<button class="person-toggle${m.on ? ' on' : ''}" data-email="${esc(m.email)}" aria-pressed="${m.on}" ${ro ? 'disabled' : ''}>${esc(m.name)}</button>`).join('')}</div></div>` : ''}
+          ${sp.goals.length ? goalsProp(t.space, t.id, ro) : ''}
           ${prop('Source', src)}
           <div class="prop"><div class="p-label">History</div><div class="faint" style="font-size:12px">Created ${esc(fmtStamp(t.created))}<br>Updated ${esc(fmtStamp(t.updated))}${t.done ? '<br>Completed ' + esc(fmtStamp(t.done)) : ''}</div>${t.ticks?.count ? ticksHtml(t.ticks, current.ticksOpen, ro) : ''}</div>
         </div>
@@ -146,6 +148,8 @@ export function openDetail(t: Task): void {
     on('date', e => datePicker(e.currentTarget as Element, { value: t.due, onPick: due => { cur.instance = null; return updateTask(t, { due }).then(draw); } })); // a new date: a new instance
     on('deadline', e => datePicker(e.currentTarget as Element, { value: t.deadline, mode: 'deadline', onPick: deadline => updateTask(t, { deadline }).then(draw) }));
     on('until', e => datePicker(e.currentTarget as Element, { value: t.until, mode: 'deadline', onPick: until => updateTask(t, { until }).then(draw) }));
+    on('goals', e => goalMenu(e.currentTarget as Element, t.space, goalsServed(t.space, t.id).own.map(g => g.id),
+      (goal, linked) => { setGoalLink(t.space, goal, t.id, linked).then(draw, () => {}); }, () => goalDialog(t.space, null, { links: [{ path: t.id, title: t.title }] })));
     on('priority', e => priorityMenu(e.currentTarget as Element, { value: t.priority, onPick: priority => updateTask(t, { priority }).then(draw) }));
     box.querySelectorAll<HTMLElement>('[data-size]').forEach(b => b.addEventListener('click', () => { // the lit one clears it
       const s = b.dataset.size as Size;
@@ -274,6 +278,7 @@ export function projectDialog({ space, project = null, parentId = null }: { spac
     <label class="field"><span>Name</span><input type="text" name="name" value="${esc(p.name)}" maxlength="120" ${p.inbox ? 'disabled' : ''}></label>
     <label class="field"><span>Color</span><select name="color">${Object.keys(COLORS).map(c => `<option value="${c}" ${c === p.color ? 'selected' : ''}>${c.replace('_', ' ')}</option>`).join('')}</select></label>
     ${p.inbox ? '' : `<label class="field"><span>Parent project</span><select name="parentId"><option value="">No parent</option>${parents.map(({ p: x, depth }) => `<option value="${esc(x.id)}" ${x.id === p.parentId ? 'selected' : ''}>${'  '.repeat(depth)}${esc(x.name)}</option>`).join('')}</select></label>`}
+    ${spaceOf(space)?.goals.length ? '<div class="field"><span>Goals: completing its tasks is progress</span><div class="chips-row" data-r="goals"></div></div>' : ''}
     <label class="check-field"><input type="checkbox" name="favorite" ${p.favorite ? 'checked' : ''}> Add to favorites</label>
     <div class="dialog-foot"><button class="btn secondary" data-r="cancel">Cancel</button><button class="btn primary" data-r="ok">${project ? 'Save' : 'Add'}</button></div></div>`);
   const layer = openLayer(box);
@@ -281,6 +286,19 @@ export function projectDialog({ space, project = null, parentId = null }: { spac
   const f = <T extends HTMLElement = HTMLInputElement>(n: string) => box.querySelector<T>(`[name=${n}]`)!;
   const swatch = () => { f<HTMLSelectElement>('color').style.borderLeft = `6px solid ${colorOf(f<HTMLSelectElement>('color').value)}`; };
   f<HTMLSelectElement>('color').onchange = swatch; swatch();
+  // Its goals: linked after the project is saved, by its id then.
+  const linked = p.id ? goalsServed(space, p.id).own.map(g => g.id) : [], chosen = [...linked];
+  const goalChips = box.querySelector<HTMLElement>('[data-r=goals]');
+  const drawGoals = () => {
+    if (!goalChips) return;
+    goalChips.innerHTML = chosen.map((id, i) => chip(goalsOf(space).find(g => g.id === id)?.title ?? id, i, 'goal')).join('') + '<button type="button" class="chip-btn" data-x="add">+ Goal</button>';
+    goalChips.querySelectorAll<HTMLElement>('[data-x=goal]').forEach(b => { b.onclick = () => { chosen.splice(Number(b.dataset.i), 1); drawGoals(); }; });
+    goalChips.querySelector<HTMLElement>('[data-x=add]')!.onclick = e => goalMenu(e.currentTarget as Element, space, chosen, (goal, on) => { if (on) chosen.push(goal); else chosen.splice(chosen.indexOf(goal), 1); drawGoals(); });
+  };
+  drawGoals();
+  const saveGoals = async (id: string) => {
+    for (const g of new Set([...linked, ...chosen])) if (linked.includes(g) !== chosen.includes(g)) await setGoalLink(space, g, id, chosen.includes(g));
+  };
   f('name').focus();
   const save = async () => {
     const body: { name: string; color: string; favorite: boolean; parentId?: string | null } = { name: f('name').value.trim() || p.name, color: f<HTMLSelectElement>('color').value, favorite: f('favorite').checked };
@@ -289,10 +307,12 @@ export function projectDialog({ space, project = null, parentId = null }: { spac
     layer.close();
     if (project) {
       const res = await mutate(null, () => api<Project & { renamed?: Renamed }>('PATCH', `/api/projects/${enc(space)}/${enc(project.id)}`, body)); // p is project here
+      await saveGoals(res.id);
       if (res?.renamed && location.hash === `#/project/${space}/${p.id}`) location.hash = `#/project/${res.renamed.to}`;
     }
     else {
       const res = await mutate(null, () => api<Project>('POST', '/api/projects', { space, ...body }));
+      await saveGoals(res.id);
       location.hash = `#/project/${space}/${res.id}`;
     }
   };

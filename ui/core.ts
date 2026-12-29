@@ -76,6 +76,8 @@ export const splitKey = (key: string): [string, string] => { const i = key.index
 export const tkey = (t: { space: string; id: string }) => `${t.space}/${t.id}`;
 export const taskByKey = (key: string) => S.tasks.find(t => tkey(t) === key);
 // Follow renames and moves of a key (see S.renames).
+/** A goal as the state has it: its links, no marks. */
+export const goalsOf = (space: string) => S.spaces.find(s => s.id === space)?.goalList ?? [];
 export const currentKey = (key: string) => { for (let i = 0; i < 10 && S.renames[key]; i++) key = S.renames[key]; return key; };
 export const spaceOf = (id: string) => S.spaces.find(s => s.id === id);
 export const projectOf = (space: string, id: string | undefined) => S.projects.find(p => p.space === space && p.id === id);

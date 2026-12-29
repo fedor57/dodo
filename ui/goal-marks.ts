@@ -27,11 +27,11 @@ function stars(n: number): string {
   if (!n) return '';
   return `<span class="stack stars">${star().repeat(Math.min(n, 3))}</span>${n > 3 ? `<span class="star-count">${n}</span>` : ''}`;
 }
-const words = (c: MarkCount): string => [c.result && `${c.result} result${c.result > 1 ? 's' : ''}`, c.progress && `${c.progress} progress`].filter(Boolean).join(', ');
+export const markWords = (c: MarkCount): string => [c.result && `${c.result} result${c.result > 1 ? 's' : ''}`, c.progress && `${c.progress} progress`].filter(Boolean).join(', ');
 
 /** All marks of a goal before a period, as one stack. */
 export const beforeStack = (b: MarkCount & { from: string | null; to: string | null }, href: string): string =>
-  (b.progress + b.result ? `<a class="before" href="${href}" title="${esc(`${words(b)}: ${dayLabel(b.from!)}${b.from === b.to ? '' : ` – ${dayLabel(b.to!)}`}`)}">${circles(b.progress)}${stars(b.result)}</a>` : '');
+  (b.progress + b.result ? `<a class="before" href="${href}" title="${esc(`${markWords(b)}: ${dayLabel(b.from!)}${b.from === b.to ? '' : ` – ${dayLabel(b.to!)}`}`)}">${circles(b.progress)}${stars(b.result)}</a>` : '');
 
 // ---------- the line ----------
 interface Line { from: string; to: string; marks: GoalRecord[]; href: (query: string) => string }

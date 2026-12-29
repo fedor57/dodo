@@ -9,7 +9,7 @@ import type { RequestArg, Tool } from '../schema.ts';
 
 const SPACE = S('string', 'Space id. Only a Space that lists goal scales in dodo_overview has goals.');
 const GOAL = S('string', 'The goal\'s id: "goals/<name>".');
-const SCALE = S('string', 'week, month, season, year or life: its current period. Default: the smallest scale in use.');
+const SCALE = S('string', 'week, month, season, year or life: its current period.');
 const PERIOD = S('string', 'Instead of scale, a period by its id, as the answers give it: "2027-01-W1" (a week, named by its Sunday), "2027-01", "2027-winter", "2027", "life".');
 
 const refOut = (r: GoalRef) => prune({ id: r.id, title: r.title, period: r.period, label: r.label });
@@ -24,6 +24,7 @@ const cardOut = (g: GoalCard) => prune({
   before: g.before.progress + g.before.result ? { progress: g.before.progress, results: g.before.result, dates: `${g.before.from} to ${g.before.to}` } : undefined,
   [g.season ? 'in_season' : 'in_period']: { ...(g.season ? { season: g.season.period } : {}), progress: g.marks.filter(r => r.kind === 'progress').length, results: g.marks.filter(r => r.kind === 'result').length },
   marks: g.season ? undefined : g.marks.map(recordOut),
+  after_period: g.after.progress + g.after.result ? { progress: g.after.progress, results: g.after.result } : undefined,
   by_goal: g.season?.groups.map(x => ({ goal: x.goal ? refOut(x.goal) : 'recorded in this goal, or its own tasks', marks: x.marks.map(recordOut) })),
   in_focus_without_results: g.season?.quiet.map(refOut), last_move: g.lastMove ? `${g.lastMove.date}: ${g.lastMove.goal.title} (${g.lastMove.goal.id})` : undefined,
 });
@@ -52,14 +53,14 @@ export function goalTools({ api, spaceFor, withRequest }: McpContext): Tool[] {
   return [
     {
       name: 'dodo_goals_get',
-      description: 'The goals in focus in a period, with what happened for each: marks (progress, results) with date, text and source, and the counts before the period; carried ones (from the last period, not kept yet); the notes on the period; the goals of the larger scales; earlier goals of this scale. A life goal has no period: its marks are those of this season, by the goal they came from, with the goals in focus for it that gave none. Facts, not plans. Read dodo_guide topic "goals" first.',
+      description: 'The goals in focus in a period (without scale and period: the first of periods_with_goals, which lists where there are goals now; a period that has ended stays there until goals are chosen for the next one), with what happened for each: marks (progress, results) with date, text and source, and the counts before the period; carried ones (from the last period, not kept yet); the notes on the period; the goals of the larger scales; earlier goals of this scale. A life goal has no period: its marks are those of this season, by the goal they came from, with the goals in focus for it that gave none. Facts, not plans. Read dodo_guide topic "goals" first.',
       inputSchema: { type: 'object', properties: { space: SPACE, scale: SCALE, period: PERIOD }, required: ['space'] },
       async run(a: Asked) {
         const s = await spaceFor(a.space);
         const p = await api('GET /api/goals/:space', `/api/goals/${q(s.id)}?${Object.entries(asked(a)).map(([k, v]) => `${k}=${q(v)}`).join('&')}`);
         const [main, ...larger] = p.periods;
         return prune({
-          today: p.today, scales: [...p.scales, 'life'], when: p.when, ...periodOut(main!), previous_period: p.scale === 'life' ? undefined : p.previous, next_period: p.scale === 'life' ? undefined : p.next,
+          today: p.today, scales: [...p.scales, 'life'], periods_with_goals: p.tabs.map(t => ({ period: t.period, label: t.label, scale: t.kind, goals: t.count })), when: p.when, ...periodOut(main!), previous_period: p.scale === 'life' ? undefined : p.previous, next_period: p.scale === 'life' ? undefined : p.next,
           larger: larger.filter(x => x.goals.length).map(x => ({ period: x.period, label: x.label, goals: x.goals.map(g => prune({ id: g.id, title: g.title, for: g.for.map(f => f.id), carried: g.carried ? true : undefined })) })),
           earlier: p.earlier.map(refOut),
         });
@@ -104,7 +105,7 @@ export function goalTools({ api, spaceFor, withRequest }: McpContext): Tool[] {
     {
       name: 'dodo_goal_mark',
       description: 'Record something that happened for a goal: text and kind. progress: something was done for it; result: what it is for was reached, all or a part, and only when the person says so; note: no mark, only in the history. Completed linked tasks and results of lower goals count by themselves: don\'t record them again. '
-        + 'With record (its id from dodo_goal_get): change that record, or with remove delete it. With raise (the id of a record that came from a task): make it a result.',
+        + 'With record (its id from dodo_goal_get): change that record, or with remove delete it. With raise (the id of a record that came from a task): make it a result; give text too: how it was met, in the person\'s words.',
       inputSchema: {
         type: 'object', properties: {
           space: SPACE, goal: GOAL, kind: S('string', `${MARK_KINDS.join(' | ')}; default progress`, { enum: [...MARK_KINDS] }), text: S('string', 'What happened, a phrase in the person\'s words.'),

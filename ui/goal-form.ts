@@ -1,6 +1,6 @@
 // The form of a goal's record, laid out as the record it becomes: the mark, what happened, the button; the
-// kinds and the date under it. One on the page (under a card) and one in the open goal; its state lives
-// here, so a render does not lose what is typed.
+// kinds and the date under it. It opens behind a link in the open goal, for a new record or in the
+// place of one; its state lives here, so a render does not lose what is typed. A result is asked how it was met.
 import { enc, rerender, todayStr } from './core.ts';
 import { api, mutate } from './api.ts';
 import { esc } from './markup.ts';
@@ -8,7 +8,7 @@ import { datePicker, toast } from './pickers.ts';
 import { dayLabel, markIcon, yesterday } from './goal-marks.ts';
 import type { GoalDetail, GoalRecord, MarkFields, MarkKind } from '../shared/types.ts';
 
-export type FormPlace = 'card' | 'open' | 'edit';
+export type FormPlace = 'open' | 'edit';
 interface Form {
   key: string; space: string; goal: string;
   kind: MarkKind; text: string;
@@ -16,6 +16,8 @@ interface Form {
   at: string | null;
   /** the record being edited */
   record?: GoalRecord | undefined;
+  /** a task's record that is to stand as a result: its id */
+  raise?: string | undefined;
   busy: boolean;
   onDone: (g: GoalDetail | null) => void;
 }
@@ -23,9 +25,9 @@ const forms = new Map<FormPlace, Form>();
 
 export const formGoal = (place: FormPlace): string | undefined => forms.get(place)?.key;
 export const stopForm = (place: FormPlace): void => { forms.delete(place); };
-export function startForm(place: FormPlace, f: { key: string; space: string; goal: string; at?: string | null; record?: GoalRecord; onDone: (g: GoalDetail | null) => void }): void {
+export function startForm(place: FormPlace, f: { key: string; space: string; goal: string; at?: string | null; record?: GoalRecord; raise?: string; text?: string; onDone: (g: GoalDetail | null) => void }): void {
   const r = f.record;
-  forms.set(place, { ...f, kind: r?.kind ?? 'progress', text: r?.text ?? '', at: r?.date ?? f.at ?? null, busy: false });
+  forms.set(place, { ...f, kind: f.raise ? 'result' : r?.kind ?? 'progress', text: f.raise ? f.text ?? '' : r?.text ?? '', at: r?.date ?? f.at ?? null, busy: false });
 }
 
 const marksUrl = (f: { space: string; goal: string }) => `/api/goals/${enc(f.space)}/${enc(f.goal)}/marks`;
@@ -36,12 +38,13 @@ export function formHtml(place: FormPlace): string {
   const f = forms.get(place);
   if (!f) return '';
   const day = !f.at || f.at === todayStr() ? 'Today' : f.at === yesterday() ? 'Yesterday' : dayLabel(f.at);
+  const ask = f.kind === 'result' ? 'How was it met?' : 'What happened?';
   const kind = (k: MarkKind, label: string) => `<button class="quiet-link${f.kind === k ? ' on' : ''}" aria-pressed="${f.kind === k}" data-mark="${k}">${label}</button>`;
   return `<div class="mark-form" data-place="${place}"><span class="mf-mark">${markIcon(f.kind)}</span>
-    <div class="mf-main"><div class="mf-row"><input id="mark-${place}" value="${esc(f.text)}" placeholder="What happened?" aria-label="What happened?" autocomplete="off" enterkeyhint="done">
-      <button class="btn primary" data-mark="save"${f.busy ? ' disabled' : ''}>${f.record ? 'Save' : f.kind === 'note' ? 'Note' : 'Mark'}</button></div>
-    <div class="mf-links">${kind('progress', 'Progress')}${kind('result', 'Result')}<button class="quiet-link" data-mark="date">${esc(day)}</button>
-      ${f.record ? '<span class="grow"></span><button class="quiet-link" data-mark="cancel">Cancel</button><button class="quiet-link danger" data-mark="delete">Delete</button>' : ''}</div></div></div>`;
+    <div class="mf-main"><div class="mf-row"><input id="mark-${place}" value="${esc(f.text)}" placeholder="${ask}" aria-label="${ask}" autocomplete="off" enterkeyhint="done">
+      <button class="btn primary" data-mark="save"${f.busy ? ' disabled' : ''}>${f.record ? 'Save' : 'Add'}</button></div>
+    <div class="mf-links">${f.raise ? '' : `${kind('progress', 'Progress')}${kind('result', 'Result')}${kind('note', 'Note')}<button class="quiet-link" data-mark="date">${esc(day)}</button>`}
+      <span class="grow"></span><button class="quiet-link" data-mark="cancel">Cancel</button>${f.record ? '<button class="quiet-link danger" data-mark="delete">Delete</button>' : ''}</div></div></div>`;
 }
 
 const redraw = (place: FormPlace): void => {
@@ -53,13 +56,13 @@ const focus = (place: FormPlace): void => { const i = document.querySelector<HTM
 
 async function save(place: FormPlace, f: Form): Promise<void> {
   const text = f.text.trim();
-  if (!text) { focus(place); return; }
+  if (!text || (f.raise && text.endsWith(':'))) { focus(place); return; } // a star comes with its words
   if (f.busy) return;
   f.busy = true;
   redraw(place);
   try {
     const at = f.record ? (f.at !== f.record.date ? f.at : null) : f.at === todayStr() ? null : f.at;
-    const g = await mark(f.space, f.goal, f.record ? 'PATCH' : 'POST', { kind: f.kind, text, ...(at ? { at } : {}), ...(f.record ? { record: f.record.id } : {}) });
+    const g = await mark(f.space, f.goal, f.record ? 'PATCH' : 'POST', { kind: f.kind, text, ...(f.raise ? { raise: f.raise } : {}), ...(at ? { at } : {}), ...(f.record ? { record: f.record.id } : {}) });
     if (forms.get(place) === f) forms.delete(place);
     f.onDone(g);
     rerender();
@@ -90,9 +93,8 @@ document.addEventListener('click', e => {
     case 'cancel': forms.delete(place); f.onDone(null); rerender(); return;
     case 'delete': void remove(place, f); return;
     case 'date': datePicker(b, { value: f.at ?? todayStr(), mode: 'past', onPick: d => { f.at = d === todayStr() ? null : d; redraw(place); focus(place); } }); return;
-    default: { // a tap on the lit one puts it out: a note
-      const k = b.dataset.mark as MarkKind;
-      f.kind = f.kind === k ? 'note' : k;
+    default: {
+      f.kind = b.dataset.mark as MarkKind;
       redraw(place);
       focus(place);
     }
@@ -100,7 +102,7 @@ document.addEventListener('click', e => {
 });
 const formOf = (t: EventTarget | null): [FormPlace, Form] | null => {
   const id = (t as HTMLElement | null)?.id ?? '';
-  const place = (['card', 'open', 'edit'] as const).find(p => id === `mark-${p}`), f = place && forms.get(place);
+  const place = (['open', 'edit'] as const).find(p => id === `mark-${p}`), f = place && forms.get(place);
   return place && f ? [place, f] : null;
 };
 document.addEventListener('input', e => { const x = formOf(e.target); if (x) x[1].text = (e.target as HTMLInputElement).value; });

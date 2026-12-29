@@ -97,10 +97,12 @@ test('marks: tasks, archive, ticks and routines, each once, from the goal\'s fir
   valid();
   // January's order: size at 09:00 lies between the two practices only by time
   assert.deepEqual((await marks('songs')).toSorted(), MUSIC_MARKS.toSorted());
-  const g = await open('songs');
+  const g = await goals.goalOut(s, 'songs', 'Alex', '2027-02');
   assert.deepEqual(g.total, { progress: 8, result: 0, since: '2026-12-20' });
-  assert.deepEqual(g.before, { progress: 3, result: 0, from: '2026-12-20', to: '2027-01-07' }); // carried into February
+  assert.deepEqual(g.before, { progress: 3, result: 0, from: '2026-12-20', to: '2027-01-07' }); // seen from February
   assert.deepEqual([g.scale, g.period, g.carried?.label, g.focus], ['month', '2027-02', 'January', true]);
+  const last = await goals.goalOut(s, 'songs', 'Alex'); // nothing chosen for February: still January's
+  assert.deepEqual([last.period, last.carried, last.focus, last.after], ['2027-01', null, true, { progress: 5, result: 0 }]);
   assert.deepEqual(g.history.map(h => [h.label, h.records.length]), [['February', 6], ['January', 2], ['December 2026', 1]]);
   assert.equal(g.history[0]!.records.find(r => r.text === 'Prepare the chords')!.task!.project, 'Songs');
   assert.deepEqual(g.links.map(l => [l.kind, l.title, l.done]), [['project', 'Music', false], ['project', 'Songs', false], ['task', 'Prepare the chords', true]]);
@@ -366,4 +368,24 @@ test('ticks through the MCP tools: read, take one back, record one, in a batch',
   assert.deepEqual([s.data.tasks[0]!.due, s.data.tasks[0]!.ticks.length], ['2027-02-15', 3]);
   await call('dodo_apply', { operations: [{ op: 'reopen', id: 'inbox/plants', occurrence: '2027-02-08' }] });
   assert.deepEqual([s.data.tasks[0]!.due, s.data.tasks[0]!.ticks.length], ['2027-02-08', 2]);
+});
+
+test('tabs: periods with goals of their own; one that ended stays until the next is chosen', async t => {
+  const { s, plan, open } = await setup(t, {
+    'plan/2026-12.yaml': 'goals: [a]\n', 'plan/2027-01.yaml': 'goals: [a, b]\n', 'plan/2027-spring.yaml': 'goals: [c]\n', 'plan/2027.yaml': 'goals: []\n', 'plan/life.yaml': 'goals: [d]\n',
+    'plan/2027-01-W1.yaml': 'goals: [w]\n', 'goals/w.yaml': goal('W'), // five weeks ago: too far
+    'goals/a.yaml': goal('A'), 'goals/b.yaml': goal('B'), 'goals/c.yaml': goal('C'), 'goals/d.yaml': goal('D'),
+  });
+  const tabs = () => goals.tabsOf(s.data).map(x => `${x.label} (${x.count})`);
+  assert.deepEqual(tabs(), ['January (2)', 'Spring (1)', 'Life (1)']);
+  assert.deepEqual([goals.openingPeriod(s.data, ''), goals.openingPeriod(s.data, 'life'), goals.openingPeriod(s.data, 'year')], ['2027-01', 'life', '2027-01']);
+  assert.deepEqual((await goals.goalsPage(s, '2027-01')).start, { period: '2027-02', label: 'February' });
+  assert.equal((await goals.goalsPage(s, '2026-12')).start, null); // an older one is only looked at
+  const a = await open('a');
+  assert.deepEqual([a.label, a.focus, a.carried], ['January', true, null]);
+  await plan('2027-02', { op: 'focus', goal: 'b' }); // chosen: the new period takes over, the other is carried
+  assert.deepEqual([tabs()[0], (await open('a')).label, (await open('a')).carried?.label], ['February (1)', 'February', 'January']);
+  assert.equal((await goals.goalsPage(s, '2027-01')).start, null);
+  await plan('2027-02', { op: 'unfocus', goal: 'b' }, { op: 'set', planned: true }); // finished with none: nothing to show
+  assert.deepEqual(tabs(), ['Spring (1)', 'Life (1)']);
 });

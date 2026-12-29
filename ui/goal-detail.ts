@@ -1,23 +1,23 @@
 // An open goal: a dialog over the page with an address of its own, #/goal/<space>/<name>. ?at=<record>
 // (or ?from=&to=, ?before=<day>) scrolls to records and highlights them; ?in=<period> shows a past period's line.
-import { S, afterRender, enc, occurrenceLabel, projectOf, rerender, spaceOf, todayStr, writable } from './core.ts';
+import { S, afterRender, enc, occurrenceLabel, projectOf, spaceOf, todayStr, writable } from './core.ts';
 import { api, mutate } from './api.ts';
 import { esc, hash, md, mdInline } from './markup.ts';
 import { icon } from './icons.ts';
-import { confirmDialog, el, menu, openLayer, popover, toast, type Layer, type MenuItem } from './pickers.ts';
+import { confirmDialog, el, menu, openLayer, toast, type Layer, type MenuItem } from './pickers.ts';
 import { beforeStack, dayLabel, layoutLines, markIcon, markLine, star } from './goal-marks.ts';
-import { formGoal, formHtml, mark, startForm, stopForm } from './goal-form.ts';
-import { focusOps, goalHref, goalsUrl, goalUrl } from './goals.ts';
+import { formGoal, formHtml, startForm, stopForm } from './goal-form.ts';
+import { focusOps, goalHref, goalRefs as refs, goalsUrl, goalUrl, SCALE_NAME } from './goals.ts';
+import { goalDialog, linkPicker } from './goal-edit.ts';
 import { openCompleted } from './completed.ts';
 import { openQuickAdd } from './quickadd-ui.ts';
-import { periodLabel, periodOf, type PeriodKind } from '../shared/rhythm.ts';
-import type { GoalDetail, GoalFields, GoalRecord, GoalRef, GoalsPage, Renamed } from '../shared/types.ts';
+import { periodLabel, periodOf } from '../shared/rhythm.ts';
+import type { GoalDetail, GoalFields, GoalRecord, GoalsPage, Renamed } from '../shared/types.ts';
 
 interface Show { at?: string | undefined; from?: string | undefined; to?: string | undefined; before?: string | undefined; in?: string | undefined }
 interface Open { space: string; id: string; show: Show; scroll: boolean; data: GoalDetail | null; tag: string; loading: boolean; layer: Layer; box: HTMLElement }
 let open: Open | null = null;
 
-const SCALE_NAME: Record<PeriodKind, string> = { week: 'Week', month: 'Month', season: 'Season', year: 'Year', life: 'Life' };
 const tagNow = () => `${S.stateTag} ${todayStr()}`;
 
 export function closeGoal(): void { open?.layer.close('route'); }
@@ -33,15 +33,17 @@ export function openGoal(space: string, id: string, show: Show): void {
     open = { space, id, show, scroll: true, data: null, tag: '', loading: false, layer, box };
     box.addEventListener('click', onClick);
   } else {
-    if (open.id !== id || open.space !== space) { stopForm('edit'); open.data = null; }
+    if (open.id !== id || open.space !== space) { stopForm('open'); stopForm('edit'); open.data = null; }
     Object.assign(open, { space, id, show, scroll: true });
   }
-  if (formGoal('open') !== `${space}/${id}`) newForm(space, id);
   void load();
 }
 
+/** What happened: the form, opened by its link. */
 function newForm(space: string, id: string): void {
-  startForm('open', { key: `${space}/${id}`, space, goal: id, onDone: g => { if (g) set(g); newForm(space, id); document.getElementById('mark-open')?.focus(); } });
+  startForm('open', { key: `${space}/${id}`, space, goal: id, onDone: g => { if (g) set(g); else draw(); } });
+  draw();
+  document.getElementById('mark-open')?.focus();
 }
 
 /** Show what a change answered with (the period in view stays). */
@@ -73,15 +75,13 @@ const sourceOf = (g: GoalDetail, r: GoalRecord): string => (r.from === 'goal' ? 
   : r.task ? `<span class="src">${g.links.some(l => l.path === r.task!.id) ? 'task' : esc(r.task.project)}</span>` : '');
 
 function recordRow(g: GoalDetail, r: GoalRecord, ro: boolean, hl: Set<string>): string {
-  if (open && formGoal('edit') === `${open.space}/${g.id} ${r.id}`) return `<div class="g-rec editing">${formHtml('edit')}</div>`;
+  const editing = !!open && formGoal('edit') === `${open.space}/${g.id} ${r.id}`;
+  if (editing && r.from === 'comment') return `<div class="g-rec editing">${formHtml('edit')}</div>`;
   const tap = r.from === 'comment' ? r.own && !ro : true;
   return `<div class="g-rec ${r.kind}${hl.has(r.id) ? ' hl' : ''}" data-record="${esc(r.id)}"><span class="r-mark">${markIcon(r.kind, 20)}</span>
     ${tap ? `<button class="r-text" data-g="record">` : '<div class="r-text">'}${mdInline(r.text, { links: !tap })}${tap ? '</button>' : '</div>'}
-    ${r.from === 'task' && !ro ? `<button class="icon-btn r-raise" data-g="raise" title="Make it a result" aria-label="Make it a result">${icon.star(16)}</button>` : ''}
-    <span class="r-side">${sourceOf(g, r)}${sourceOf(g, r) ? ' · ' : ''}${esc(dayLabel(r.date))}${r.occurrence ? `, for ${esc(occurrenceLabel(r.occurrence))}` : ''}</span></div>`;
+    <span class="r-side">${r.from === 'task' && !ro && !editing ? '<button class="quiet-link r-raise" data-g="raise" title="More than progress: say what was reached">A result…</button>' : ''}${sourceOf(g, r)}${sourceOf(g, r) ? ' · ' : ''}${esc(dayLabel(r.date))}${r.occurrence ? `, for ${esc(occurrenceLabel(r.occurrence))}` : ''}</span></div>${editing ? `<div class="g-rec editing">${formHtml('edit')}</div>` : ''}`;
 }
-
-const refs = (space: string, list: GoalRef[]): string => list.map(f => `<a href="${esc(goalHref(space, f.id))}">${esc(f.title)}</a>${f.label ? ` · ${esc(f.label)}` : ''}`).join(', ');
 
 function highlighted(g: GoalDetail, s: Show): Set<string> {
   const all = g.history.flatMap(h => h.records).toReversed(); // oldest first
@@ -112,9 +112,9 @@ function draw(): void {
     <h2>${mdInline(g.title)}</h2>
     ${g.for.length ? `<div class="g-for">→ ${refs(space, g.for)}</div>` : ''}
     ${g.notes ? `<div class="md g-notes">${md(g.notes)}</div>` : ''}
-    ${g.dates ? `<div class="g-line">${beforeStack(g.before, href(`before=${g.dates.from}`))}${markLine(`open ${g.id}`, { ...g.dates, marks: g.marks, href })}</div>` : ''}
+    ${g.dates && g.marks.length ? `<div class="g-line">${beforeStack(g.before, href(`before=${g.dates.from}`))}${markLine(`open ${g.id}`, { ...g.dates, marks: g.marks, href })}</div>` : ''}
     <div class="g-total">${g.total.result ? `${star(15)} ${g.total.result} ` : ''}${g.total.progress ? `${markIcon('progress', 15)} ${g.total.progress} ` : ''}${since ? `since ${esc(since)}` : 'Nothing yet'}</div>
-    ${ro ? '' : formHtml('open')}
+    ${ro ? '' : formGoal('open') ? formHtml('open') : '<button class="text-link" data-g="new">Record what happened…</button>'}
     <div class="g-history">${g.history.map(h => `<h3>${esc(h.label)}</h3>${h.records.map(r => recordRow(g, r, ro, hl)).join('')}`).join('')}</div>
     <dl class="g-links">
       ${g.links.length || !ro ? `<dt>Linked</dt><dd>${g.links.map(link).join(' · ')}${ro ? '' : ` <button class="quiet-link" data-g="link">${g.links.length ? '+' : 'Link a project or a task…'}</button>`}</dd>` : ''}
@@ -137,7 +137,6 @@ const patch = async (fields: GoalFields): Promise<void> => {
   if (open !== x) return;
   if (g.id !== x.id) { // renamed: its address too
     x.id = g.id;
-    newForm(x.space, g.id);
     history.replaceState(null, '', goalHref(x.space, g.id));
   }
   x.show = {};
@@ -151,6 +150,7 @@ function onClick(e: Event): void {
   const record = () => g.history.flatMap(h => h.records).find(r => r.id === b.closest<HTMLElement>('[data-record]')!.dataset.record)!;
   switch (b.dataset.g) {
     case 'close': x.layer.close(); break;
+    case 'new': newForm(x.space, g.id); break;
     case 'task': void openCompleted(x.space, b.dataset.id!); break;
     case 'record': {
       const r = record();
@@ -161,14 +161,12 @@ function onClick(e: Event): void {
     }
     case 'raise': {
       const r = record();
-      quiet(mark(x.space, g.id, 'POST', { raise: r.id, kind: 'result' }).then(n => {
-        set(n);
-        const made = n.history.flatMap(h => h.records).find(y => y.from === 'comment' && y.task?.id === r.task!.id && y.date === r.date);
-        toast('Marked as a result', made ? { action: 'Undo', onAction: () => quiet(mark(x.space, g.id, 'DELETE', { record: made.id }).then(set)) } : {});
-      }));
+      startForm('edit', { key: `${x.space}/${g.id} ${r.id}`, space: x.space, goal: g.id, raise: r.id, text: `${r.text}: `, onDone: n => { if (n) set(n); else draw(); } });
+      draw();
+      document.getElementById('mark-edit')?.focus();
       break;
     }
-    case 'link': linkPicker(b, x.space, g.links.map(l => l.path), path => quiet(patch({ links: [...g.links.map(l => l.path), path] }))); break;
+    case 'link': linkPicker(b, x.space, g.links.map(l => l.path), l => quiet(patch({ links: [...g.links.map(x => x.path), l.path] }))); break;
     case 'add-task': openQuickAdd({ space: x.space, tab: 'task', goal: { id: g.id, title: g.title } }); break;
     case 'more': moreMenu(b, x.space, g); break;
   }
@@ -177,21 +175,22 @@ function onClick(e: Event): void {
 function moreMenu(anchor: Element, space: string, g: GoalDetail): void {
   const scales = (spaceOf(space)?.goals ?? []).concat('life').filter(k => k !== g.scale);
   const now = g.scale && periodOf(g.scale, todayStr());
-  const period = g.focus && g.period ? g.period : now;
-  const inPeriod = g.focus && !g.carried && period;
+  const over = !!g.dates && g.dates.to < todayStr(); // the last period, still shown: only what comes next can change
+  const period = g.focus && g.period && !over ? g.period : now;
+  const inPeriod = g.focus && !g.carried && !over && period;
   const move = (step: number) => quiet((async () => {
     const page = await api<GoalsPage>('GET', `${goalsUrl(space)}?period=${enc(period!)}`);
     const own = page.periods[0]!.goals.filter(c => !c.carried), i = own.findIndex(c => c.id === g.id);
     if (own[i + step]) await focusOps(space, period!, { op: 'focus', goal: g.id, index: i + step });
   })());
   const items: MenuItem[] = [
-    { label: 'Edit…', icon: icon.edit(16), onClick: () => void editDialog(space, g) },
+    { label: 'Edit…', icon: icon.edit(16), onClick: () => goalDialog(space, g, { onSave: patch }) },
     { label: 'Move to another scale…', icon: icon.arrowRight(16), onClick: () => { menu(anchor, scales.map(k => ({ label: SCALE_NAME[k], onClick: () => quiet(focusOps(space, periodOf(k, todayStr()), { op: 'focus', goal: g.id, rescale: true })) }))); } },
     ...(inPeriod ? [{ label: 'Move up', icon: icon.up(16), onClick: () => move(-1) }, { label: 'Move down', icon: icon.down(16), onClick: () => move(1) }] : []),
     ...(inPeriod ? [{ label: 'Remove from focus', icon: icon.close(16), onClick: () => quiet(focusOps(space, period, { op: 'unfocus', goal: g.id }).then(() => {
       toast('Removed from focus: its history stays', { action: 'Undo', onAction: () => quiet(focusOps(space, period, { op: 'focus', goal: g.id })) });
     })) }]
-      : period ? [{ label: g.carried ? 'Keep in focus' : 'Put in focus', icon: icon.check(16), onClick: () => quiet(focusOps(space, period, { op: 'focus', goal: g.id })) }] : []),
+      : period ? [{ label: `${g.focus ? 'Keep' : 'Take up again'} for ${periodLabel(period, todayStr())}`, icon: icon.check(16), onClick: () => quiet(focusOps(space, period, { op: 'focus', goal: g.id })) }] : []),
     '-',
     { label: 'Delete', icon: icon.trash(16), danger: true, onClick: () => quiet((async () => {
       if (!await confirmDialog('Delete goal?', `<b>${esc(g.title)}</b> and its history will be deleted, also from past periods. To stop focusing on it, remove it from focus instead.`)) return;
@@ -200,66 +199,4 @@ function moreMenu(anchor: Element, space: string, g: GoalDetail): void {
     })()) },
   ];
   menu(anchor, items);
-}
-
-/** Title, notes, what it is for and its links, saved together. */
-async function editDialog(space: string, g: GoalDetail): Promise<void> {
-  let all: GoalRef[] = [];
-  try { all = (await api<GoalsPage>('GET', goalsUrl(space))).all.filter(x => x.id !== g.id); } catch (e) { toast((e as Error).message, { error: true }); return; }
-  const st = { for: g.for.map(f => f.id), links: g.links.map(l => ({ path: l.path, title: l.title })) };
-  const box = el(`<div class="modal dialog goal-edit"><h2>Edit goal</h2>
-    <label class="field"><span>Title</span><input type="text" data-k="title" maxlength="500" value="${esc(g.title)}"></label>
-    <div class="field"><span>For</span><div class="chips-row" data-k="for"></div></div>
-    <div class="field"><span>Linked: completing them is progress</span><div class="chips-row" data-k="links"></div></div>
-    <label class="field"><span>Notes</span><textarea class="inline-input" data-k="notes" rows="4">${esc(g.notes ?? '')}</textarea></label>
-    <div class="dialog-foot"><button class="btn secondary" data-k="cancel">Cancel</button><button class="btn primary" data-k="save">Save</button></div></div>`);
-  const layer = openLayer(box);
-  const q = <T extends HTMLElement>(k: string) => box.querySelector<T>(`[data-k=${k}]`)!;
-  const chip = (label: string, i: number, k: string) => `<span class="chip-btn">${esc(label)}<button class="x" data-x="${k}" data-i="${i}" aria-label="Remove ${esc(label)}">${icon.close(12)}</button></span>`;
-  const drawChips = () => {
-    q('for').innerHTML = st.for.map((id, i) => chip(all.find(x => x.id === id)?.title ?? id, i, 'for')).join('') + (all.length > st.for.length ? '<button class="chip-btn" data-x="add-for">+ Goal</button>' : '');
-    q('links').innerHTML = st.links.map((l, i) => chip(l.title, i, 'links')).join('') + '<button class="chip-btn" data-x="add-link">+ Project or task</button>';
-  };
-  drawChips();
-  box.addEventListener('click', e => {
-    const b = (e.target as Element).closest<HTMLElement>('[data-x]');
-    if (!b) return;
-    if (b.dataset.x === 'for') st.for.splice(Number(b.dataset.i), 1);
-    else if (b.dataset.x === 'links') st.links.splice(Number(b.dataset.i), 1);
-    else if (b.dataset.x === 'add-for') { menu(b, all.filter(x => !st.for.includes(x.id)).map(x => ({ label: x.title, right: esc(x.label ?? ''), onClick: () => { st.for.push(x.id); drawChips(); } }))); return; }
-    else { linkPicker(b, space, st.links.map(l => l.path), (path, title) => { st.links.push({ path, title }); drawChips(); }); return; }
-    drawChips();
-  });
-  q('cancel').onclick = () => layer.close();
-  q('save').onclick = () => {
-    const title = q<HTMLInputElement>('title').value.trim();
-    if (!title) { q('title').focus(); return; }
-    quiet(patch({ title, for: st.for, links: st.links.map(l => l.path), notes: q<HTMLTextAreaElement>('notes').value.trim() || null }).then(() => layer.close()));
-  };
-  const title = q<HTMLInputElement>('title');
-  title.focus();
-  title.setSelectionRange(title.value.length, title.value.length);
-}
-
-/** Find a project or a task of the Space to link. */
-function linkPicker(anchor: Element, space: string, taken: string[], onPick: (path: string, title: string) => void): void {
-  const box = el('<div class="pp"><input placeholder="A project or a task" aria-label="A project or a task"><div class="list"></div></div>');
-  const input = box.querySelector('input')!, list = box.querySelector<HTMLElement>('.list')!;
-  const projects = S.projects.filter(p => p.space === space && !taken.includes(p.id));
-  const tasks = S.tasks.filter(t => t.space === space && !taken.includes(t.id));
-  let hits: { path: string; title: string }[] = [];
-  const layer = popover(anchor, box, { className: 'pp' });
-  const pick = (h: { path: string; title: string }) => { layer.close('pick'); onPick(h.path, h.title); };
-  const show = () => {
-    const words = input.value.toLowerCase().split(/\s+/).filter(Boolean), has = (s: string) => words.every(w => s.toLowerCase().includes(w));
-    const ps = projects.filter(p => has(p.name)).slice(0, 12), ts = words.length ? tasks.filter(t => has(t.title)).slice(0, 12) : [];
-    hits = [...ps.map(p => ({ path: p.id, title: p.name })), ...ts.map(t => ({ path: t.id, title: t.title }))];
-    list.innerHTML = [...ps.map(p => `${p.inbox ? icon.inbox(14) : hash(p.color, 14)}<span>${esc(p.name)}</span>`), ...ts.map(t => `${icon.check(14)}<span>${esc(t.title)}</span><span class="right">${esc(projectOf(space, t.projectId)?.name ?? '')}</span>`)]
-      .map((html, i) => `<button class="menu-item${i ? '' : ' kbd'}" data-i="${i}">${html}</button>`).join('') || '<div class="menu-label">Nothing found</div>';
-    list.querySelectorAll<HTMLElement>('[data-i]').forEach(b => { b.onclick = () => pick(hits[Number(b.dataset.i)]!); });
-  };
-  input.oninput = show;
-  input.onkeydown = e => { if (e.key === 'Enter' && hits[0]) { e.preventDefault(); pick(hits[0]); } };
-  show();
-  input.focus();
 }

@@ -15,7 +15,7 @@ import { parseTask } from './kinds/task.ts';
 import { addDays, fromYmd, ymd } from '../shared/dates.ts';
 import { isBad, linkTarget } from '../shared/lines.ts';
 import { isRoutine, PERIOD_KINDS, periodKind, periodLabel, periodOf, periodRange, rhythmOf, shiftPeriod, weekDates, WEEKDAYS, type PeriodKind } from '../shared/rhythm.ts';
-import type { GoalCard, GoalDetail, GoalPeriod, GoalRecord, GoalRef, GoalsPage, MarkCount, MarkKind, PlanOp } from '../shared/types.ts';
+import type { GoalCard, GoalDetail, GoalLinks, GoalPeriod, GoalRecord, GoalRef, GoalsPage, GoalTab, MarkCount, MarkKind, PlanOp } from '../shared/types.ts';
 import type { Space, Tx } from './store.ts';
 import type { GoalFile, PlanFile, SpaceData, Task, TaskComment, TaskFile } from './types.ts';
 
@@ -83,12 +83,13 @@ const isShown = (data: SpaceData, path: string, period: string): boolean => {
   return f.own.includes(path) || f.carried.some(c => c.path === path);
 };
 
-/** A goal's period: the current one while it is in focus, else the last it was in. */
+/** A goal's period: the current one while it is in focus, else the last it was in. A goal only carried moves on
+ * with the others: as long as the page still shows the last period (standing), it is of that one. */
 function currentPeriod(data: SpaceData, path: string): string | null {
   const last = periodsWith(data, path).at(-1);
   if (!last) return null;
   const now = periodOf(periodKind(last)!, todayOf(data));
-  return isShown(data, path, now) ? now : last;
+  return isShown(data, path, now) && (ownGoals(data, now) || standing(data, periodKind(last)!) !== last) ? now : last;
 }
 
 function refOf(data: SpaceData, g: GoalFile): GoalRef {
@@ -261,9 +262,47 @@ async function cardOf(s: Space, g: GoalFile, period: string | null, from: string
     space: s.id, id: g.path, title: g.title, for: servedBy(data, g),
     carried: from ? { period: from, label: periodLabel(from, today) } : null,
     before: { ...count(before), from: before[0]?.date ?? null, to: before.at(-1)?.date ?? null },
-    marks: within, lastMove, ...(season ? { season: seasonOf(data, g, season, within)! } : {}),
+    marks: within, after: count(marks.filter(r => r.date > range.to)), lastMove, ...(season ? { season: seasonOf(data, g, season, within)! } : {}),
   };
 }
+
+const ownGoals = (data: SpaceData, period: string): number => focusOf(data, planOf(data, period)).own.length;
+
+/** The period of a scale that holds now: the current one once it has a goal of its own; until then the last one
+ * that had (a review may still be ahead), unless the choosing was finished without any. Weeks: four back at most. */
+function standing(data: SpaceData, kind: PeriodKind): string | null {
+  const now = periodOf(kind, todayOf(data));
+  if (ownGoals(data, now)) return now;
+  if (kind === 'life') return null;
+  const since = kind === 'week' ? ymd(addDays(fromYmd(rangeOf(now).from), -28)) : '';
+  const past = [...data.plans.values()].filter(p => periodKind(p.period) === kind && rangeOf(p.period).to < rangeOf(now).from && rangeOf(p.period).from >= since)
+    .sort((a, b) => rangeOf(b.period).to.localeCompare(rangeOf(a.period).to));
+  for (const p of [planOf(data, now), ...past]) {
+    if (ownGoals(data, p.period)) return p.period;
+    if (p.planned) return null;
+  }
+  return null;
+}
+
+/** The periods worth opening: see GoalsPage.tabs. */
+export function tabsOf(data: SpaceData): GoalTab[] {
+  const today = todayOf(data);
+  return scalesOf(data).flatMap(kind => {
+    const at = standing(data, kind);
+    const ahead = kind === 'life' ? [] : [...data.plans.keys()].filter(p => periodKind(p) === kind && rangeOf(p).from > today && ownGoals(data, p))
+      .sort((a, b) => rangeOf(a).from.localeCompare(rangeOf(b).from));
+    return [...(at ? [at] : []), ...ahead].map(period => ({ period, kind, label: periodLabel(period, today), count: ownGoals(data, period) }));
+  });
+}
+
+/** The period the page opens with: see GET /api/goals/:space. */
+export function openingPeriod(data: SpaceData, tab: unknown): string {
+  const tabs = tabsOf(data);
+  return (tabs.find(t => t.kind === tab) ?? tabs[0])?.period ?? askedPeriod(data, null, null);
+}
+
+export const goalLinks = (data: SpaceData): GoalLinks[] =>
+  [...data.goals.values()].sort((a, b) => a.title.localeCompare(b.title)).map(g => ({ ...refOf(data, g), links: g.links }));
 
 const datesOf = (period: string) => (period === 'life' ? null : rangeOf(period));
 
@@ -285,9 +324,11 @@ export async function goalsPage(s: Space, period: string): Promise<GoalsPage> {
   const larger = scales.filter(k => PERIOD_KINDS.indexOf(k) > PERIOD_KINDS.indexOf(kind)).map(k => periodOf(k, day));
   const periods = await Promise.all([period, ...larger].map(p => periodOut(s, p, day)));
   const shown = new Set(periods[0]!.goals.map(g => g.id));
+  const now = periodOf(kind, today);
   const lastEnd = (g: GoalFile): string => { const p = periodsWith(data, g.path).at(-1); return p ? rangeOf(p).to : ''; };
   return {
-    space: s.id, today, scales: data.space.goals, scale: kind, previous: shiftPeriod(period, -1), next: shiftPeriod(period, 1), when, periods,
+    space: s.id, today, scales: data.space.goals, scale: kind, previous: shiftPeriod(period, -1), next: shiftPeriod(period, 1), when, periods, tabs: tabsOf(data),
+    start: when === 'past' && standing(data, kind) === period ? { period: now, label: periodLabel(now, today) } : null,
     earlier: [...data.goals.values()].filter(g => !shown.has(g.path) && [kind, null].includes(scaleOf(data, g.path)))
       .sort((a, b) => lastEnd(b).localeCompare(lastEnd(a)) || a.title.localeCompare(b.title)).map(g => refOf(data, g)),
     all: [...data.goals.values()].sort((a, b) => a.title.localeCompare(b.title)).map(g => refOf(data, g)),
@@ -320,7 +361,7 @@ export async function goalOut(s: Space, ref: string, me: string, asked?: string)
   const now = scale && periodOf(scale, today);
   return {
     ...await cardOf(s, g, period, from), notes: g.notes, scale, period, label: period && periodLabel(period, today), dates: period ? datesOf(period) : null,
-    focus: !!period && (period === now ? isShown(data, g.path, period) : rangeOf(currentPeriod(data, g.path)!).to >= today),
+    focus: !!period && (isShown(data, g.path, now!) || rangeOf(currentPeriod(data, g.path)!).to >= today),
     total: { ...count(marks), since: marks[0]?.date ?? null }, history, links, movedBy: goalsFor(data, g.path).map(x => refOf(data, x)),
   };
 }

@@ -4,6 +4,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { stampToIso, localStamp } from '../format.ts';
 import { doneStamp, projectAt, taskAt, todayIn } from '../engine.ts';
+import { goalLinks } from '../goals.ts';
 import { asMessage } from '../messages.ts';
 import { periodKind, weekOf } from '../../shared/rhythm.ts';
 import { addDays, ymd } from '../../shared/dates.ts';
@@ -91,7 +92,7 @@ export function stateOf(s: Space, role: ApiT.Role): ApiT.SpaceState {
   return {
     id: s.id, role, repo: s.repo, version: s.version,
     name: d.space.name, color: d.space.color, timezone: d.space.timezone,
-    plan: d.space.plan, goals: d.space.goals, boards: boardsOf(s), boardList: d.space.boards, slots: d.space.slots, slotsWeekend: d.space.slots_weekend,
+    plan: d.space.plan, goals: d.space.goals, goalList: goalLinks(d), boards: boardsOf(s), boardList: d.space.boards, slots: d.space.slots, slotsWeekend: d.space.slots_weekend,
     members: d.space.members.map(m => ({ email: m.email, name: m.name, role: m.role })),
     projects: d.projects.map(p => apiProject(s, p)),
     sections: d.projects.flatMap(p => apiSections(s, p)),

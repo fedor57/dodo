@@ -152,6 +152,8 @@ export interface SpaceState {
   plan: PlanMode;
   /** the scales of goals in use (space.yaml `goals`); empty: no goals */
   goals: PeriodKind[];
+  /** every goal, by title (their marks: the Goals page's own endpoint) */
+  goalList: GoalLinks[];
   /** the boards defined in this Space (boards/<name>.yaml), or its built-in one when it has none */
   boards: BoardDef[];
   /** space.yaml `boards`: the boards its member uses, in sidebar order ("name" here, "space/name"
@@ -401,9 +403,22 @@ export interface GoalRef {
   /** "goals/<name>" */
   id: string;
   title: string;
-  /** the period it is in focus in now, else the last one it was in; null: never in one */
+  /** the period it is in focus in now, else the last one it was in (also until goals are chosen for the next);
+   * null: never in one */
   period: string | null;
   label: string | null;
+}
+
+/** A goal and what is linked to it: enough to show and change links from a task or a project. */
+export interface GoalLinks extends GoalRef { links: string[] }
+
+/** A period with goals of its own, as the Goals page offers it. */
+export interface GoalTab {
+  period: string;
+  kind: PeriodKind;
+  label: string;
+  /** how many goals (carried ones are not counted) */
+  count: number;
 }
 
 /** One line of a goal's history: a comment, or a fact found elsewhere (a task done, a result of a
@@ -446,6 +461,8 @@ export interface GoalCard {
   marks: GoalRecord[];
   /** a goal for this one that moved more recently than this one did */
   lastMove: { goal: GoalRef; date: Ymd } | null;
+  /** marks after a period that has ended, up to now */
+  after: MarkCount;
   /** a life goal has no period: its marks are those of a season (`before`: earlier ones), by where they
    * came from (goal null: recorded in it, or its own tasks), and the goals in focus for it that gave none */
   season?: { period: string; label: string; groups: { goal: GoalRef | null; marks: GoalRecord[] }[]; quiet: GoalRef[] };
@@ -474,6 +491,11 @@ export interface GoalsPage {
   /** the periods before and after it */
   previous: string;
   next: string;
+  /** the periods worth opening, small to large: of each scale the current one if it has goals, else the last one
+   * that had; those filled ahead; life */
+  tabs: GoalTab[];
+  /** the asked period has ended and no goals were chosen since: the current period of its scale */
+  start: { period: string; label: string } | null;
   /** "current" holds today */
   when: 'past' | 'current' | 'future';
   /** the asked period, then the larger scales' (life last) */
@@ -744,7 +766,8 @@ export interface Endpoints {
   'GET /api/plan/:space/:period': { response: Plan };
   'POST /api/plan/:space/:period': { body: RequestRef & { ops: PlanOp[]; message?: string; dry_run?: boolean }; response: Plan & { dry_run?: true } };
   // goals (server/goals.ts)
-  /** ?scale (week, month, season, year, life; default the smallest in use) or ?period (its id) */
+  /** ?period (its id), ?scale (week, month, season, year, life: its current period) or ?tab (a scale: the period
+   * its tab shows); none, or no such tab: the first tab, else the current period of the smallest scale */
   'GET /api/goals/:space': { response: GoalsPage };
   /** a new goal, in focus in `period` (default the current one of `scale`) */
   'POST /api/goals/:space': { body: RequestRef & GoalFields & { title: string; period?: string; scale?: string }; response: GoalDetail };

@@ -182,7 +182,7 @@ document.addEventListener('click', e => {
     case 'message-open': openMessage(a); break;
     case 'announce': messageDialog(a.dataset.space); break;
     case 'message-edit': { const r = a.closest<HTMLElement>('.message')!; const m = spaceOf(r.dataset.space!)?.messages.find(x => x.id === r.dataset.id); if (m && canChangeMessage(m)) messageDialog(r.dataset.space, r.dataset.id); break; }
-    case 'goal-tab': case 'goal-keep': case 'goal-keep-all': case 'goal-done': case 'goal-mark': case 'goal-new-for': goalAction(act, a); break;
+    case 'goal-periods': case 'goal-new': case 'goal-notes': case 'goal-keep': case 'goal-keep-all': case 'goal-done': goalAction(act, a); break;
     case 'fit-more': showAll(a); break;
     case 'theme': cycleTheme(); break;
     case 'open-drawer': document.body.classList.add('drawer'); break;

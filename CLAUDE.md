@@ -23,9 +23,8 @@ web UI with esbuild into `public/dist/` on start. Imports name the `.ts` extensi
 
 ## Working here
 
-- Commit or push only when asked; commit as the GitHub no-reply address
-  (`9465001+fedor57@users.noreply.github.com`). This repo is public: no family names, emails or
-  task content in code, tests, docs or commit messages. `data/` (config, Spaces) is git-ignored.
+- Commit or push only when asked; the owner's own address is fine as the author. This repo is
+  public: no family names, emails or task content in code, tests, docs or commit messages. `data/` (config, Spaces) is git-ignored.
 - The live server is the launchd agent `dodo.server` running `server/server.ts` from this checkout.
   After a change: `launchctl kickstart -k gui/$(id -u)/dodo.server`, then check
   `~/Library/Logs/dodo-server.log`.

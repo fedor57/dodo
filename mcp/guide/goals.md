@@ -4,7 +4,7 @@ A goal is what a person focuses on now: this week, month, season, year, or in li
 
 ## Facts, not plans
 - **Progress**: something was done for the goal. It comes by itself from completed tasks linked to the goal, from completed tasks of a linked project, and from the results of goals that are *for* this one. What happened outside dodo is recorded with `dodo_goal_mark`.
-- **Result**: what the goal is for was reached, all of it or a part. Record one **only when the person says it was a result**. Never conclude it from completed tasks; you may ask.
+- **Result**: what the goal is for was reached, all of it or a part. Record one **only when the person says it was a result**, and with their words on how it was met: ask if they did not say (also with `raise`: give `text`). Never conclude it from completed tasks; you may ask.
 - **Note**: a remark in the history, without a mark.
 - A result below is progress above, one step only. It takes a result in the upper goal to go further.
 - Zero is a fact too. Say it plainly, once: don't blame, cheer, rank goals, add their counts together, or compute percentages.
@@ -28,7 +28,7 @@ A goal is what a person focuses on now: this week, month, season, year, or in li
 1. Tell what happened for each goal: the marks with their dates, then the results. Name the ones with nothing.
 2. Ask what is missing: things done outside dodo, and whether something was a result. Record the answers with `dodo_goal_mark`, with their dates. A task that was itself a result: `raise`.
 
-**Then choose from large to small.** In the new period the goals of the last one are shown as carried.
+**Then choose from large to small.** Until the new period has a goal of its own, the page and `dodo_goals_get` without a period keep showing the one that ended (`after_period`: what happened since); that is no reason to hurry. In the new period the goals of the last one are shown as carried.
 3. For each: keep it (`focus`) or let it go. Add new ones with `dodo_goal_save`; look at `earlier` first, it may be there already.
 4. When the person has finished choosing: `set {planned: true}`. The carried goals they did not keep leave.
 5. If they have something to say about the period, write it down: `set {notes}`, a line or two.
