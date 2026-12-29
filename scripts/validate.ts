@@ -7,7 +7,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parseProject, parseSpace, serializeProject, serializeSpace, slugify, LINK_RE } from '../server/format.ts';
+import { names, parseProject, parseSpace, serializeProject, serializeSpace, slugify, LINK_RE } from '../server/format.ts';
 import { parseYaml } from '../server/yaml.ts';
 import { parseTask, serializeTask } from '../server/kinds/task.ts';
 import { parseRecurrence } from '../shared/dates.ts';
@@ -16,7 +16,7 @@ import { SAFE_NAME } from '../server/store.ts';
 import type { Dirent } from 'node:fs';
 import { goalName, goalPath, parseGoal, serializeGoal } from '../server/kinds/goal.ts';
 import { parsePlan } from '../server/kinds/plan.ts';
-import type { GoalFile, ProjectFile, SpaceFile, TaskFile } from '../server/types.ts';
+import type { GoalFile, ProjectFile, SpaceFile, TaskFile, Yaml } from '../server/types.ts';
 
 /** The JSON Schema subset check() understands. */
 export interface Schema {
@@ -117,6 +117,8 @@ export function validateSpace(dir: string, { fix = false }: { fix?: boolean } = 
     try { t = parseTask(text, rel, tz); } catch (e) { error(`${file}: ${errorText(e)}`); return; }
     if (t.section && !project.sections.includes(t.section)) error(`${file}: section "${t.section}" is not in ${project.path}/project.yaml sections`);
     if (members.size && Array.isArray(t.who)) for (const a of t.who) if (!members.has(a.toLowerCase())) error(`${file}: who: ${a} is not a member`);
+    if (members.size) for (const a of t.remind) if (!members.has(a.toLowerCase())) error(`${file}: remind: ${a} is not a member`);
+    if (names(raw.remind as Yaml).some(n => n.toLowerCase() === 'all')) warn(`${file}: remind: All is ignored, name the members one by one`);
     // The app keeps a value it cannot read and ignores it: say so here.
     for (const [k, v, ok] of [['at', t.at, parseAt], ['cadence', t.cadence, parseCadence], ['aim', t.aim, parseAim], ['effort', t.effort, parseEffort]] as const) {
       if (v && !ok(v)) warn(`${file}: ${k} "${v}" is not understood`);
@@ -211,14 +213,14 @@ export function validateSpace(dir: string, { fix = false }: { fix?: boolean } = 
     } else error(`plan/${e.name}: not a period; the app skips it (a week is named by its Sunday: 2027-01-W1 is the week of January's first Sunday; also 2027-01, 2027-winter, 2027, life)`);
   }
 
-  // Archived items are valid link targets too.
-  const walkArchive = (rel: string) => {
+  // Messages, calendar events and archived items are valid link targets too.
+  const addTargets = (rel: string) => {
     for (const e of ls(rel)) {
       const sub = `${rel}/${e.name}`;
-      if (e.isDirectory()) { targets.add(sub); walkArchive(sub); } else if (e.name.endsWith('.yaml') && e.name !== 'project.yaml') targets.add(sub.slice(0, -5));
+      if (e.isDirectory()) { targets.add(sub); addTargets(sub); } else if (e.name.endsWith('.yaml') && e.name !== 'project.yaml') targets.add(sub.slice(0, -5));
     }
   };
-  walkArchive('archive');
+  for (const dir of ['messages', 'sources', 'archive']) addTargets(dir);
 
   // [[links]] in every Markdown and YAML file.
   const walkMd = (rel: string) => {
