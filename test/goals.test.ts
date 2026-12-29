@@ -1,4 +1,4 @@
-// Goals (server/goals.ts): what a period shows, marks computed from tasks, the log, routines, the archive
+// Goals (server/goals.ts): what a period shows, marks computed from tasks, ticks, routines, the archive
 // and lower goals, changes, and a whole review through the MCP tools alone. "Now" is Wednesday
 // 10 February 2027, noon in London.
 import { test, type TestContext } from 'node:test';
@@ -15,6 +15,7 @@ import { stateRoutes } from '../server/api/routes/state.ts';
 import { planRoutes } from '../server/api/routes/plans.ts';
 import { projectRoutes } from '../server/api/routes/projects.ts';
 import { sectionRoutes } from '../server/api/routes/sections.ts';
+import { batchRoutes } from '../server/api/routes/batch.ts';
 import { taskRoutes } from '../server/api/routes/tasks.ts';
 import { parseGoal, readRecord, serializeGoal, writeRecord } from '../server/kinds/goal.ts';
 import { applyPlanOps, nowStamp } from '../server/plans.ts';
@@ -27,7 +28,7 @@ import type { GoalPeriod, GoalRecord, PlanOp } from '../shared/types.ts';
 
 const me = { email: 'alex@example.com', name: 'Alex' } as Actor;
 const router = createRouter();
-for (const add of [goalRoutes, stateRoutes, planRoutes, projectRoutes, sectionRoutes, taskRoutes]) add(router);
+for (const add of [goalRoutes, stateRoutes, planRoutes, projectRoutes, sectionRoutes, taskRoutes, batchRoutes]) add(router);
 
 async function setup(t: TestContext, files: Record<string, string>) {
   t.mock.timers.enable({ apis: ['Date'], now: new Date('2027-02-10T12:00:00Z') });
@@ -84,15 +85,14 @@ const MUSIC = {
   'archive/2027/projects/music/songs/old.yaml': 'title: Old song\ndone: 2027-01-05 10:00\n',
   'archive/2026/projects/music/songs/before.yaml': 'title: Before the goal\ndone: 2026-12-31 10:00\n',
   'projects/music/practice.yaml': 'title: Practice\naim: 5x/week\n',
-  'projects/music/tune.yaml': 'title: Tune the piano\ndue: 2027-03-01\nrepeat: every month\n',
-  'log/2027-01.md': '- 2027-01-07 08:00 [[projects/music/tune]] Tune the piano\n- 2027-01-07 08:05 [[projects/music/tune]] Tune the piano\n- 2027-01-08 08:05 [[projects/other/x]] X\n- 2027-01-09 08:05 [[projects/music/deleted]] Deleted for good\n',
+  'projects/music/tune.yaml': 'title: Tune the piano\ndue: 2027-03-01\nrepeat: every month\nticks:\n  2026-12-01: 2026-12-01 08:00\n  2027-01-01: 2027-01-07 08:00\n',
   'plan/2027-02-W1.yaml': 'mon:\n  - music/practice done 18:40\n  - music/practice done 20:00\n  - Free text done 10:00\ntue:\n  - music/practice skipped ill\n',
   'plan/2027-01.yaml': 'goals: [songs]\n',
   'goals/songs.yaml': goal('Songs', 'links: ["[[projects/music]]", "[[projects/music/songs]]", "[[projects/music/songs/chords]]"]\ncomments:\n  - Alex, 2026-12-20: + Before it all\n  - Alex, 2027-02-03 19:30: "A note"\n'),
 };
 const MUSIC_MARKS = ['12-20 ✓ Before it all', '01-05 ✓ Old song', '01-07 ✓ Tune the piano', '02-01 ✓ Practice', '02-01 ✓ Ask the size', '02-01 ✓ Practice', '02-02 ✓ Buy strings', '02-06 ✓ Prepare the chords'];
 
-test('marks: tasks, archive, log and routines, each once, from the goal\'s first day', async t => {
+test('marks: tasks, archive, ticks and routines, each once, from the goal\'s first day', async t => {
   const { marks, open, s, valid } = await setup(t, MUSIC);
   valid();
   // January's order: size at 09:00 lies between the two practices only by time
@@ -302,4 +302,68 @@ test('a life goal: marks of the season by the goal they came from, and the goals
   assert.deepEqual(card.season!.groups.map(g => [g.goal?.title ?? null, g.marks.map(short)]), [['Move', ['01-10 ✓ Move: Ran 5 km']], [null, ['02-01 ✓ Slept well']]]);
   assert.deepEqual(card.season!.quiet.map(g => g.title), ['Old', 'Sleep']);
   assert.deepEqual((await goals.goalsPage(x.s, '2026-11')).periods.at(-1)!.goals[0]!.season!.groups.map(g => g.marks.map(short)), [['11-20 ✓ Autumn walk']]); // a past page: that season
+});
+
+test('ticks: one mark per occurrence, on the day it was done; undo; archived, deleted, raised, ended', async t => {
+  const x = await setup(t, {
+    'projects/home/project.yaml': 'title: Home\n',
+    'projects/home/plants.yaml': 'title: Water the plants\ndue: 2027-02-01\nrepeat: every mon\n',
+    'projects/home/meter.yaml': 'title: Meter\ndue: 2027-02-05 10:00\nrepeat: every 5th\nuntil: 2027-02-20\n',
+    'plan/2027-02.yaml': 'goals: [flat]\n', 'goals/flat.yaml': goal('Flat', 'links: ["[[projects/home]]", "[[projects/home/plants]]"]\n'),
+  });
+  const plants = 'projects/home/plants';
+  const complete = (p: string, due?: string, past?: string) => x.s.change('done', me, (tx, d) => engine.completeTask(tx, d, p, due, past));
+  const reopen = (p: string, due?: string) => x.s.change('undo', me, (tx, d) => engine.reopenTask(tx, d, p, due));
+  const records = async () => (await x.open('flat')).history.flatMap(h => h.records).map(r => [r.text, r.date, r.occurrence]);
+  // two occurrences ticked on one day: two marks. (The next date is after today, so the second is made by hand.)
+  await complete(plants);
+  assert.deepEqual(await records(), [['Water the plants', '2027-02-10', '2027-02-01']]);
+  await complete(plants, '2027-01-25', '2027-02-10 11:00');
+  assert.equal((await records()).length, 2);
+  assert.equal(new Set((await x.open('flat')).history[0]!.records.map(r => r.id)).size, 2);
+  // tick, undo, tick again: one tick, one mark
+  await reopen(plants, '2027-02-01');
+  assert.equal(engine.taskAt(x.s.data, plants)!.due, '2027-02-01');
+  await complete(plants, '2027-02-01');
+  assert.deepEqual([(await records()).length, engine.taskAt(x.s.data, plants)!.ticks.length], [2, 2]);
+  // raising one of two marks of a day leaves the other
+  const id = (await x.open('flat')).history[0]!.records.find(r => r.occurrence === '2027-01-25')!.id;
+  await x.s.change('raise', me, (tx, d) => goals.addMark(tx, d, 'flat', { author: 'Alex', kind: 'result', raise: id }, nowStamp(d)));
+  assert.deepEqual((await x.marks('flat')).toSorted(), ['02-10 ★ Water the plants', '02-10 ✓ Water the plants']);
+  // the last occurrence before until: done and ticked, one mark; taking it back opens it again
+  await complete('projects/home/meter');
+  const meter = () => engine.taskAt(x.s.data, 'projects/home/meter')!;
+  assert.deepEqual([!!meter().done, meter().ticks.map(y => y.due)], [true, ['2027-02-05T10:00']]);
+  assert.equal((await x.marks('flat')).filter(m => m.includes('Meter')).length, 1);
+  await reopen('projects/home/meter');
+  assert.deepEqual([meter().done, meter().ticks, meter().due], [null, [], '2027-02-05T10:00']);
+  await complete('projects/home/meter');
+  // archived, renamed with its project, and of a deleted project: the marks stay
+  await x.s.change('archive', me, (tx, d) => engine.archiveDone(tx, d, 0));
+  const all = await x.marks('flat');
+  assert.equal(all.length, 3);
+  await x.s.change('rename', me, (tx, d) => engine.updateProject(tx, d, 'projects/home', { title: 'Flat' }));
+  assert.deepEqual(await x.marks('flat'), all);
+  await x.s.change('delete', me, (tx, d) => engine.deleteProject(tx, d, 'projects/flat'));
+  assert.deepEqual((await x.marks('flat')).toSorted(), all.toSorted()); // the open task's ticks too
+  x.valid();
+});
+
+test('ticks through the MCP tools: read, take one back, record one, in a batch', async t => {
+  const { s, user } = await setup(t, { 'inbox/plants.yaml': 'title: Plants\ndue: 2027-02-08\nrepeat: every mon\nticks:\n  2027-01-25: 2027-01-25 08:00\n  2027-02-01: 2027-02-02 09:00\n' });
+  const rpc = createMcp({ api: inProcessApi(router, user) });
+  const raw = async (name: string, args: object) => (await rpc({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: { space: 'a', id: 'inbox/plants', ...args } } }) as unknown as { result: { isError?: boolean; content: { text: string }[] } }).result;
+  const call = async (name: string, args: object = {}) => { const r = await raw(name, args); assert.ok(!r.isError, r.content[0]!.text); return JSON.parse(r.content[0]!.text); };
+  assert.deepEqual((await call('dodo_get_task')).ticks, { count: 2, last: [{ occurrence: '2027-02-01', done: '2027-02-02 09:00' }, { occurrence: '2027-01-25', done: '2027-01-25 08:00' }] });
+  assert.match((await raw('dodo_reopen_task', {})).content[0]!.text, /say which occurrence/);
+  const less = await call('dodo_reopen_task', { occurrence: '2027-01-25' });
+  assert.deepEqual([less.due, less.ticks.count], ['2027-02-08', 1]); // not the latest: the dates stay
+  assert.match((await raw('dodo_reopen_task', { occurrence: '2027-01-25' })).content[0]!.text, /no completed occurrence/);
+  assert.equal((await call('dodo_complete_task', { occurrence: '2027-01-25', when: '2027-01-26' })).ticks.last[1].done, '2027-01-26');
+  assert.match((await raw('dodo_complete_task', { occurrence: '2027-01-18', when: '2027-02-11' })).content[0]!.text, /future/);
+  assert.match((await raw('dodo_complete_task', { occurrence: '2027-02-15' })).content[0]!.text, /still to come/);
+  await call('dodo_complete_task');
+  assert.deepEqual([s.data.tasks[0]!.due, s.data.tasks[0]!.ticks.length], ['2027-02-15', 3]);
+  await call('dodo_apply', { operations: [{ op: 'reopen', id: 'inbox/plants', occurrence: '2027-02-08' }] });
+  assert.deepEqual([s.data.tasks[0]!.due, s.data.tasks[0]!.ticks.length], ['2027-02-08', 2]);
 });

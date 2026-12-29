@@ -2,7 +2,7 @@
 // of a period with each mark where it happened. The line is laid out after a render, by its real width.
 import { esc, doneMark } from './markup.ts';
 import { icon } from './icons.ts';
-import { todayStr } from './core.ts';
+import { occurrenceLabel, todayStr } from './core.ts';
 import { addDays, fromYmd, MON_SHORT, ymd } from '../shared/dates.ts';
 import type { GoalRecord, MarkCount, MarkKind } from '../shared/types.ts';
 
@@ -55,7 +55,7 @@ function draw(el: HTMLElement, l: Line): void {
   const tick = today < l.from ? 0 : today > l.to ? W : place(today, dayPart);
   const inside = (x: number, w: number) => Math.max(w / 2, Math.min(W - w / 2, x));
   const at = (r: GoalRecord) => Math.min(tick, place(r.date, r.time ? (Number(r.time.slice(0, 2)) * 60 + Number(r.time.slice(3))) / 1440 : .5));
-  const tip = (r: GoalRecord) => esc(`${dayLabel(r.date)}: ${r.text}`);
+  const tip = (r: GoalRecord) => esc(`${dayLabel(r.date)}: ${r.text}${r.occurrence ? `, for ${occurrenceLabel(r.occurrence)}` : ''}`);
   const items: Item[] = [];
 
   const dots = l.marks.filter(r => r.kind === 'progress').map(r => ({ r, x: at(r) })).sort((a, b) => a.x - b.x);

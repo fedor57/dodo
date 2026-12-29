@@ -32,6 +32,7 @@ export function taskOut(t: TaskIn, { full = false } = {}) {
     name: t.name, at: t.at, cadence: t.cadence, aim: t.aim, days: t.days, slot: t.slot, effort: t.effort, rotate: t.rotate, until: t.until,
     notes: full ? t.description : (t.description?.length ?? 0) > 200 ? t.description?.slice(0, 200) + '…' : t.description,
     comments: full ? t.comments?.map(c => `${c.author}, ${dateOut(c.postedAt)}: ${c.text}`) : t.comments?.length || undefined,
+    ticks: full && t.ticks ? { count: t.ticks.count, last: t.ticks.last.map(x => ({ occurrence: dateOut(x.due), done: x.at })) } : undefined,
     created: full ? t.created : undefined, updated: full ? t.updated : undefined,
     renamed: t.renamed,
   });

@@ -1,6 +1,7 @@
 // What clients send, checked: text limits, dates, task and project fields (whitelisted), section
 // ids, the request a change belongs to. Every check fails with a 400 and a message for the client.
 import { fail } from '../errors.ts';
+import { localStamp } from '../format.ts';
 import { findTask, findProject, type TaskPatch, type ProjectPatch } from '../engine.ts';
 import { memberLabel } from './shape.ts';
 import { splitSecId } from '../../shared/ids.ts';
@@ -13,6 +14,20 @@ import type { Actor, Body, People, User } from '../types.ts';
 
 export const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 export const DUE_RE = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2})?$/;
+
+/** The due date of an occurrence, "YYYY-MM-DD" with "THH:MM" (or a space) when it has a time; null: not given. */
+export function dueOf(v: unknown, field: string): string | null {
+  if (v == null || v === '') return null;
+  const s = String(v).trim().replace(' ', 'T');
+  return DUE_RE.test(s) ? s : fail(400, `${field} must be YYYY-MM-DD or YYYY-MM-DD HH:MM`);
+}
+/** When an earlier occurrence was done: a stamp that is not in the future, or true for now. */
+export function pastOf(v: unknown, data: Space['data']): string | true | null {
+  if (v == null || v === false) return null;
+  if (v === true) return true;
+  const s = dueOf(v, 'past')!.replace('T', ' ');
+  return s > localStamp(data.space.timezone) ? fail(400, 'past: not in the future') : s;
+}
 
 export const limit = (s: string, n: number, what: string): string => (s.length > n ? fail(400, `${what} is too long (max ${n} characters)`) : s);
 /** One line of text (whitespace runs become one space), not empty, at most n characters. */

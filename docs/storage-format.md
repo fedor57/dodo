@@ -36,7 +36,6 @@ boards/family.yaml         # a board: a view over Spaces (optional)
 sources/calendar/<cal>/    # calendar events, written only by the calendar sync
 context/                   # free Markdown for the planner: timetables, term dates, holidays
 archive/2026/…             # done tasks and deleted projects, same relative paths
-log/2026-11.md             # completed occurrences of recurring tasks (`repeat`)
 notes/ …                   # later: free Markdown content; the task engine ignores .md files
 import/                    # import material, ignored
 ```
@@ -105,6 +104,7 @@ comments:
 | `updated` | Only written by imports (see below) | from git |
 | `notes` | Free text (Markdown), as a YAML block (`|`) | none |
 | `comments` | List of `<author>, <date time>: <text>` (multi-line text with `|`) | none |
+| `ticks` | Completed occurrences of a task with `repeat` (see Completion): `<the due it had>: <when it was done>`, oldest first; the last key of the file | none |
 
 - Key order as in the table; empty fields and defaults are omitted. Unknown keys are kept.
 - `size` shows as a small grey badge in project and section lists (and on sub-tasks in a task's
@@ -264,7 +264,7 @@ comments:
 - A comment that starts with `+ ` is **progress**, with `★ ` a **result**; any other is a note. A mark
   that begins with a task's link stands in place of that task's own mark of the same day.
 - **Computed marks are never written.** Progress also comes from: completed tasks that are linked or
-  are in a linked project (also archived, repeating ones from `log/`, routines from day lines); and
+  are in a linked project (also archived, repeating ones from their `ticks`, routines from day lines); and
   results of goals that are `for` this one, one step up and no further. One item is one mark, however
   many links lead to it. They count from the goal's first day: the start of its first period.
 - A goal has no scale, status or done date: its scale is that of the latest period that names it.
@@ -429,7 +429,21 @@ From the title when created, rebuilt when the title changes. Cyrillic transliter
 ## Completion, recurrence, archive
 
 - Complete: set `done` (also on open sub-tasks).
-- Recurring: move `due` to the next occurrence, don't set `done`, append `- 2026-11-27 17:00 [[projects/money/pay-rent]] Pay rent` to `log/2026-11.md`.
+- Recurring (`repeat` + `due`): move `due` (and `deadline` with it) to the next occurrence, don't set `done`, and add a tick for the occurrence that was done:
+
+  ```yaml
+  title: Water the plants
+  due: 2027-01-04
+  repeat: every mon
+  ticks:
+    2026-12-21: 2026-12-21 11:08
+    2026-12-28: 2026-12-29 09:10
+  ```
+
+  A tick is one fact, `<the due it had>: <when it was done>` (the occurrence with its time when it has one). It is a map, so an occurrence cannot be ticked twice, and a person may add or remove a line by hand. The ticks move, are renamed and archived with the task, and stay when `repeat` is removed; a duplicate does not get them.
+- Undo of an occurrence removes its tick. `due` and `deadline` go back only when it was the latest one; for an earlier one the dates stay.
+- The last occurrence (the next would be past `until`) sets `done` and gets its tick too.
+- Routines (`at`, `cadence`, `aim`) have no ticks: their `done` lines are in the week plans.
 - Archive: tasks done more than 14 days ago move to `archive/<year>/<same path>` (daily, one commit), with their sub-task folder. **Nothing is ever removed from the archive**: it is the history a project's completed list and the marks of goals are read from.
 - The archive is read only when asked (`server/archive.ts`), by a range of completion dates: only the years and the project path needed.
 - Renaming or moving a project moves `archive/*/<its old path>` too, in the same commit. Where the new path is taken in the archive, the folders are merged; a file with a taken name gets the next free one.

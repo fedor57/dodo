@@ -4,7 +4,7 @@ import { api, mutate } from './api.ts';
 import { esc } from './markup.ts';
 import { icon } from './icons.ts';
 import { toast, confirmDialog, datePicker, projectPicker, menu } from './pickers.ts';
-import { nextDueDate } from '../shared/dates.ts';
+import { nextDueDate, ymd } from '../shared/dates.ts';
 import type { Task, TaskFields, TaskResult, Due, DueDate } from '../shared/types.ts';
 
 /** A new task as sent to POST /api/tasks. */
@@ -22,7 +22,7 @@ export async function completeTask(t: Task, row?: HTMLElement | null, instance: 
   const res = await mutate(() => {
     const x = S.tasks.find(y => tkey(y) === tkey(t));
     if (!x) throw new Error('task not found');
-    if (recurring) x.due = { ...(x.due as Due), date: recurring }; // recurring: it has a due date
+    if (recurring) { addTick(x, x.due!.date); x.due = { ...(x.due as Due), date: recurring }; } // recurring: it has a due date
     else for (const y of [x, ...descendantsOf(x)]) Object.assign(y, { done: nowIso() });
   }, () => api<Task & { previousDate?: DueDate }>('POST', url(t) + '/complete', instance ? { due: instance } : {}));
   if (recurring && !res.previousDate) return; // done meanwhile (another tap, another device)
@@ -39,13 +39,27 @@ function descendantsOf(t: Task): Task[] {
   return out;
 }
 
-/** Reopen a task; `previousDate`: undo a repeating task's completion, back to that date. */
+// Ticks as the server will have them, until it answers (the time shown is this device's).
+function addTick(x: Task, due: DueDate, at = `${ymd(new Date())} ${new Date().toTimeString().slice(0, 5)}`): void {
+  x.ticks = { count: (x.ticks?.count ?? 0) + 1, last: [{ due, at }, ...x.ticks?.last ?? []].sort((a, b) => b.due.localeCompare(a.due)).slice(0, 10) };
+}
+
+/** Record an occurrence a repeating task has moved on from; at: when it was done (none: now). The dates stay,
+ * unless it is the current one: then this completes it. */
+export async function tickAgain(t: Task, due: DueDate, at?: string): Promise<void> {
+  await mutate(() => { const x = S.tasks.find(y => tkey(y) === tkey(t)); if (x) addTick(x, due, at); }, () => api('POST', url(t) + '/complete', { due, past: at ?? true }));
+}
+
+/** Reopen a task; `previousDate`: a repeating task's occurrence was not done. Its dates go back there when it
+ * was the latest one. */
 export async function reopenTask(t: Task, previousDate?: DueDate): Promise<void> {
   await mutate(() => {
     const x = S.tasks.find(y => tkey(y) === tkey(t));
     if (!x) throw new Error('task not found');
-    Object.assign(x, { done: null });
-    if (previousDate && x.due) x.due = { ...x.due, date: previousDate };
+    if (!previousDate || !x.ticks) { Object.assign(x, { done: null }); return; }
+    const { count, last } = x.ticks, latest = last[0]?.due === previousDate;
+    x.ticks = { count: count - 1, last: last.filter(y => y.due !== previousDate) };
+    if (latest && x.due) Object.assign(x, { done: null, due: { ...x.due, date: previousDate } });
   }, () => api('POST', url(t) + '/reopen', previousDate ? { previousDate } : {}));
 }
 
@@ -79,7 +93,7 @@ export async function moveTask(t: Task, { space, projectId, sectionId }: { space
 }
 
 export async function duplicateTask(t: Task): Promise<void> {
-  const { id, space, comments, done, created, updated, ...rest } = t;
+  const { id, space, comments, done, created, updated, ticks, ...rest } = t;
   await addTask({ space, ...rest, title: t.title });
   toast('Task duplicated');
 }

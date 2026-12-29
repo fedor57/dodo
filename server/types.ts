@@ -22,6 +22,14 @@ export interface TaskComment {
   text: string;
 }
 
+/** A completed occurrence of a repeating task. */
+export interface Tick {
+  /** the `due` it had: "YYYY-MM-DD" or "YYYY-MM-DDTHH:MM" */
+  due: string;
+  /** when it was done: a local stamp */
+  at: string;
+}
+
 /** Who a record concerns: everyone in the Space ('all'), or members' names as written. */
 export type People = 'all' | string[];
 
@@ -68,6 +76,8 @@ export interface TaskFile {
   google: Record<string, string>;
   /** local stamp when completed; `true` = completed, time unknown */
   done: string | true | null;
+  /** a repeating task's completed occurrences, by occurrence, oldest first */
+  ticks: Tick[];
   /** `created` / `updated` as written in the file (imports), local stamps */
   createdFile: string | null;
   updatedFile: string | null;

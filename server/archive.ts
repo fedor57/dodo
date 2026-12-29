@@ -68,6 +68,10 @@ export async function projectOfHome(s: Space, home: string): Promise<string> {
   }
 }
 
+/** A task file in the archive; stamp null: an open task of a deleted project. */
+type Archived = Omit<DoneTask, 'stamp'> & { stamp: string | null };
+const isDone = (t: Archived): t is DoneTask => !!t.stamp;
+
 /** When a file with `done: true` (time unknown) was last edited: git's last commit that did more than move it. */
 async function lastEdit(s: Space, file: string): Promise<string> {
   const out = await s.git(['log', '--follow', '-M', '--format=%x00%aI', '--name-status', '--', file]).catch(() => '');
@@ -76,21 +80,20 @@ async function lastEdit(s: Space, file: string): Promise<string> {
   return localStamp(s.data.space.timezone, hit ? new Date(hit[0]!) : new Date());
 }
 
-async function readFile(s: Space, year: string, home: string): Promise<DoneTask | null> {
+async function readFile(s: Space, year: string, home: string): Promise<Archived | null> {
   const p = `archive/${year}/${home}`;
   try {
     const t = parseTask(await fs.readFile(s.abs(`${p}.yaml`), 'utf8'), p, s.data.space.timezone);
     const stamp = t.done === true ? t.updatedFile ?? await lastEdit(s, `${p}.yaml`) : t.done;
-    if (!stamp) return null; // an open task of a deleted project
     const project = await projectOfHome(s, home);
-    const task: Task = { ...t, done: stamp, project, parent: dirOf(home) === project ? null : dirOf(home), created: '', updated: '' };
+    const task: Task = { ...t, done: stamp || null, project, parent: dirOf(home) === project ? null : dirOf(home), created: '', updated: '' };
     return { task, home, stamp, archived: true, withParent: false };
   } catch { return null; } // gone meanwhile, or unreadable: a broken file never hides the others
 }
 
-/** The done tasks in one folder of one archived year, sub-folders included. */
-const readFolder = (s: Space, year: string, home: string): Promise<DoneTask[]> => cached(s, `${year}:${home}`, async () => {
-  const out: DoneTask[] = [];
+/** The tasks in one folder of one archived year, sub-folders included. */
+const readFolder = (s: Space, year: string, home: string): Promise<Archived[]> => cached(s, `${year}:${home}`, async () => {
+  const out: Archived[] = [];
   const walk = async (rel: string): Promise<void> => {
     for (const e of await list(s, `archive/${year}/${rel}`)) {
       const name = e.name.replace(/\.yaml$/, '');
@@ -107,15 +110,14 @@ const readFolder = (s: Space, year: string, home: string): Promise<DoneTask[]> =
 const liveDone = (data: SpaceData, t: Task): DoneTask =>
   ({ task: t, home: t.path, stamp: t.done === true ? localStamp(data.space.timezone, new Date(t.updated)) : t.done!, archived: false, withParent: false });
 
-/** Done tasks completed from `from` to `to` (local dates, inclusive), newest first.
- * under: a project (its sub-projects too) or one task (its sub-tasks too), by its path, live or
- * archived; none: the whole Space. */
-export async function completed(s: Space, from: string, to: string, under?: string): Promise<DoneTask[]> {
+/** The task files that are, or were, `under` a path (see completed), live ones and those in the archive of
+ * the years from `from` to `to`. */
+async function filesUnder(s: Space, from: string, to: string, under?: string): Promise<{ live: Task[]; archived: Archived[] }> {
   const inArchive = under ? archivedPath(under) : null;
   const home = inArchive?.home ?? under;
   const isProject = !home || s.data.projects.some(p => p.path === home) || (await projectOfHome(s, `${home}/x`)) === home;
-  const has = (p: string): boolean => !home || p === home || p.startsWith(home + '/');
-  const out = inArchive ? [] : s.data.tasks.filter(t => t.done && has(t.path)).map(t => liveDone(s.data, t));
+  const live = inArchive ? [] : s.data.tasks.filter(t => !home || t.path === home || t.path.startsWith(home + '/'));
+  const out: Archived[] = [];
   for (const y of await archiveYears(s)) {
     if (y < from.slice(0, 4) || y > to.slice(0, 4)) continue;
     if (!home) { out.push(...await readFolder(s, y, 'inbox'), ...await readFolder(s, y, 'projects')); continue; }
@@ -127,18 +129,34 @@ export async function completed(s: Space, from: string, to: string, under?: stri
     }
     out.push(...await readFolder(s, y, home));
   }
+  return { live, archived: out };
+}
+
+/** Done tasks completed from `from` to `to` (local dates, inclusive), newest first.
+ * under: a project (its sub-projects too) or one task (its sub-tasks too), by its path, live or
+ * archived; none: the whole Space. */
+export async function completed(s: Space, from: string, to: string, under?: string): Promise<DoneTask[]> {
+  const { live, archived } = await filesUnder(s, from, to, under);
+  const out = [...live.filter(t => t.done).map(t => liveDone(s.data, t)), ...archived.filter(isDone)];
   const stamps = new Map(out.map(d => [d.task.path, d.stamp]));
   for (const d of out) d.withParent = stamps.get(dirOf(d.task.path)) === d.stamp;
   return out.filter(d => d.stamp.slice(0, 10) >= from && d.stamp.slice(0, 10) <= to)
     .sort((a, b) => b.stamp.localeCompare(a.stamp) || a.home.localeCompare(b.home));
 }
 
+/** The tasks under a path (as in completed) that have ticks, also open ones and those of a deleted project.
+ * A file is archived no earlier than its last tick, so the years from `from` on are enough. */
+export async function ticked(s: Space, from: string, under: string): Promise<Task[]> {
+  const { live, archived } = await filesUnder(s, from, '9999', under);
+  return [...live, ...archived.map(a => a.task)].filter(t => t.ticks.length);
+}
+
 /** One archived task by its path, with its archived sub-tasks; null when there is none. */
 export async function archivedTask(s: Space, p: string): Promise<{ task: Task; subtasks: Task[] } | null> {
   const a = archivedPath(p);
   const t = a && await readFile(s, a.year, a.home);
-  if (!t) return null;
-  const inside = await readFolder(s, a.year, a.home);
+  if (!t || !isDone(t)) return null;
+  const inside = (await readFolder(s, a.year, a.home)).filter(isDone);
   return { task: t.task, subtasks: inside.filter(x => x.task.parent === a.home).map(x => x.task) };
 }
 

@@ -32,6 +32,8 @@ export const concerns = (s: Space, p: People | null, email: string): boolean =>
 // `source` is a URL or a word ("Todoist", "dodo:personal/inbox/x").
 export const apiSource = (src: string | null): ApiT.Source | null => (!src ? null : /^https?:\/\//.test(src) ? { type: 'link', url: src } : { type: src });
 
+/** How many completed occurrences the app gets with a task. */
+const LAST_TICKS = 10;
 export const apiTask = (s: Space, t: Task): ApiT.Task => ({
   space: s.id, id: t.path, title: t.title, description: t.description,
   projectId: t.project, sectionId: t.section ? secId(t.project, t.section) : null, parentId: t.parent,
@@ -40,6 +42,7 @@ export const apiTask = (s: Space, t: Task): ApiT.Task => ({
   deadline: t.deadline || null, who: apiPeople(s, t.who), remind: t.remind.map(n => memberEmail(s, n)!), remindAt: t.remindAt, source: apiSource(t.source),
   name: t.name, at: t.at, cadence: t.cadence, aim: t.aim, days: t.days, slot: t.slot, effort: t.effort, rotate: t.rotate, until: t.until,
   comments: t.comments.map(c => ({ author: c.author, postedAt: c.at, text: c.text })),
+  ...(t.ticks.length ? { ticks: { count: t.ticks.length, last: t.ticks.slice(-LAST_TICKS).toReversed() } } : {}),
   done: t.done ? stampToIso(doneStamp(s.data, t), s.data.space.timezone) : null, created: t.created || null, updated: t.updated || null,
 });
 // Rank of a project among its siblings: position in the parent's `order` list (null = unlisted).

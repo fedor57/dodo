@@ -14,7 +14,7 @@ const PERIOD = S('string', 'Instead of scale, a period by its id, as the answers
 
 const refOut = (r: GoalRef) => prune({ id: r.id, title: r.title, period: r.period, label: r.label });
 const recordOut = (r: GoalRecord) => prune({
-  record: r.id, date: r.time ? `${r.date} ${r.time}` : r.date, kind: r.kind, text: r.text,
+  record: r.id, date: r.time ? `${r.date} ${r.time}` : r.date, kind: r.kind, text: r.text, occurrence: dateOut(r.occurrence),
   from: r.from === 'comment' ? undefined : r.from === 'goal' ? `a result of ${r.goal?.id}${r.goal?.label ? ` (${r.goal.label})` : ''}` : undefined,
   task: r.task?.id, project: r.task?.project, by: r.author,
 });

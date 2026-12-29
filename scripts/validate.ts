@@ -24,7 +24,7 @@ export interface Schema {
   enum?: unknown[];
   required?: string[];
   properties?: Record<string, Schema>;
-  additionalProperties?: boolean;
+  additionalProperties?: boolean | Schema;
   items?: Schema;
   pattern?: string;
   minLength?: number;
@@ -42,7 +42,7 @@ const asMap = (v: unknown): Record<string, unknown> => (v && typeof v === 'objec
 const SCHEMAS = path.join(path.dirname(path.dirname(fileURLToPath(import.meta.url))), 'schemas');
 const schema = (name: string) => JSON.parse(fs.readFileSync(path.join(SCHEMAS, `${name}.schema.json`), 'utf8')) as Schema;
 
-// Minimal JSON Schema subset: type, enum, required, properties, additionalProperties:false,
+// Minimal JSON Schema subset: type, enum, required, properties, additionalProperties (false, or a schema for the values),
 // items, pattern, minLength.
 export function check(schema: Schema, value: unknown, at = '$', errors: string[] = []): string[] {
   const types = ([] as string[]).concat(schema.type || []);
@@ -62,6 +62,7 @@ export function check(schema: Schema, value: unknown, at = '$', errors: string[]
       const sub = schema.properties?.[k];
       if (sub) check(sub, v, `${at}.${k}`, errors);
       else if (schema.additionalProperties === false) errors.push(`${at}: unknown key "${k}"`);
+      else if (typeof schema.additionalProperties === 'object') check(schema.additionalProperties, v, `${at}.${k}`, errors);
     }
   }
   const items = schema.items;
@@ -124,6 +125,7 @@ export function validateSpace(dir: string, { fix = false }: { fix?: boolean } = 
     if (t.slot && !slotNames(space?.slots ?? {}, space?.slots_weekend ?? {}).includes(t.slot)) warn(`${file}: slot ${t.slot} is not in space.yaml`);
     if (t.repeat && !parseRecurrence(t.repeat)) warn(`${file}: repeat "${t.repeat}" is not understood`);
     if (t.repeat && !t.due) error(`${file}: repeat without due`);
+    if (t.ticks.length && !t.repeat && !t.due) warn(`${file}: ticks without due`);
     if (raw.title == null) warn(`${file}: no title (the file name is used)`);
     const name = rel.slice(rel.lastIndexOf('/') + 1);
     if (!SAFE_NAME.test(name)) error(`${file}: unsupported characters in the file name (use letters, digits and "-"); the app skips it`);

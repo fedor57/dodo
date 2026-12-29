@@ -1,16 +1,16 @@
 // Tasks and routines: one .yaml file each under inbox/ or projects/ (docs/storage-format.md,
 // Task file and Routines). A routine is a task with a pressure that repeats (`at` with a
 // recurrence, `cadence`, `aim`); it is never done itself, only its occurrences in plan files.
-import { parseYaml, dumpYaml } from '../yaml.ts';
+import { parseYaml, dumpYaml, isPlainObject } from '../yaml.ts';
 import { basename, str, names, oneOrList, bad, trimEnd, multiline, normStamp, parseComments, commentsOut } from '../format.ts';
 import { parseSize } from '../../shared/model.ts';
 import type { Priority } from '../../shared/types.ts';
-import type { Yaml, YamlMap, TaskFile, People } from '../types.ts';
+import type { Yaml, YamlMap, TaskFile, People, Tick } from '../types.ts';
 
 /** The keys of a task file, in file order. */
 export const TASK_KEYS = [
   'title', 'name', 'who', 'at', 'due', 'repeat', 'cadence', 'aim', 'days', 'slot', 'effort', 'rotate', 'until',
-  'priority', 'size', 'section', 'deadline', 'remind', 'remind_at', 'source', 'done', 'created', 'updated', 'notes', 'comments', 'google',
+  'priority', 'size', 'section', 'deadline', 'remind', 'remind_at', 'source', 'done', 'created', 'updated', 'notes', 'comments', 'google', 'ticks',
 ];
 
 /** `remind_at`: "HH:MM" or "YYYY-MM-DD HH:MM". */
@@ -22,6 +22,18 @@ function parseGoogle(v: Yaml | undefined): Record<string, string> {
   if (v && typeof v === 'object' && !Array.isArray(v)) for (const [k, id] of Object.entries(v)) if (typeof id === 'string' && id) out[k] = id;
   return out;
 }
+
+/** `ticks:` -> the completed occurrences, oldest first. */
+function parseTicks(v: Yaml | undefined, tz: string): Tick[] {
+  if (v == null) return [];
+  if (!isPlainObject(v)) return bad('ticks: not a list of "<occurrence>: <when it was done>"');
+  const stamp = (x: Yaml): string => normStamp(x, tz) ?? bad(`ticks: not a date: ${x}`);
+  return sortTicks(Object.entries(v).map(([due, at]) => ({ due: stamp(due).replace(' ', 'T'), at: stamp(at) })));
+}
+/** Oldest first, each occurrence once: of two the last given one stays. */
+export const sortTicks = (list: Tick[]): Tick[] =>
+  [...new Map(list.map(t => [t.due, t])).values()].sort((a, b) => a.due.localeCompare(b.due));
+export const ticksOut = (list: Tick[]): YamlMap => Object.fromEntries(list.map(t => [t.due.replace('T', ' '), t.at]));
 
 // Priority in a file: p1 / p2 / p3 (1 / 2 / 3 are read too). In memory 1..4 (4 = none).
 export function parsePriority(v: unknown): Priority {
@@ -85,6 +97,7 @@ export function parseTask(text: string, path: string, tz = 'UTC'): TaskFile {
     updatedFile: y.updated != null ? date('updated', y.updated) : null,
     description: trimEnd(str(y.notes)),
     comments: parseComments(y.comments),
+    ticks: parseTicks(y.ticks, tz),
   };
 }
 
@@ -119,6 +132,7 @@ export function taskMeta(t: TaskFile): { [key: string]: Yaml } {
   if (t.description) m.notes = multiline(t.description);
   if (t.comments?.length) m.comments = commentsOut(t.comments);
   if (t.google && Object.keys(t.google).length) m.google = { ...t.google };
+  if (t.ticks?.length) m.ticks = ticksOut(t.ticks);
   return m;
 }
 

@@ -445,12 +445,6 @@ export class Tx {
     this.touched.add(rel);
   }
 
-  async append(rel: string, text: string): Promise<void> {
-    await fs.mkdir(path.dirname(this.s.abs(rel)), { recursive: true });
-    await fs.appendFile(this.s.abs(rel), text);
-    this.touched.add(rel);
-  }
-
   async remove(rel: string): Promise<void> {
     await fs.rm(this.s.abs(rel), { recursive: true, force: true });
     this.touched.add(rel);

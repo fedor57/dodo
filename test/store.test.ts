@@ -54,7 +54,7 @@ test('engine: create, rename with link rewrite, sub-tasks follow, one commit eac
   const moved = await S.change('move', me, (tx, d) => engine.updateTask(tx, d, q, { project: 'inbox' }));
   assert.equal(moved, 'inbox/call-mum-2');
   assert.equal(engine.taskAt(S.data, moved)!.section, null);
-  // Completing completes sub-tasks; a recurring task moves on and is logged instead.
+  // Completing completes sub-tasks; a recurring task moves on and gets a tick instead.
   await S.change('done', me, (tx, d) => engine.completeTask(tx, d, moved));
   assert.ok(engine.taskAt(S.data, moved + '/find-number')!.done);
   const r = await S.change('rec', me, (tx, d) => engine.createTask(tx, d, { title: 'Rent', due: '2026-01-25', repeat: 'every 25th' }));
@@ -62,7 +62,8 @@ test('engine: create, rename with link rewrite, sub-tasks follow, one commit eac
   assert.equal(res.previousDate, '2026-01-25');
   assert.ok(engine.taskAt(S.data, r)!.due! > '2026-01-25');
   assert.ok(!engine.taskAt(S.data, r)!.done);
-  assert.equal(fs.readdirSync(path.join(a, 'log')).length, 1);
+  assert.deepEqual(engine.taskAt(S.data, r)!.ticks.map(x => x.due), ['2026-01-25']);
+  assert.ok(!fs.existsSync(path.join(a, 'log')));
   // A second completion of the same instance (a double tap) leaves it as it is: no commit.
   const next = engine.taskAt(S.data, r)!.due!;
   const head = git(a, 'rev-parse', 'HEAD');

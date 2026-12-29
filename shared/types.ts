@@ -57,6 +57,14 @@ export interface TaskRhythm {
   until: Ymd | null;
 }
 
+/** A completed occurrence of a repeating task. */
+export interface Tick {
+  /** the due date it had */
+  due: DueDate;
+  /** when it was done: "YYYY-MM-DD HH:MM", local to the Space */
+  at: string;
+}
+
 export interface Task extends TaskRhythm {
   space: string;
   id: string;
@@ -79,6 +87,8 @@ export interface Task extends TaskRhythm {
   remindAt: string | null;
   source: Source | null;
   comments: Comment[];
+  /** completed occurrences of a repeating task (absent: none): how many, and the last 10, newest first */
+  ticks?: { count: number; last: Tick[] };
   done: IsoTime | null;
   /** in the archive (its id is its path there): read-only until reopened */
   archived?: true;
@@ -297,6 +307,8 @@ export interface BatchOp {
   /** a name for a created task; later operations refer to it as "$name" */
   as?: string;
   text?: string;
+  /** reopen: the occurrence of a repeating task that was not done */
+  occurrence?: string;
   fields?: TaskFields;
 }
 
@@ -412,6 +424,8 @@ export interface GoalRecord {
   own?: true;
   /** the task it came from, or a raised one: a comment that stands for the task's own mark */
   task?: { id: string; projectId: string; project: string };
+  /** the occurrence of a repeating task that was done, when it is of another day */
+  occurrence?: DueDate;
   /** the goal whose result it is */
   goal?: GoalRef;
 }
@@ -693,9 +707,11 @@ export interface Endpoints {
   'GET /api/tasks/:space/:id/history': { response: TaskChange[] };
   'PATCH /api/tasks/:space/:id': { body: TaskFields & RequestRef; response: TaskResult };
   'DELETE /api/tasks/:space/:id': { body: RequestRef; response: { deleted: string[] } };
-  /** due: the date of the instance being completed; a repeating task already past it is left as it is */
-  'POST /api/tasks/:space/:id/complete': { body: RequestRef & { due?: DueDate }; response: TaskResult };
-  /** a task in the archive returns to its project (or the Inbox): the result says where (renamed) */
+  /** due: the date of the instance being completed; a repeating task already past it is left as it is,
+   * unless `past` (when it was done, or true: now) says to record that instance all the same */
+  'POST /api/tasks/:space/:id/complete': { body: RequestRef & { due?: DueDate; past?: string | true }; response: TaskResult };
+  /** previousDate: the occurrence of a repeating task that was not done after all; its dates go back only when
+   * it was the latest. A task in the archive returns to its project (or the Inbox): the result says where (renamed) */
   'POST /api/tasks/:space/:id/reopen': { body: RequestRef & { previousDate?: DueDate }; response: TaskResult };
   'POST /api/tasks/:space/:id/comments': { body: RequestRef & { text: string }; response: TaskResult };
   /** to another Space (space), into projectId (default its Inbox) */

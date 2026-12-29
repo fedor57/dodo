@@ -1,5 +1,5 @@
 // Client state: S, its types, and lookups over it.
-import { fromYmd, startOfDay, ymd, fmtDate } from '../shared/dates.ts';
+import { MON_SHORT, fromYmd, startOfDay, ymd, fmtDate } from '../shared/dates.ts';
 import { byUrgency, projectTree } from '../shared/model.ts';
 import type { Task, Project, Section, SpaceState, Issue, IssueDetail, AssistantInfo, Due, People, RemindersInfo } from '../shared/types.ts';
 import { remindMoment, REMIND_DEFAULTS, type RemindFields } from '../shared/reminders.ts';
@@ -112,6 +112,12 @@ export const problemCount = () => S.spaces.reduce((n, s) => n + (s.problems?.len
 // ---------- dates ----------
 export const today = () => startOfDay(new Date());
 export const todayStr = () => ymd(today());
+/** "Mon 28 Dec", with the time when it has one and the year when it is another. */
+export function occurrenceLabel(due: string): string {
+  const d = fromYmd(due.slice(0, 10));
+  return `${d.toLocaleDateString('en-GB', { weekday: 'short' })} ${d.getDate()} ${MON_SHORT[d.getMonth()]}${due.slice(0, 4) === todayStr().slice(0, 4) ? '' : ` ${due.slice(0, 4)}`}${due.length > 10 ? ` ${due.slice(11)}` : ''}`;
+}
+
 export const dayDiff = (s: string) => Math.round((fromYmd(s).getTime() - today().getTime()) / 864e5);
 
 export type DateTone = 'none' | 'overdue' | 'today' | 'tomorrow' | 'week' | 'next' | 'later';

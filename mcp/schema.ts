@@ -55,7 +55,7 @@ export type TaskFieldArgs = {
 export type RequestArg = { request?: number };
 export type RefArgs = { space: string; id: string } & RequestArg;
 export type IssueArgs = { space: string; number: number };
-export type OperationArgs = TaskFieldArgs & RequestArg & { op: BatchOpName; id?: string; as?: string; text?: string };
+export type OperationArgs = TaskFieldArgs & RequestArg & { op: BatchOpName; id?: string; as?: string; text?: string; occurrence?: string };
 
 export const S = (type: JsonType, description: string, extra: Partial<JsonSchema> = {}): JsonSchema => ({ type, description, ...extra });
 export const STR_OR_NULL = (d: string): JsonSchema => ({ type: ['string', 'null'], description: d });
@@ -86,6 +86,7 @@ export const TASK_FIELDS: Record<keyof TaskFieldArgs, JsonSchema> = {
   remind_at: STR_OR_NULL('When the push comes: "HH:MM" on the planned day, or "YYYY-MM-DD HH:MM". Default: due\'s time, else the slot\'s start, else the person\'s default (09:00 weekdays, 10:00 weekends); a task with only a deadline is reminded on the deadline day.'),
   source: STR_OR_NULL('Where it came from: a URL or a word (email, Todoist). With request, it defaults to the issue.'),
 };
+export const OCCURRENCE = 'one completed occurrence of a repeating task, by the due date it had (dodo_get_task, ticks): YYYY-MM-DD, or YYYY-MM-DD HH:MM';
 export const REQUEST = { request: S('number', 'The request (issue number in this Space) this change is for: the commit gets "Refs #N". Always pass it while processing a request.') };
 export const REF = { space: S('string', 'Space id (see dodo_overview).'), id: S('string', 'Task id: its path, e.g. "projects/home/fix-the-sink".') };
 export const ISSUE = { space: S('string', 'Space id.'), number: S('number', 'Issue number.') };

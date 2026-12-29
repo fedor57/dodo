@@ -1,12 +1,12 @@
 // Several task changes as one commit (for one request, or a cleanup): all of them or none.
-// ops: [{op: create|update|complete|reopen|delete|comment, id?, as?, text?, fields?}]. A created task
+// ops: [{op: create|update|complete|reopen|delete|comment, id?, as?, text?, occurrence?, fields?}]. A created task
 // can be named with `as` and referred to later as "$name" (in id or fields.parentId).
 // dry_run: check everything, change nothing.
 import * as engine from '../../engine.ts';
 import { fail } from '../../errors.ts';
 import { findTask } from '../../engine.ts';
 import { access } from '../../identity.ts';
-import { actor, commentText, limit, requestNo, taskFields } from '../input.ts';
+import { actor, commentText, dueOf, limit, requestNo, taskFields } from '../input.ts';
 import { taskOut } from '../shape.ts';
 import { addTask } from './tasks.ts';
 import { BATCH_OPS } from '../../../shared/types.ts';
@@ -15,7 +15,7 @@ import type { Body } from '../../types.ts';
 import type { Router } from '../router.ts';
 
 /** A batch operation as sent: unchecked until the loop below looks at it. */
-type RawOp = { op?: unknown; id?: unknown; as?: unknown; text?: unknown; fields?: Body } | null | undefined;
+type RawOp = { op?: unknown; id?: unknown; as?: unknown; text?: unknown; occurrence?: unknown; fields?: Body } | null | undefined;
 type OpResult = ApiT.BatchStep;
 
 export function batchRoutes({ route }: Router): void {
@@ -47,7 +47,7 @@ export function batchRoutes({ route }: Router): void {
             } else if (op.op === 'complete') {
               r = { op: 'complete', id: (await engine.completeTask(tx, data, findTask(data, id).path)).path };
             } else if (op.op === 'reopen') {
-              r = { op: 'reopen', id: await engine.reopenTask(tx, data, id) };
+              r = { op: 'reopen', id: await engine.reopenTask(tx, data, id, dueOf(op.occurrence, 'occurrence')) };
             } else if (op.op === 'delete') {
               r = { op: 'delete', id, deleted: await engine.deleteTask(tx, data, findTask(data, id).path) };
             } else {

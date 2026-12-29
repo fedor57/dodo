@@ -1,6 +1,6 @@
 // An open goal: a dialog over the page with an address of its own, #/goal/<space>/<name>. ?at=<record>
 // (or ?from=&to=, ?before=<day>) scrolls to records and highlights them; ?in=<period> shows a past period's line.
-import { S, afterRender, enc, projectOf, rerender, spaceOf, todayStr, writable } from './core.ts';
+import { S, afterRender, enc, occurrenceLabel, projectOf, rerender, spaceOf, todayStr, writable } from './core.ts';
 import { api, mutate } from './api.ts';
 import { esc, hash, md, mdInline } from './markup.ts';
 import { icon } from './icons.ts';
@@ -78,7 +78,7 @@ function recordRow(g: GoalDetail, r: GoalRecord, ro: boolean, hl: Set<string>): 
   return `<div class="g-rec ${r.kind}${hl.has(r.id) ? ' hl' : ''}" data-record="${esc(r.id)}"><span class="r-mark">${markIcon(r.kind, 20)}</span>
     ${tap ? `<button class="r-text" data-g="record">` : '<div class="r-text">'}${mdInline(r.text, { links: !tap })}${tap ? '</button>' : '</div>'}
     ${r.from === 'task' && !ro ? `<button class="icon-btn r-raise" data-g="raise" title="Make it a result" aria-label="Make it a result">${icon.star(16)}</button>` : ''}
-    <span class="r-side">${sourceOf(g, r)}${sourceOf(g, r) ? ' · ' : ''}${esc(dayLabel(r.date))}</span></div>`;
+    <span class="r-side">${sourceOf(g, r)}${sourceOf(g, r) ? ' · ' : ''}${esc(dayLabel(r.date))}${r.occurrence ? `, for ${esc(occurrenceLabel(r.occurrence))}` : ''}</span></div>`;
 }
 
 const refs = (space: string, list: GoalRef[]): string => list.map(f => `<a href="${esc(goalHref(space, f.id))}">${esc(f.title)}</a>${f.label ? ` · ${esc(f.label)}` : ''}`).join(', ');

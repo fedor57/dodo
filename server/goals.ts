@@ -5,7 +5,7 @@
 //    here on every read, from the goal's first day on, so undoing a task takes its mark away.
 //  - changes, inside one change (tx) like engine.ts.
 import fs from 'node:fs/promises';
-import { archivedPath, cached, completed, projectOfHome, type DoneTask } from './archive.ts';
+import { archivedPath, cached, completed, projectOfHome, ticked, type DoneTask } from './archive.ts';
 import { projectAt, taskAt, todayIn } from './engine.ts';
 import { fail } from './errors.ts';
 import { localStamp, normStamp, rewriteLinks, slugify } from './format.ts';
@@ -17,7 +17,7 @@ import { isBad, linkTarget } from '../shared/lines.ts';
 import { isRoutine, PERIOD_KINDS, periodKind, periodLabel, periodOf, periodRange, rhythmOf, shiftPeriod, weekDates, WEEKDAYS, type PeriodKind } from '../shared/rhythm.ts';
 import type { GoalCard, GoalDetail, GoalPeriod, GoalRecord, GoalRef, GoalsPage, MarkCount, MarkKind, PlanOp } from '../shared/types.ts';
 import type { Space, Tx } from './store.ts';
-import type { GoalFile, PlanFile, SpaceData, TaskComment, TaskFile } from './types.ts';
+import type { GoalFile, PlanFile, SpaceData, Task, TaskComment, TaskFile } from './types.ts';
 
 const dirOf = (p: string): string => p.slice(0, p.lastIndexOf('/'));
 const baseOf = (p: string): string => p.slice(p.lastIndexOf('/') + 1);
@@ -123,15 +123,6 @@ async function taskSource(s: Space, path: string): Promise<{ id: string; project
   return { id: path, projectId, project: projectAt(s.data, projectId)?.title ?? baseOf(projectId) };
 }
 
-type Tick = { path: string; date: string; time: string | null; title: string };
-const LOG_LINE = /^- (\d{4}-\d{2}-\d{2})(?: (\d{2}:\d{2}))? \[\[([^\]|]+?)(?:\|[^\]]*)?\]\]\s*(.*)$/;
-/** The completions of repeating tasks in a month: log/YYYY-MM.md. */
-const readLog = (s: Space, month: string): Promise<Tick[]> => cached(s, `log:${month}`, async () =>
-  (await fs.readFile(s.abs(`log/${month}.md`), 'utf8').catch(() => '')).split('\n').flatMap(line => {
-    const m = LOG_LINE.exec(line);
-    return m ? [{ path: m[3]!.trim(), date: m[1]!, time: m[2] ?? null, title: m[4]! }] : [];
-  }));
-
 /** A linked path as a test for tasks: a project has every task it had, now or in the archive; a task only
  * itself and its sub-tasks (the same name in the archive may be an earlier one). */
 async function matcher(s: Space, link: string): Promise<(path: string) => boolean> {
@@ -158,11 +149,11 @@ const recordsOf = (s: Space, g: GoalFile): Promise<GoalRecord[]> => cached(s, `g
   const { data } = s;
   const today = todayOf(data), start = await startOf(s, g);
   const out: GoalRecord[] = [];
-  const raised = new Set<string>(); // "<task> <date>": a comment stands for this mark
+  const raised: { key: string; time: string | null }[] = []; // key "<task> <date>": a comment stands for that mark
   const ids = commentIds(g.comments);
   for (const [i, c] of g.comments.entries()) {
     const r = readRecord(c.text), date = c.at.slice(0, 10) || start;
-    if (r.task) raised.add(`${r.task} ${date}`);
+    if (r.task) raised.push({ key: `${r.task} ${date}`, time: c.at.slice(11) || null });
     out.push({
       id: ids[i]!, kind: r.kind, date, time: c.at.slice(11) || null, from: 'comment', author: c.author,
       text: r.text || (r.task && (await taskFile(s, r.task))?.title) || r.text,
@@ -177,48 +168,49 @@ const recordsOf = (s: Space, g: GoalFile): Promise<GoalRecord[]> => cached(s, `g
     seen.add(id);
     out.push({ id, ...r });
   };
-  const addTask = async (t: Tick) => {
-    if (!raised.has(`${t.path} ${t.date}`)) add({ kind: 'progress', date: t.date, time: t.time, text: t.title, from: 'task', task: await taskSource(s, t.path) }, t.path);
-  };
-
+  type Mark = { path: string; date: string; time: string | null; title: string; occurrence?: string };
+  const done: Mark[] = [];
   const inRange = (date: string) => date >= start && date <= today;
-  const tests = await Promise.all(g.links.map(l => matcher(s, l)));
-  const linked = (path: string) => tests.some(t => t(path));
-  const ticked = new Set<string>(); // repeating tasks and routines: "<task> <date>"
-  if (g.links.length) {
-    // Repeating tasks: one mark a day (an undone completion leaves its line in the log).
-    for (let m = start.slice(0, 7); m <= today.slice(0, 7); m = shiftPeriod(m, 1)) {
-      for (const t of await readLog(s, m)) {
-        const key = `${t.path} ${t.date}`;
-        if (!inRange(t.date) || ticked.has(key) || !linked(t.path)) continue;
-        const file = await taskFile(s, t.path);
-        if (!file) continue; // deleted for good: its marks went with it
-        ticked.add(key);
-        await addTask({ ...t, title: file.title });
-      }
+  // Repeating tasks: a mark per completed occurrence, on the day it was done.
+  const repeating = new Map<string, Task>();
+  for (const l of g.links) for (const t of await ticked(s, start, l)) repeating.set(t.path, t);
+  for (const t of repeating.values()) {
+    for (const x of t.ticks) {
+      const date = x.at.slice(0, 10);
+      if (inRange(date)) done.push({ path: t.path, date, time: x.at.slice(11) || null, title: t.title, ...(x.due.slice(0, 10) === date ? {} : { occurrence: x.due }) });
     }
-    // Routines: every `done` line of the week plans.
+  }
+  // Routines: every `done` line of the week plans.
+  const lines = new Set<string>(); // "<task> <date>"
+  if (g.links.length) {
+    const tests = await Promise.all(g.links.map(l => matcher(s, l)));
     for (const p of data.plans.values()) {
       if (periodKind(p.period) !== 'week' || rangeOf(p.period).to < start) continue;
       const dates = weekDates(p.period);
       for (const [i, day] of WEEKDAYS.entries()) for (const l of p.days[day] ?? []) {
         if (isBad(l) || !l.done || !l.link || !inRange(dates[i]!)) continue;
         const path = linkTarget(l.what);
-        const file = linked(path) ? await taskFile(s, path) : null;
+        const file = tests.some(t => t(path)) ? await taskFile(s, path) : null;
         if (!file || !isRoutine(rhythmOf(file))) continue; // a one-off is done in its own file
-        ticked.add(`${path} ${dates[i]}`);
-        await addTask({ path, date: dates[i]!, time: /^\d{2}:\d{2}$/.test(l.done) ? l.done : null, title: file.title });
+        lines.add(`${path} ${dates[i]}`);
+        done.push({ path, date: dates[i]!, time: /^\d{2}:\d{2}$/.test(l.done) ? l.done : null, title: file.title });
       }
     }
   }
   // Done tasks, live and archived, each once; a sub-task closed with its parent is not counted beside it.
-  const done = new Map<string, DoneTask>();
-  for (const l of g.links) for (const d of await completed(s, start, today, l)) done.set(d.task.path, d);
-  for (const d of done.values()) {
-    const date = d.stamp.slice(0, 10);
-    if (done.get(dirOf(d.task.path))?.stamp === d.stamp || ticked.has(`${d.task.path} ${date}`)) continue;
-    await addTask({ path: d.task.path, date, time: d.stamp.slice(11, 16) || null, title: d.task.title });
+  const closed = new Map<string, DoneTask>();
+  for (const l of g.links) for (const d of await completed(s, start, today, l)) closed.set(d.task.path, d);
+  for (const { task: t, stamp } of closed.values()) {
+    const date = stamp.slice(0, 10);
+    // The end of a repeating task is its last occurrence, which has a tick.
+    if (closed.get(dirOf(t.path))?.stamp === stamp || lines.has(`${t.path} ${date}`) || t.ticks.some(x => x.due === t.due)) continue;
+    done.push({ path: t.path, date, time: stamp.slice(11, 16) || null, title: t.title });
   }
+  for (const r of raised) { // each comment stands for one mark of that day: the one of its time, if there are more
+    const same = done.filter(d => `${d.path} ${d.date}` === r.key), hit = same.find(d => d.time === r.time) ?? same[0];
+    if (hit) done.splice(done.indexOf(hit), 1);
+  }
+  for (const d of done) add({ kind: 'progress', date: d.date, time: d.time, text: d.title, from: 'task', task: await taskSource(s, d.path), ...(d.occurrence ? { occurrence: d.occurrence } : {}) }, d.path);
   // A result of a goal for this one is progress here: one step, it goes no further up.
   for (const x of goalsFor(data, g.path)) {
     const xids = commentIds(x.comments);

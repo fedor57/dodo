@@ -258,9 +258,23 @@ test('reminders sync: a repeating task is a Google series; occurrences follow', 
   await A.complete(g2); // Google makes the next occurrence
   await r.pass();
   assert.ok(task('inbox/bins').due! > due!);
+  assert.deepEqual(task('inbox/bins').ticks.map(x => x.due), ['2026-12-28', due]); // a tick each, from dodo and from Google
   await r.pass();
   const g3 = task('inbox/bins').google.Alex!;
   assert.ok(g3 !== g2 && !A.tasks.get(g3)!.completed);
+});
+
+test('reminders sync: the last occurrence, ticked and taken back in Google', async () => {
+  const { r, A, write, task } = await setup();
+  await write('inbox/form.yaml', 'title: Form\ndue: 2026-12-28\nrepeat: every! 10 days\nuntil: 2026-12-29\nremind: Alex\n');
+  await r.pass();
+  const [g] = A.open();
+  A.edit(g!.id, { completed: true });
+  await r.pass();
+  assert.deepEqual([!!task('inbox/form').done, task('inbox/form').ticks.map(x => x.due)], [true, ['2026-12-28']]);
+  A.edit(g!.id, { completed: false });
+  await r.pass();
+  assert.deepEqual([task('inbox/form').done, task('inbox/form').ticks], [null, []]);
 });
 
 test('reminders: adopting a Google task dodo did not make', async () => {

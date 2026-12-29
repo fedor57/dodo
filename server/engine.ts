@@ -4,12 +4,12 @@
 // numbers, no bookkeeping dates (git has those).
 import { fail } from './errors.ts';
 import { serializeProject, serializeSpace, projectReadme, slugify, localStamp } from './format.ts';
-import { parseTask, serializeTask } from './kinds/task.ts';
+import { parseTask, serializeTask, sortTicks } from './kinds/task.ts';
 import { archivedPath, mergeFolder, mergeTask, moveArchived, projectOfHome } from './archive.ts';
 import { nextDueDate, fromYmd, ymd, addDays } from '../shared/dates.ts';
 import type { Priority } from '../shared/types.ts';
 import type { Tx } from './store.ts';
-import type { Project, ProjectFile, SpaceData, Task, TaskFile } from './types.ts';
+import type { Project, ProjectFile, SpaceData, Task, TaskFile, Tick } from './types.ts';
 
 const dirOf = (p: string): string => p.slice(0, p.lastIndexOf('/'));
 const baseOf = (p: string): string => p.slice(p.lastIndexOf('/') + 1);
@@ -58,7 +58,7 @@ export async function createTask(tx: Tx, data: SpaceData, f: TaskPatch & { title
   const t: TaskFile = {
     path: `${folder}/${slug}`, extra: {}, comments: [], description: '', priority: 4 as Priority, size: null, title: f.title, name: null, who: null,
     at: null, due: null, repeat: null, cadence: null, aim: null, days: [], slot: null, effort: null, rotate: null, until: null,
-    section: null, deadline: null, remind: [], remindAt: null, source: null, google: {}, done: null, createdFile: null, updatedFile: null,
+    section: null, deadline: null, remind: [], remindAt: null, source: null, google: {}, ticks: [], done: null, createdFile: null, updatedFile: null,
   };
   assignFields(t, f, k => f[k] !== undefined);
   t.section = section;
@@ -102,39 +102,72 @@ export async function updateTask(tx: Tx, data: SpaceData, path: string, patch: T
 const dayGap = (a: string, b: string): number => Math.round((fromYmd(b.slice(0, 10)).getTime() - fromYmd(a.slice(0, 10)).getTime()) / 864e5);
 const plusDays = (date: string, n: number): string => ymd(addDays(fromYmd(date.slice(0, 10)), n));
 
+const tickOf = (t: TaskFile, due: string | null): Tick | undefined => t.ticks.find(x => x.due === due);
+
 /** Complete a task. A repeating one moves to its next date instead, and its deadline with it (the
- * same number of days after the start); past `until` it ends (completed like a one-off).
+ * same number of days after the start); past `until` it ends (completed like a one-off). Either way the
+ * occurrence gets its tick, in the same file.
  * `instance`: the due date the client saw. When a repeating task has already moved on from it (a
- * second tap, a page not yet refreshed), that instance is done: nothing changes. */
-export async function completeTask(tx: Tx, data: SpaceData, path: string, instance?: string | null): Promise<{ path: string; previousDate?: string }> {
+ * second tap, a page not yet refreshed), that instance is done: nothing changes. `past` records such an
+ * instance after all, without moving any date: when it was done, or true for now. */
+export async function completeTask(tx: Tx, data: SpaceData, path: string, instance?: string | null, past?: string | true | null): Promise<{ path: string; previousDate?: string }> {
   const t = copy(findTask(data, path));
-  const now = stamp(data);
-  if (instance && t.repeat && t.due && t.due !== instance) return { path };
-  if (t.repeat && t.due) {
+  const now = stamp(data), at = typeof past === 'string' ? past : now;
+  if (instance && t.due && t.due !== instance && (t.repeat || past)) {
+    if (!past || tickOf(t, instance)) return { path };
+    if (instance > t.due) fail(400, `"${t.title}" is due ${t.due.replace('T', ' ')}: that occurrence is still to come`);
+    t.ticks = sortTicks([...t.ticks, { due: instance, at }]);
+    await writeTask(tx, t);
+    return { path };
+  }
+  if (t.repeat && t.due && !t.done) {
+    t.ticks = sortTicks([...t.ticks, { due: t.due, at }]);
     const next = nextDueDate({ date: t.due, string: t.repeat, recurring: true }, todayIn(data.space.timezone));
     if (next && !(t.until && next.slice(0, 10) > t.until)) {
       const previousDate = t.due;
       if (t.deadline) t.deadline = plusDays(next, dayGap(t.due, t.deadline));
       t.due = next;
       await writeTask(tx, t);
-      await tx.append(`log/${now.slice(0, 7)}.md`, `- ${now} [[${path}]] ${t.title.replace(/\n/g, ' ')}\n`);
       return { path, previousDate };
     }
   }
   for (const x of [t, ...subtasksOf(data, path).map(copy)]) {
     if (x.done) continue;
-    x.done = now;
+    x.done = x === t ? at : now;
     await writeTask(tx, x);
   }
   return { path };
 }
 
+/** Take a completion back in `t`. `occurrence`: which one of a repeating task, by the due date it had; none:
+ * the task itself (its last occurrence with it). Returns whether the task is open there again: an occurrence
+ * before the latest one only loses its tick, the dates and `done` stay. */
+function untick(t: TaskFile, occurrence: string | null): boolean {
+  if (!occurrence) {
+    if (t.done) t.ticks = t.ticks.filter(x => x.due !== t.due);
+    else if (t.repeat && t.ticks.length) fail(400, `"${t.title}" repeats: say which occurrence was not done (the last one ticked: ${t.ticks.at(-1)!.due.replace('T', ' ')})`);
+    return true;
+  }
+  const latest = t.ticks.at(-1)?.due === occurrence;
+  if (!tickOf(t, occurrence)) { // taken back already (a second tap)
+    if (t.due === occurrence && !t.done) return true;
+    fail(404, `"${t.title}" has no completed occurrence ${occurrence.replace('T', ' ')}`);
+  }
+  t.ticks = t.ticks.filter(x => x.due !== occurrence);
+  if (!latest || !t.repeat || !t.due) return false;
+  if (t.due < occurrence) return true; // moved back by hand meanwhile
+  if (t.deadline) t.deadline = plusDays(occurrence, dayGap(t.due, t.deadline));
+  t.due = occurrence;
+  return true;
+}
+
 /** An archived task goes back to its place in the project: under its parent if that is live, else into
  * its project, else (the project is gone) into the Inbox; under a free name if its own is taken. */
-async function reopenArchived(tx: Tx, data: SpaceData, path: string, home: string): Promise<string> {
+async function reopenArchived(tx: Tx, data: SpaceData, path: string, home: string, occurrence: string | null): Promise<string> {
   const text = await tx.read(path + '.yaml');
   if (text === null) return fail(404, 'No such task');
   const t = parseTask(text, path, data.space.timezone);
+  if (!untick(t, occurrence)) { await writeTask(tx, t); return path; } // only a tick is taken back: it stays there
   const parent = taskAt(data, dirOf(home));
   const project = parent?.project ?? projectAt(data, await projectOfHome(tx.s, home))?.path ?? 'inbox';
   if (parent || (t.section && !findProject(data, project).sections.includes(t.section))) t.section = null;
@@ -151,16 +184,13 @@ async function reopenArchived(tx: Tx, data: SpaceData, path: string, home: strin
   return next;
 }
 
-/** Mark a task as not done, also an archived one. Returns its path (another one from the archive). */
-export async function reopenTask(tx: Tx, data: SpaceData, path: string, previousDate?: string | null): Promise<string> {
+/** Mark a task as not done, also an archived one; `occurrence`: one of a repeating task (see untick).
+ * Returns its path (another one from the archive). */
+export async function reopenTask(tx: Tx, data: SpaceData, path: string, occurrence: string | null = null): Promise<string> {
   const archived = archivedPath(path);
-  if (archived) return reopenArchived(tx, data, path, archived.home);
+  if (archived) return reopenArchived(tx, data, path, archived.home, occurrence);
   const t = copy(findTask(data, path));
-  if (previousDate && t.due) { // undo a recurring completion: the start and the deadline go back
-    if (t.deadline) t.deadline = plusDays(previousDate, dayGap(t.due, t.deadline));
-    t.due = previousDate;
-  }
-  t.done = null;
+  if (untick(t, occurrence)) t.done = null;
   await writeTask(tx, t);
   return path;
 }

@@ -14,7 +14,7 @@ Full specification: `docs/storage-format.md` in the dodo repo. The essentials:
 - `inbox/<task>.yaml`: tasks without a project.
 - `projects/<slug>/project.yaml`: a project (`title`, `color`, `favorite`, `sections: [A, B]`, `order: [sub-project folders]`); optional `README.md` next to it is the description. A sub-project is a folder with `project.yaml` inside a project folder.
 - `projects/<slug>/<task>.yaml`: a task; its sub-tasks live in `<task>/` next to it (no `project.yaml` there).
-- `archive/<year>/…`: done tasks and deleted projects, same relative paths. `log/YYYY-MM.md`: completed occurrences of recurring tasks.
+- `archive/<year>/…`: done tasks and deleted projects, same relative paths.
 - Anything else (`.md` notes, `import/`) is not a task; the app ignores it.
 
 ## A task file
@@ -37,7 +37,7 @@ comments:
 - Routines (`at`, `cadence`, `aim`, `days`, `slot`, `effort`, `rotate`, `until`), plan files (`plan/<week>.yaml` day lines), messages (`messages/`) and calendar events (`sources/calendar/`, written only by the sync): see `docs/storage-format.md`.
 - Never write `created` or `updated`: git knows them (they appear only in imported files, for dates far older than the import).
 - No order field: lists sort by priority, then closeness of the deadline (or due date), then file name.
-- Completed: `done: YYYY-MM-DD HH:MM`. A recurring task is not marked done: move `due` to the next occurrence and append `- YYYY-MM-DD HH:MM [[path]] Title` to `log/YYYY-MM.md`.
+- Completed: `done: YYYY-MM-DD HH:MM`. A recurring task is not marked done: move `due` to the next occurrence and add `<the due it had>: YYYY-MM-DD HH:MM` under `ticks:`, the last key of its file.
 
 ## Names, links, moves
 - File and folder name = slug of the title: lowercase, Cyrillic transliterated (ж → zh, ш → sh, щ → shch, ю → yu, я → ya, ё → e, ь/ъ dropped), accents removed, punctuation dropped, spaces → `-`, at most 60 characters at a word boundary; `-2`, `-3` when taken; `readme`, `index` and (for tasks) `project` get `-1`. Only letters, digits, `-`, `_`, `.`: the app skips other names.

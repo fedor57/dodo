@@ -6,7 +6,7 @@ import { archivedPath, archivedTask } from '../../archive.ts';
 import { linkTask } from '../../goals.ts';
 import { issueUrl } from '../../requests.ts';
 import { access, inScope } from '../../identity.ts';
-import { actor, commentText, DUE_RE, requestNo, short, taskFields } from '../input.ts';
+import { actor, commentText, dueOf, pastOf, requestNo, short, taskFields } from '../input.ts';
 import { apiTask, taskOut } from '../shape.ts';
 import type * as ApiT from '../../../shared/types.ts';
 import type { Space, Tx } from '../../store.ts';
@@ -73,14 +73,14 @@ export function taskRoutes({ route }: Router): void {
 
   route('POST', '/api/tasks/:space/:id/complete', async ({ user, params, body }) => {
     const s = access(user, params.space, true);
-    const r = await s.change(`Complete task: ${short(findTask(s.data, params.id).title)}`, actor(user, body), (tx, data) => engine.completeTask(tx, data, params.id, typeof body.due === 'string' && DUE_RE.test(body.due) ? body.due : null));
+    const r = await s.change(`Complete task: ${short(findTask(s.data, params.id).title)}`, actor(user, body), (tx, data) => engine.completeTask(tx, data, params.id, dueOf(body.due, 'due'), pastOf(body.past, data)));
     return { ...taskOut(s, r.path), ...(r.previousDate ? { previousDate: r.previousDate } : {}) };
   });
 
   route('POST', '/api/tasks/:space/:id/reopen', async ({ user, params, body }) => {
     const s = access(user, params.space, true);
     const title = ((await archivedTask(s, params.id))?.task ?? findTask(s.data, params.id)).title;
-    const path = await s.change(`Reopen task: ${short(title)}`, actor(user, body), (tx, data) => engine.reopenTask(tx, data, params.id!, typeof body.previousDate === 'string' && DUE_RE.test(body.previousDate) ? body.previousDate : null));
+    const path = await s.change(`Reopen task: ${short(title)}`, actor(user, body), (tx, data) => engine.reopenTask(tx, data, params.id!, dueOf(body.previousDate, 'previousDate')));
     return taskOut(s, path, params.id);
   });
 
