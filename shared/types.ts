@@ -323,7 +323,7 @@ export type PlanEntry = PlanLine | BadLine;
 /** A plan file (plan/<period>.yaml): a week's day lines and goals, or a month's or year's goals. */
 export interface Plan {
   space: string;
-  /** "2026-W49", "2026-12", "2026" */
+  /** "2026-12-W1", "2026-12", "2027-winter", "2026", "life" (shared/rhythm.ts) */
   period: string;
   kind: PeriodKind;
   /** false: no file yet (everything empty) */

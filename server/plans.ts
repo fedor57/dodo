@@ -11,6 +11,9 @@ import { GOAL_COLUMNS, PLAN_OPS, type PlanList, type PlanOp } from '../shared/ty
 import type { Tx } from './store.ts';
 import type { PlanEntry, PlanFile, SpaceData, Task } from './types.ts';
 
+/** The forms of a period id, for error messages. */
+export const PERIOD_HELP = 'a week "2027-01-W1" (by its Sunday: the month and which Sunday of it), a month "2027-01", a season "2027-winter", a year "2027" or "life"';
+
 const isList = (x: unknown): x is PlanList => WEEKDAYS.includes(x as never) || GOAL_COLUMNS.includes(x as never);
 const isGoalList = (l: PlanList): boolean => GOAL_COLUMNS.includes(l as never);
 
@@ -28,7 +31,7 @@ const oneOff = (t: Task | undefined): t is Task => !!t && !isRoutine(rhythmOf(t)
 const sameWhat = (l: PlanEntry, what: string): boolean => !isBad(l) && (l.what === what || (l.link && l.what === linkName(what)));
 
 export function readPlan(data: SpaceData, period: string): PlanFile {
-  if (!periodKind(period)) fail(400, 'period must be YYYY-Www, YYYY-MM or YYYY');
+  if (!periodKind(period)) fail(400, `${period} is not a period: ${PERIOD_HELP}`);
   return structuredClone(data.plans.get(period)) || emptyPlan(period);
 }
 

@@ -20,7 +20,7 @@
 import { addDays, fromYmd, ymd } from './dates.ts';
 import { isMemberNamed, effectivePriority } from './model.ts';
 import { isBad, linkName, linkTarget, type PlanLine } from './lines.ts';
-import { weekDates as weekDatesOf, atOn, fmtEffort, isRecurringAt, isRoutine, parseEffort, pressureOf, rhythmOf, weekOf, weekdayOf, WEEKDAYS, type Pressure, type Rhythm, type Weekday } from './rhythm.ts';
+import { weekDates as weekDatesOf, atOn, fmtEffort, isRecurringAt, isRoutine, parseEffort, periodKind, pressureOf, rhythmOf, weekCount, weekOf, weekdayOf, WEEKDAYS, type Pressure, type Rhythm, type Weekday } from './rhythm.ts';
 import { startsOn } from './recur.ts';
 import { MESSAGES } from './messages.ts';
 import type { CalEvent, Member, People, Plan, Task } from './types.ts';
@@ -145,14 +145,14 @@ class SpaceDays {
   whoOf(t: Task, date: string): People | null {
     const r = this.rhythm(t);
     if (!r.rotate || !Array.isArray(t.who) || t.who.length < 2) return t.who;
-    const n = r.rotate === 'weekly' ? Number(weekOf(date).slice(-2)) : r.rotate === 'daily' ? Math.round(fromYmd(date).getTime() / 864e5) : this.doneLines(t, date).length;
+    const n = r.rotate === 'weekly' ? weekCount(date) : r.rotate === 'daily' ? Math.round(fromYmd(date).getTime() / 864e5) : this.doneLines(t, date).length;
     return [t.who[n % t.who.length]!];
   }
   /** done plan lines of a task on dates before or on `date`, newest first, from the loaded plans */
   doneLines(t: Task, until: string): { date: string; l: PlanLine }[] {
     const out: { date: string; l: PlanLine }[] = [];
     for (const p of this.plans.values()) {
-      if (!/-W\d\d$/.test(p.period)) continue;
+      if (periodKind(p.period) !== 'week') continue;
       const dates = weekDatesOf(p.period);
       WEEKDAYS.forEach((d, i) => {
         for (const l of p.days[d] || []) if (!isBad(l) && l.done && dates[i]! <= until && this.taskOf(l) === t) out.push({ date: dates[i]!, l });

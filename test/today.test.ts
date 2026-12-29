@@ -9,7 +9,7 @@ const sp: DaySpace = { id: 's', timezone: 'UTC', members: [], slots: { morning: 
 const plain: DaySpace = { ...sp, id: 'p', slots: {} };
 const e = (title: string, f: Partial<DayEntry> = {}): DayEntry => ({
   key: title, space: 'p', date: D, band: 'todo', title, name: null, task: null, line: null, event: null, until: null, continued: false,
-  mark: { kind: 'line', space: 'p', period: '2026-W50', list: 'thu' }, time: null, slot: null, who: null, effort: null, important: false,
+  mark: { kind: 'line', space: 'p', period: '2026-12-W2', list: 'thu' }, time: null, slot: null, who: null, effort: null, important: false,
   done: false, pressure: 'none', from: null, deadline: null, aim: null, lastDone: null, stale: false, note: null, ...f,
 });
 const titles = (l: DayEntry[]) => l.map(x => x.title);

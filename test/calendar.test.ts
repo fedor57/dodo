@@ -104,7 +104,7 @@ const toApi = (e: ReturnType<typeof eventsFrom>[number]): CalEvent => ({ ...e, w
 test('calendar: events on their days; done and skipped through plan lines', () => {
   const events = eventsFrom(rawFromIcs(ICS, space.timezone), cal, space, TODAY).map(toApi);
   const piano = events.find(e => e.title === 'Ella piano lesson')!;
-  const plan = (days: Plan['days']): Plan => ({ space: 'family', period: '2026-W50', kind: 'week', exists: true, status: null, note: null, days, todo: [], doing: [], done: [], review: null, comments: [] });
+  const plan = (days: Plan['days']): Plan => ({ space: 'family', period: '2026-12-W2', kind: 'week', exists: true, status: null, note: null, days, todo: [], doing: [], done: [], review: null, comments: [] });
   const sp = (plans: Plan[] = []): DaySpace => ({ id: 'family', timezone: 'Europe/London', members: space.members, slots: {}, slotsWeekend: {}, tasks: [], plans, events });
   const titles = (d: string, s = sp()) => assembleDay([s], d, TODAY, { carry: true }).map(e => `${e.time ?? '-'} ${e.title}`);
   assert.deepEqual(titles('2026-12-04'), ['- Grandma visiting', '16:30 Ella piano lesson']);
@@ -114,13 +114,13 @@ test('calendar: events on their days; done and skipped through plan lines', () =
   const fri = assembleDay([sp()], '2026-12-04', TODAY);
   assert.equal(detailOf(fri[0]!, d => d), 'until 2026-12-06');
   assert.equal(detailOf({ ...fri[1]!, time: null }, d => d), 'till 17:15 · Music school, room 2');
-  assert.deepEqual(fri[1]!.mark, { kind: 'line', space: 'family', period: '2026-W49', list: 'fri', what: piano.path });
+  assert.deepEqual(fri[1]!.mark, { kind: 'line', space: 'family', period: '2026-12-W1', list: 'fri', what: piano.path });
   const line = (what: string, done: string | null, skipped: string | null) => ({ what, link: true, at: null, who: [], effort: null, key: false, done, skipped, note: null });
-  const marked = sp([{ ...plan({ fri: [line(piano.path, '17:20', null)] }), period: '2026-W49' }]);
+  const marked = sp([{ ...plan({ fri: [line(piano.path, '17:20', null)] }), period: '2026-12-W1' }]);
   const done = assembleDay([marked], '2026-12-04', TODAY).find(e => e.event?.path === piano.path)!;
   assert.ok(done.done);
   assert.equal(done.time, '16:30');
-  const skipped = sp([{ ...plan({ fri: [line(piano.path, null, 'ill')] }), period: '2026-W49' }]);
+  const skipped = sp([{ ...plan({ fri: [line(piano.path, null, 'ill')] }), period: '2026-12-W1' }]);
   assert.deepEqual(titles('2026-12-04', skipped), ['- Grandma visiting']);
 });
 
@@ -145,7 +145,7 @@ test('calendar: the sync writes, keeps names, and removes what is gone', async (
   // (and sets who it is for, as PATCH /api/events does: the file rewritten with serializeEvent)
   fs.writeFileSync(path.join(dir, visit.path + '.yaml'), serializeEvent({ ...parseEvent(fs.readFileSync(path.join(dir, visit.path + '.yaml'), 'utf8'), visit.path), name: 'Grandma', who: ['Ella'] }));
   fs.mkdirSync(path.join(dir, 'plan'));
-  fs.writeFileSync(path.join(dir, 'plan/2026-W49.yaml'), `sat:\n  - ${visit.path} done 10:00\n`);
+  fs.writeFileSync(path.join(dir, 'plan/2026-12-W1.yaml'), `sat:\n  - ${visit.path} done 10:00\n`);
   await S.load();
   const renamed = raws.map(r => (r.uid === 'visit@x' ? { ...r, title: 'Grandma and Grandpa visiting' } : r)).filter(r => r.uid !== 'call@x');
   assert.deepEqual(await applyCalendar(S, cal, renamed, TODAY), { added: 0, changed: 1, removed: 1, cleared: 0 });
@@ -155,7 +155,7 @@ test('calendar: the sync writes, keeps names, and removes what is gone', async (
   assert.equal(after.name, 'Grandma');
   assert.deepEqual(after.who, ['Ella']); // who someone set survives the sync
   assert.ok(!S.data.events.has(visit.path));
-  assert.equal(fs.readFileSync(path.join(dir, 'plan/2026-W49.yaml'), 'utf8'), 'sat:\n  - sources/calendar/family/2026-12-04-grandma-and-grandpa-visiting done 10:00\n');
+  assert.equal(fs.readFileSync(path.join(dir, 'plan/2026-12-W1.yaml'), 'utf8'), 'sat:\n  - sources/calendar/family/2026-12-04-grandma-and-grandpa-visiting done 10:00\n');
   assert.equal(S.data.events.size, 5);
   // past events leave once a full week has passed after them; ones a plan line points at stay
   assert.equal(keepFrom('2026-12-16'), '2026-12-07');

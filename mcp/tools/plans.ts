@@ -3,11 +3,12 @@ import { enc, q } from '../context.ts';
 import { REQUEST, S } from '../schema.ts';
 import { fail, prune } from '../shapes.ts';
 import { formatPlanLine, isBad } from '../../shared/lines.ts';
-import { weekOf, periodKind } from '../../shared/rhythm.ts';
+import { weekOf, periodKind, periodRange } from '../../shared/rhythm.ts';
 import { PLAN_OPS, type BoardMessage, type Plan, type PlanEntry, type PlanOp } from '../../shared/types.ts';
 import type { McpContext } from '../context.ts';
 import type { Tool } from '../schema.ts';
 
+const PERIOD = S('string', 'Default this week. A week is named by its Sunday: "2027-01-W1" is the week of January\'s first Sunday (28 Dec 2026 - 3 Jan 2027); a month "2027-01", a season "2027-winter", a year "2027". Answers give the dates.');
 const LISTS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun', 'todo', 'doing', 'done'];
 const lineOut = (e: PlanEntry): string => (isBad(e) ? `?? ${e.raw}  (could not read: ${e.bad})` : formatPlanLine(e));
 
@@ -15,7 +16,7 @@ const lineOut = (e: PlanEntry): string => (isBad(e) ? `?? ${e.raw}  (could not r
 function planOut(p: Plan) {
   const days = Object.fromEntries(Object.entries(p.days).filter(([, l]) => l?.length).map(([d, l]) => [d, l!.map(lineOut)]));
   return prune({
-    space: p.space, period: p.period, exists: p.exists || undefined, status: p.status, note: p.note,
+    space: p.space, period: p.period, dates: p.period === 'life' ? undefined : Object.values(periodRange(p.period) ?? {}).join(' to '), exists: p.exists || undefined, status: p.status, note: p.note,
     days: Object.keys(days).length ? days : undefined,
     todo: p.todo.map(lineOut), doing: p.doing.map(lineOut), done: p.done.map(lineOut), review: p.review,
     comments: p.comments.map(c => `${c.author}, ${c.postedAt}: ${c.text}`),
@@ -24,7 +25,7 @@ function planOut(p: Plan) {
 
 const period = (v: unknown): string => {
   const p = v ? String(v).trim() : weekOf(new Date().toLocaleDateString('sv'));
-  return periodKind(p) ? p : fail('period must be YYYY-Www (a week), YYYY-MM (a month) or YYYY (a year)');
+  return periodKind(p) ? p : fail(`${p} is not a period: a week is "2027-01-W1" (the month of its Sunday, and which Sunday of it), a month "2027-01", a season "2027-winter", a year "2027"`);
 };
 
 export function planTools({ api, spaceFor, withRequest }: McpContext): Tool[] {
@@ -32,7 +33,7 @@ export function planTools({ api, spaceFor, withRequest }: McpContext): Tool[] {
     {
       name: 'dodo_plan_get',
       description: 'A plan file: a week\'s day lines (mon..sun) and goals, or a month\'s or year\'s goals (todo, doing, done). Lines use the plan line syntax: "<what> [@slot|@HH:MM] [+person] [effort] [!] [done HH:MM | skipped reason] [-- note]", where <what> is an item path without "projects/" or free text. Read dodo_guide topic "tasks" first.',
-      inputSchema: { type: 'object', properties: { space: S('string', 'Space id.'), period: S('string', '"2026-W49", "2026-12" or "2026"; default this week.') }, required: ['space'] },
+      inputSchema: { type: 'object', properties: { space: S('string', 'Space id.'), period: PERIOD }, required: ['space'] },
       async run(a: { space: string; period?: string }) {
         const s = await spaceFor(a.space);
         return planOut(await api('GET /api/plan/:space/:period', `/api/plan/${q(s.id)}/${enc(period(a.period))}`));
@@ -43,7 +44,7 @@ export function planTools({ api, spaceFor, withRequest }: McpContext): Tool[] {
       description: `Change a plan file, all operations as one commit or none. Ops (${PLAN_OPS.join(', ')}): add {list, line, index?}; replace {list, index|what, line}; remove {list, index|what}; move {list, index|what, to}; done {list, index|what, at?} (a line for a one-off task completes the task; a goal moves to done; with what and no such line, it is added as done); skip {list, index|what, reason?} (cancels an occurrence: "no lesson: half term"); undo {list, index|what}; set {status?, note?, review?}. list: mon..sun or todo/doing/done.`,
       inputSchema: {
         type: 'object', properties: {
-          space: S('string', 'Space id.'), period: S('string', '"2026-W49", "2026-12" or "2026"; default this week.'),
+          space: S('string', 'Space id.'), period: PERIOD,
           ops: {
             type: 'array', description: 'The operations, in order.', items: {
               type: 'object', properties: {

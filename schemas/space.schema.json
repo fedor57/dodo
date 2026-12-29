@@ -23,7 +23,7 @@
     "boards": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "In a person's primary Space: the boards in their sidebar, in order; \"name\" (boards/<name>.yaml here) or \"space/name\" (another Space's)" },
     "plan": {
       "enum": ["off", "week"],
-      "description": "Day planning: off (default), or week files with day lines (plan/YYYY-Www.yaml)"
+      "description": "Day planning: off (default), or week files with day lines (plan/2027-01-W1.yaml)"
     },
     "slots": {
       "type": "object",

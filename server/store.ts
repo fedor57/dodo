@@ -12,7 +12,7 @@ import { parseMessage, MESSAGES } from './kinds/message.ts';
 import { parseEvent, EVENTS } from './kinds/event.ts';
 import { parseBoard, BOARDS } from './kinds/board.ts';
 import { linkName } from '../shared/lines.ts';
-import { PERIOD_RE } from '../shared/rhythm.ts';
+import { periodKind } from '../shared/rhythm.ts';
 import { IssueRepo } from './github.ts';
 import { nowIso } from '../shared/model.ts';
 import type { Problem, Role, SyncState, TaskChange } from '../shared/types.ts';
@@ -204,7 +204,7 @@ export class Space {
     const ctx = lineContext(space);
     for (const e of await list('plan')) {
       const period = e.name.replace(/\.yaml$/, '');
-      if (!e.isFile() || !e.name.endsWith('.yaml') || !PERIOD_RE.test(period)) continue;
+      if (!e.isFile() || !e.name.endsWith('.yaml')) continue;
       try { plans.set(period, parsePlan(await readText(`plan/${e.name}`), period, ctx)); } catch (err) { problems.push({ file: `plan/${e.name}`, message: (err as Error).message }); }
     }
     // Messages: messages/<name>.yaml.

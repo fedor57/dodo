@@ -1,4 +1,4 @@
-// Plan files: plan/<period>.yaml, one per week ("2026-W49": day lines and the week's goals), month
+// Plan files: plan/<period>.yaml, one per week ("2026-12-W1": day lines and the week's goals), month
 // ("2026-12") or year ("2026"): goals in todo / doing / done (docs/storage-format.md, Plan files). Kept
 // forever: they are the history. A line dodo cannot read is kept as written; when dodo next writes
 // the file, it moves the line into `comments` with the reason, so nothing is lost and a person or
@@ -41,9 +41,9 @@ function entries(v: Yaml | undefined, ctx: LineContext): PlanEntry[] {
 export const lineContext = (space: SpaceFile): LineContext =>
   ({ slots: slotNames(space.slots, space.slots_weekend), members: space.members.map(m => m.name).filter(Boolean) });
 
-/** text: the file; period: "2026-W49" (from the file name); ctx: slots and members to check lines against. */
+/** text: the file; period: "2026-12-W1" (from the file name); ctx: slots and members to check lines against. */
 export function parsePlan(text: string, period: string, ctx: LineContext = {}): PlanFile {
-  if (!periodKind(period)) throw new Error(`not a plan period: ${period}`);
+  if (!periodKind(period)) throw new Error(`not a plan period: ${period} (weeks are named by their Sunday, like 2027-01-W1)`);
   const y = parseYaml(text);
   const extra: YamlMap = {};
   for (const [k, v] of Object.entries(y)) if (!PLAN_KEYS.includes(k)) extra[k] = v;

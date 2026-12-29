@@ -1,4 +1,4 @@
-// Assembling a day (shared/day.ts) on a fixture family Space: one week (2026-W49,
+// Assembling a day (shared/day.ts) on a fixture family Space: one week (2026-12-W1,
 // Mon 30 Nov - Sun 6 Dec) with every kind of entry. "Today" is Friday 4 December.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -43,15 +43,15 @@ const family: DaySpace = {
   id: 'family', timezone: 'Europe/London', members, tasks, events: [],
   slots: { 'after-school': '15:30-18:00', evening: '18:00-21:00' }, slotsWeekend: {},
   plans: [
-    week('2026-W48', { sat: lines('home/vacuum +Max done 11:00') }),
-    week('2026-W49', {
+    week('2026-11-W5', { sat: lines('home/vacuum +Max done 11:00') }),
+    week('2026-12-W1', {
       mon: lines('music/piano-practice @evening done 18:40'),
       tue: lines('music/piano-practice @evening done 19:00'),
       wed: lines('music/piano-practice @evening', 'money/council-tax +Alex'),
       thu: lines('home/vacuum'),
       fri: lines('music/piano-practice @evening', 'clubs/sparks skipped half term', 'Buy a cake for Grandma +Sam', 'Grandma arrives @18:00 ! +all'),
     }),
-    week('2026-W50', { wed: lines('school/essay @after-school') }),
+    week('2026-12-W2', { wed: lines('school/essay @after-school') }),
   ],
 };
 
@@ -77,8 +77,8 @@ test('day: schedule and to-do of Friday, with carried-over items', () => {
   assert.deepEqual(by('Buy a cake for Grandma').who, [email('Sam')]);
   // How to mark them done: a one-off task itself; a routine on today's line; a new line for a carried routine.
   assert.deepEqual(by('Bin day').mark, { kind: 'task', space: 'family', id: 'projects/home/bin-day' });
-  assert.deepEqual(by('Piano practice').mark, { kind: 'line', space: 'family', period: '2026-W49', list: 'fri', index: 0 });
-  assert.deepEqual(by('Vacuum').mark, { kind: 'line', space: 'family', period: '2026-W49', list: 'fri', what: 'home/vacuum' });
+  assert.deepEqual(by('Piano practice').mark, { kind: 'line', space: 'family', period: '2026-12-W1', list: 'fri', index: 0 });
+  assert.deepEqual(by('Vacuum').mark, { kind: 'line', space: 'family', period: '2026-12-W1', list: 'fri', what: 'home/vacuum' });
   assert.equal(detailOf(by('Piano practice'), d => d), '2/5 this week');
   assert.equal(detailOf(by('Pay council tax'), d => d.slice(5)), 'from 12-02 · due 12-15');
 });
@@ -98,7 +98,7 @@ test('day: recurring times, moved tasks, and the people columns', () => {
   assert.deepEqual(titles(assembleDay([family], '2026-12-01', FRI)), ['Piano lesson', 'Piano practice']);
   const lesson = assembleDay([family], '2026-12-01', FRI)[0]!;
   assert.equal(lesson.time, '17:00');
-  assert.deepEqual(lesson.mark, { kind: 'line', space: 'family', period: '2026-W49', list: 'tue', what: 'music/piano-lesson' });
+  assert.deepEqual(lesson.mark, { kind: 'line', space: 'family', period: '2026-12-W1', list: 'tue', what: 'music/piano-lesson' });
   assert.deepEqual(titles(assembleDay([family], '2026-12-09', FRI)), ['History essay']);
   const day = assembleDay([family], FRI, FRI, { carry: true });
   assert.deepEqual(titles(day.filter(forAll)), ['Grandma arrives', 'Bin day']);

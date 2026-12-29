@@ -1,12 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { findDue, parseDue, nextDueDate } from '../shared/dates.ts';
+import { addDays, findDue, parseDue, nextDueDate, ymd } from '../shared/dates.ts';
 import { parseQuickAdd } from '../shared/quickadd.ts';
 import { byOrder, byUrgency, effectivePriority } from '../shared/model.ts';
 import { slugify, rewriteLinks, stampToIso, normStamp } from '../server/format.ts';
 import { parseYaml, dumpYaml } from '../server/yaml.ts';
 import { parseTask, serializeTask } from '../server/kinds/task.ts';
-import { parseAt, atOn, parseAim, parseCadence, parseDays, parseEffort, rhythmOf, pressureOf, isRoutine, weekOf, weekDates, periodKind } from '../shared/rhythm.ts';
+import { parseAt, atOn, parseAim, parseCadence, parseDays, parseEffort, rhythmOf, pressureOf, isRoutine, weekOf, weekDates, periodKind, periodRange, periodOf, periodLabel, shiftPeriod, weekCount } from '../shared/rhythm.ts';
 import { parseCsv, importTodoist, todoistToFiles } from '../scripts/import-todoist.ts';
 import { check } from '../scripts/validate.ts';
 import { parseSize } from '../shared/model.ts';
@@ -180,15 +180,44 @@ test('rhythm: at, aim, cadence, effort, days', () => {
   assert.equal(parseDays(['someday']), null);
 });
 
-test('periods: ISO weeks, months, years', () => {
-  assert.equal(weekOf('2026-12-04'), '2026-W49');
-  assert.equal(weekOf('2027-01-01'), '2026-W53');
-  assert.equal(weekOf('2026-01-01'), '2026-W01');
-  assert.deepEqual(weekDates('2026-W49'), ['2026-11-30', '2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04', '2026-12-05', '2026-12-06']);
-  assert.equal(periodKind('2026-W49'), 'week');
-  assert.equal(periodKind('2026-12'), 'month');
-  assert.equal(periodKind('2026'), 'year');
-  assert.equal(periodKind('2026-13'), null);
+test('periods: weeks by their Sunday, months, seasons, years, life', () => {
+  assert.equal(weekOf('2026-12-28'), '2027-01-W1');
+  assert.equal(weekOf('2027-01-03'), '2027-01-W1');
+  assert.equal(weekOf('2027-01-04'), '2027-01-W2');
+  assert.equal(weekOf('2026-11-30'), '2026-12-W1');
+  assert.equal(weekOf('2026-11-29'), '2026-11-W5'); // November 2026 has five Sundays
+  assert.deepEqual(weekDates('2027-01-W1'), ['2026-12-28', '2026-12-29', '2026-12-30', '2026-12-31', '2027-01-01', '2027-01-02', '2027-01-03']);
+  assert.deepEqual(['2027-01-W1', '2027-01', '2027-winter', '2027', 'life'].map(periodKind), ['week', 'month', 'season', 'year', 'life']);
+  for (const x of ['2026-W49', '2026-13', '2026-00', '2027-02-W5', '2027-01-W6', '2027-01-W0', '2027-Winter', '27', '', 'x']) assert.equal(periodKind(x), null, x);
+  assert.equal(periodKind('2027-01-W5'), 'week'); // 31 January is a Sunday
+  assert.deepEqual(periodRange('2027-winter'), { from: '2026-12-01', to: '2027-02-28' });
+  assert.deepEqual(periodRange('2028-winter'), { from: '2027-12-01', to: '2028-02-29' });
+  assert.deepEqual(periodRange('2027-autumn'), { from: '2027-09-01', to: '2027-11-30' });
+  assert.deepEqual(['week', 'month', 'season', 'year', 'life'].map(k => periodOf(k as 'week', '2026-12-30')), ['2027-01-W1', '2026-12', '2027-winter', '2026', 'life']);
+  assert.deepEqual([shiftPeriod('2027-01-W1', -1), shiftPeriod('2027-01-W1', 5), shiftPeriod('2027-winter', -1), shiftPeriod('2026-12', 2), shiftPeriod('life', 1)], ['2026-12-W4', '2027-02-W1', '2026-autumn', '2027-02', 'life']);
+});
+
+test('periods: every day of several years is in its week and in its period of every kind', () => {
+  for (let d = new Date(2025, 11, 1); d < new Date(2031, 1, 1); d = addDays(d, 1)) {
+    const date = ymd(d);
+    assert.equal(weekDates(weekOf(date))[(d.getDay() + 6) % 7], date);
+    for (const k of ['week', 'month', 'season', 'year'] as const) {
+      const id = periodOf(k, date), r = periodRange(id)!;
+      assert.ok(periodKind(id) === k && r.from <= date && date <= r.to, `${k} ${date}: ${id}`);
+    }
+  }
+});
+
+test('periods: labels name the year only when it is another one', () => {
+  const at = (today: string) => (id: string) => periodLabel(id, today);
+  assert.deepEqual(['2027-02-W2', '2027-01', '2027-winter', '2027', 'life', '2028-02-W1', '2026-12'].map(at('2027-02-10')), ['W2 Feb', 'January', 'Winter', '2027', 'Life', 'W1 Feb 2028', 'December 2026']);
+  assert.deepEqual(['2027-01-W1', '2027-winter', '2027-01-W2'].map(at('2026-12-29')), ['W1 Jan', 'Winter', 'W2 Jan 2027']); // today is in the first two
+});
+
+test('turns: the week count equals the ISO week in 2026 and goes on after it', () => {
+  const isoWeek = (d: Date) => { const thu = addDays(d, 3 - ((d.getDay() + 6) % 7)); return { year: thu.getFullYear(), week: 1 + Math.floor((Date.UTC(thu.getFullYear(), thu.getMonth(), thu.getDate()) - Date.UTC(thu.getFullYear(), 0, 1)) / 864e5 / 7) }; };
+  for (let d = new Date(2025, 11, 29); d < new Date(2027, 0, 4); d = addDays(d, 1)) assert.deepEqual(isoWeek(d), { year: 2026, week: weekCount(ymd(d)) });
+  assert.deepEqual(['2027-01-03', '2027-01-04', '2027-01-31', '2027-02-01'].map(weekCount), [53, 54, 57, 58]);
 });
 
 test('links: rewrite the moved item and everything under it', () => {

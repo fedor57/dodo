@@ -11,7 +11,7 @@ import { parseProject, parseSpace, serializeProject, serializeSpace, slugify, LI
 import { parseYaml } from '../server/yaml.ts';
 import { parseTask, serializeTask } from '../server/kinds/task.ts';
 import { parseRecurrence } from '../shared/dates.ts';
-import { parseAt, parseCadence, parseAim, parseEffort, parseDays, slotNames } from '../shared/rhythm.ts';
+import { parseAt, parseCadence, parseAim, parseEffort, parseDays, periodKind, slotNames } from '../shared/rhythm.ts';
 import { SAFE_NAME } from '../server/store.ts';
 import type { Dirent } from 'node:fs';
 import type { ProjectFile, SpaceFile, TaskFile } from '../server/types.ts';
@@ -171,6 +171,14 @@ export function validateSpace(dir: string, { fix = false }: { fix?: boolean } = 
     if (e.isDirectory() && exists(rel + '/project.yaml')) walkProject(rel);
     else if (e.isDirectory()) error(`${rel}/: a project folder needs project.yaml`);
     else if (e.name.endsWith('.yaml')) error(`${rel}: tasks belong in a project folder, not directly in projects/`);
+  }
+
+  // Plan files: the name is a period.
+  for (const e of ls('plan')) {
+    if (!e.isFile() || !e.name.endsWith('.yaml')) continue;
+    const period = e.name.slice(0, -5);
+    if (periodKind(period)) targets.add(`plan/${period}`);
+    else error(`plan/${e.name}: not a period; the app skips it (a week is named by its Sunday: 2027-01-W1 is the week of January's first Sunday; also 2027-01, 2027-winter, 2027, life)`);
   }
 
   // Archived items are valid link targets too.

@@ -29,7 +29,7 @@ projects/
       dentist.yaml         # a task
       dentist/             # sub-tasks of dentist.yaml (same name, no project.yaml)
         xray.yaml
-plan/2026-W49.yaml         # a week's plan: day lines (and goals); also plan/2026-12.yaml, plan/2026.yaml
+plan/2026-12-W1.yaml       # a week's plan: day lines (and goals); also plan/2026-12.yaml, plan/2026.yaml
 messages/cutlets.yaml      # a message for the family board, one file each
 boards/family.yaml         # a board: a view over Spaces (optional)
 sources/calendar/<cal>/    # calendar events, written only by the calendar sync
@@ -178,12 +178,24 @@ order: [bills, savings]
 
 ## Plan files: `plan/<period>.yaml`
 
-One file per period: a week `2026-W49` (day lines, and optionally the week's goals), a month
-`2026-12` or a year `2026` (goals). Kept forever: they are the history. Only in a Space with
-`plan: week`.
+One file per period, kept forever: they are the history. Day lines are only in week files, in a Space
+with `plan: week`.
+
+**A period is named by its last day** ("when is it done"):
+
+| Period | File name | Which days |
+|---|---|---|
+| week | `2027-01-W1` | Monday to Sunday; the month of its Sunday, numbered by that month's Sundays (4 or 5). 28 Dec 2026 - 3 Jan 2027 is `2027-01-W1` |
+| month | `2027-01` | the calendar month |
+| season | `2027-winter` | Dec-Feb `winter`, Mar-May `spring`, Jun-Aug `summer`, Sep-Nov `autumn`; the year of its last month |
+| year | `2027` | the calendar year |
+| life | `life` | never ends |
+
+Names do not sort by time across kinds. ISO weeks (`2026-W49`, before December 2026) are not read any
+more: `scripts/migrate-week-ids.ts` renames them.
 
 ```yaml
-# plan/2026-W49.yaml
+# plan/2026-12-W1.yaml
 status: planned
 note: Grandma stays Fri-Sun.
 mon:

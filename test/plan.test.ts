@@ -7,6 +7,8 @@ import { parseMessage, serializeMessage } from '../server/kinds/message.ts';
 import { parseShow, currentMessages, isExpired, parseAlert, alerting, type Showing } from '../shared/messages.ts';
 import type { BoardMessage, Plan } from '../shared/types.ts';
 import { rewritePlanTargets } from '../server/store.ts';
+import { newWeekId, planMigration, applyMigration } from '../scripts/migrate-week-ids.ts';
+import { validateSpace } from '../scripts/validate.ts';
 
 const ctx = { slots: ['morning', 'after-school', 'evening'], members: ['Alex', 'Sam', 'Ella', 'Max'] };
 const line = (s: string) => parsePlanLine(s, ctx) as PlanLine;
@@ -82,7 +84,7 @@ done:
 `;
 
 test('plan file: round trip; unreadable lines move to comments when dodo writes it', () => {
-  const p = parsePlan(WEEK, '2026-W49', ctx);
+  const p = parsePlan(WEEK, '2026-12-W1', ctx);
   assert.equal(p.status, 'planned');
   assert.equal(p.days.mon!.length, 3);
   assert.ok(isBad(p.days.mon![2]!));
@@ -101,7 +103,7 @@ done:
 comments:
   - dodo, 2026-12-04 10:00: "could not read a line in mon (unknown slot @evning (slots: morning, after-school, evening)): music/piano @evning"
 `);
-  const again = parsePlan(serializePlan(p, '2026-12-04 10:00'), '2026-W49', ctx);
+  const again = parsePlan(serializePlan(p, '2026-12-04 10:00'), '2026-12-W1', ctx);
   assert.equal(again.comments.length, 1);
   assert.match(again.comments[0]!.text, /music\/piano @evning$/);
   assert.throws(() => parsePlan('', 'week-49'), /not a plan period/);
@@ -126,7 +128,7 @@ test('messages: file round trip, `at` with a window', () => {
 });
 
 const msg = (fields: Partial<BoardMessage>): BoardMessage => ({ space: 'family', id: 'messages/x', title: 'x', who: null, at: null, until: null, alert: null, by: null, notes: null, repeating: false, ...fields });
-const week = (days: Plan['days']): Plan => ({ space: 'family', period: '2026-W49', kind: 'week', exists: true, status: null, note: null, days, todo: [], doing: [], done: [], review: null, comments: [] });
+const week = (days: Plan['days']): Plan => ({ space: 'family', period: '2026-12-W1', kind: 'week', exists: true, status: null, note: null, days, todo: [], doing: [], done: [], review: null, comments: [] });
 const ids = (list: Showing[]) => list.map(x => x.message.id);
 
 test('messages: an alert from its time, for its minutes, while the message shows', () => {
@@ -190,23 +192,23 @@ async function familySpace() {
   w('projects/music/piano-practice.yaml', 'title: Piano practice\nwho: Ella\naim: 5x/week\n');
   w('projects/money/project.yaml', 'title: Money\n');
   w('projects/money/council-tax.yaml', 'title: Pay council tax\nwho: Alex\ndeadline: 2026-12-15\n');
-  w('plan/2026-W49.yaml', 'mon:\n  - music/piano-practice @evening\n  - money/council-tax +Alex\n');
+  w('plan/2026-12-W1.yaml', 'mon:\n  - music/piano-practice @evening\n  - money/council-tax +Alex\n');
   execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: dir });
   execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', 'add', '-A'], { cwd: dir });
   execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'init'], { cwd: dir });
   return { dir, S: await new Space({ id: 'family', path: dir }).load() };
 }
-const planText = (dir: string, period = '2026-W49') => fs.readFileSync(path.join(dir, `plan/${period}.yaml`), 'utf8');
+const planText = (dir: string, period = '2026-12-W1') => fs.readFileSync(path.join(dir, `plan/${period}.yaml`), 'utf8');
 
 test('plan ops: done on a routine marks the line; on a one-off task completes the task', async () => {
   const { dir, S } = await familySpace();
-  await S.change('done', me, (tx, d) => applyPlanOps(tx, d, '2026-W49', [
+  await S.change('done', me, (tx, d) => applyPlanOps(tx, d, '2026-12-W1', [
     { op: 'done', list: 'mon', what: 'music/piano-practice' },
     { op: 'done', list: 'mon', what: 'projects/money/council-tax' },
   ], NOW));
   assert.equal(planText(dir), 'mon:\n  - music/piano-practice @evening done 18:40\n  - money/council-tax +Alex\n');
   assert.ok(engine.taskAt(S.data, 'projects/money/council-tax')!.done);
-  await S.change('undo', me, (tx, d) => applyPlanOps(tx, d, '2026-W49', [
+  await S.change('undo', me, (tx, d) => applyPlanOps(tx, d, '2026-12-W1', [
     { op: 'undo', list: 'mon', index: 0 }, { op: 'undo', list: 'mon', what: 'money/council-tax' },
   ], NOW));
   assert.equal(planText(dir), 'mon:\n  - music/piano-practice @evening\n  - money/council-tax +Alex\n');
@@ -215,7 +217,7 @@ test('plan ops: done on a routine marks the line; on a one-off task completes th
 
 test('plan ops: add, move, skip, done without a line, set; bad lines are refused', async () => {
   const { dir, S } = await familySpace();
-  await S.change('plan', me, (tx, d) => applyPlanOps(tx, d, '2026-W49', [
+  await S.change('plan', me, (tx, d) => applyPlanOps(tx, d, '2026-12-W1', [
     { op: 'add', list: 'fri', line: 'Grandma arrives @18:00 ! -- train from York' },
     { op: 'move', list: 'mon', what: 'money/council-tax', to: 'tue' },
     { op: 'skip', list: 'wed', what: 'music/piano-practice', reason: 'concert' },
@@ -238,9 +240,9 @@ fri:
 done:
   - Draft the board spec done 12-01
 `);
-  await assert.rejects(S.change('bad', me, (tx, d) => applyPlanOps(tx, d, '2026-W49', [{ op: 'add', list: 'mon', line: 'x @nowhere' }], NOW)), /operation 1 \(add\): line "x @nowhere": unknown slot/);
+  await assert.rejects(S.change('bad', me, (tx, d) => applyPlanOps(tx, d, '2026-12-W1', [{ op: 'add', list: 'mon', line: 'x @nowhere' }], NOW)), /operation 1 \(add\): line "x @nowhere": unknown slot/);
   await assert.rejects(S.change('bad', me, (tx, d) => applyPlanOps(tx, d, '2026-12', [{ op: 'add', list: 'mon', line: 'x' }], NOW)), /only in week files/);
-  await assert.rejects(S.change('bad', me, (tx, d) => applyPlanOps(tx, d, '2026-W49', [{ op: 'remove', list: 'sat', what: 'nothing' }], NOW)), /no such line/);
+  await assert.rejects(S.change('bad', me, (tx, d) => applyPlanOps(tx, d, '2026-12-W1', [{ op: 'remove', list: 'sat', what: 'nothing' }], NOW)), /no such line/);
   assert.match(planText(dir), /^note: Grandma/); // the failed changes left the file as it was
 });
 
@@ -248,7 +250,7 @@ test('plan: renaming a task rewrites its plan lines', async () => {
   const { dir, S } = await familySpace();
   await S.change('rename', me, (tx, d) => engine.updateTask(tx, d, 'projects/music/piano-practice', { title: 'Piano' }));
   assert.equal(planText(dir), 'mon:\n  - music/piano @evening\n  - money/council-tax +Alex\n');
-  assert.equal(S.data.plans.get('2026-W49')!.days.mon!.length, 2);
+  assert.equal(S.data.plans.get('2026-12-W1')!.days.mon!.length, 2);
 });
 
 test('messages: post, rename, dismiss (one-off: removed; repeating: a done line), expired ones go at the next change', async () => {
@@ -274,4 +276,28 @@ test('messages: post, rename, dismiss (one-off: removed; repeating: a done line)
   assert.deepEqual([...S.data.messages.keys()], ['messages/ella-your-pass']);
   await S.change('g', me, (tx, d) => deleteMessage(tx, d, pass));
   assert.equal(S.data.messages.size, 0);
+});
+
+test('migration: ISO week files are renamed by their Sunday, content and links kept', async () => {
+  assert.deepEqual(['2026-W49', '2026-W52', '2026-W53', '2027-W01', '2027-W05', '2024-W01', '2027-W53', '2026-12'].map(newWeekId),
+    ['2026-12-W1', '2026-12-W4', '2027-01-W1', '2027-01-W2', '2027-02-W1', '2024-01-W1', null, null]);
+  const { dir, S } = await familySpace();
+  const git = (...a: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { cwd: dir, encoding: 'utf8' });
+  const text = 'mon:\n  - music/piano-practice done 07:50 25m\n  - messages/pass skipped: half term\n'; // as a person wrote it: kept to the letter
+  git('mv', 'plan/2026-12-W1.yaml', 'plan/2026-W49.yaml');
+  fs.writeFileSync(path.join(dir, 'plan/2026-W53.yaml'), text);
+  fs.writeFileSync(path.join(dir, 'projects/music/piano-practice.yaml'), 'title: Piano practice\nnotes: See [[plan/2026-W53]]\n');
+  assert.throws(() => planMigration(dir), /uncommitted/);
+  git('add', '-A'); git('commit', '-qm', 'old names');
+  assert.ok(validateSpace(dir).some(e => !e.warning && /not a period/.test(e.text)));
+  const m = planMigration(dir);
+  assert.deepEqual(m, { renames: [{ from: 'plan/2026-W49', to: 'plan/2026-12-W1' }, { from: 'plan/2026-W53', to: 'plan/2027-01-W1' }], links: ['projects/music/piano-practice.yaml'], other: [] });
+  applyMigration(dir, m);
+  assert.equal(git('status', '--porcelain'), '');
+  assert.equal(planText(dir, '2027-01-W1'), text);
+  assert.match(fs.readFileSync(path.join(dir, 'projects/music/piano-practice.yaml'), 'utf8'), /\[\[plan\/2027-01-W1\]\]/);
+  await S.load();
+  assert.deepEqual([...S.data.plans.keys()].sort(), ['2026-12-W1', '2027-01-W1']);
+  assert.deepEqual(planMigration(dir).renames, []); // a second run finds nothing
+  assert.deepEqual(validateSpace(dir).filter(e => !e.warning), []);
 });

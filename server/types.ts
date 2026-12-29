@@ -83,7 +83,7 @@ export interface TaskFile {
  * and moved into `comments` the next time dodo writes the file. */
 export interface PlanFile {
   path: string;
-  /** "2026-W49", "2026-12", "2026" */
+  /** "2026-12-W1", "2026-12", "2027-winter", "2026", "life" (shared/rhythm.ts) */
   period: string;
   status: string | null;
   note: string | null;

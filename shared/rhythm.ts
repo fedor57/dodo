@@ -124,38 +124,97 @@ function ruleOn(rule: Rule, d: Date): boolean {
 export const isRecurringAt = (at: At): boolean => 'rule' in at;
 
 // ---------- periods ----------
-/** A plan period: an ISO week "2026-W49", a month "2026-12" or a year "2026". */
-export type PeriodKind = 'week' | 'month' | 'year';
-export const PERIOD_RE = /^(\d{4})(?:-W(\d{2})|-(\d{2}))?$/;
+// A period is named by its last day ("when is it done"): a week belongs to the month of its Sunday
+// and is numbered by that month's Sundays, a season to the year of its last month. The id is the name
+// of the plan file. Ids do not sort by time across kinds: compare periods by the end of their range.
+export const PERIOD_KINDS = ['week', 'month', 'season', 'year', 'life'] as const;
+/** "2027-01-W1" | "2027-01" | "2027-winter" | "2027" | "life" */
+export type PeriodKind = typeof PERIOD_KINDS[number];
+const SEASONS = ['winter', 'spring', 'summer', 'autumn'] as const; // Dec-Feb, Mar-May, Jun-Aug, Sep-Nov
+const PERIOD_RE = /^(\d{4})(?:-(winter|spring|summer|autumn)|-(0[1-9]|1[0-2])(?:-W([1-5]))?)?$/;
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
-export function periodKind(p: string): PeriodKind | null {
-  const m = PERIOD_RE.exec(p);
+/** The last days of life: a range that never ends compares as such. */
+export const FOREVER = '9999-12-31';
+
+/** The first and last date of a period, inclusive; null when it is not a period (also a W5 in a month
+ * with four Sundays). */
+export function periodRange(id: string): { from: string; to: string } | null {
+  if (id === 'life') return { from: '0001-01-01', to: FOREVER };
+  const m = PERIOD_RE.exec(id);
   if (!m) return null;
-  if (m[2]) return +m[2] >= 1 && +m[2] <= 53 ? 'week' : null;
-  if (m[3]) return +m[3] >= 1 && +m[3] <= 12 ? 'month' : null;
-  return 'year';
+  const y = Number(m[1]);
+  if (y < 1000) return null;
+  const range = (from: Date, to: Date) => ({ from: ymd(from), to: ymd(to) });
+  if (m[2]) { const k = SEASONS.indexOf(m[2] as typeof SEASONS[number]); return range(new Date(y, 3 * k - 1, 1), new Date(y, 3 * k + 2, 0)); }
+  if (!m[3]) return { from: `${m[1]}-01-01`, to: `${m[1]}-12-31` };
+  const month = Number(m[3]) - 1;
+  if (!m[4]) return range(new Date(y, month, 1), new Date(y, month + 1, 0));
+  const firstSunday = 1 + (7 - new Date(y, month, 1).getDay()) % 7;
+  const sunday = new Date(y, month, firstSunday + 7 * (Number(m[4]) - 1));
+  return sunday.getMonth() === month ? range(addDays(sunday, -6), sunday) : null;
 }
 
-/** The ISO week of a date: "2026-W49". */
+export const periodKind = (id: string): PeriodKind | null =>
+  (!periodRange(id) ? null : id === 'life' ? 'life' : /-W\d$/.test(id) ? 'week' : /^\d{4}$/.test(id) ? 'year' : /^\d{4}-\d{2}$/.test(id) ? 'month' : 'season');
+
+/** The week of a date (Monday to Sunday): "2027-01-W1" for 28 Dec 2026 - 3 Jan 2027. */
 export function weekOf(date: string): string {
   const d = fromYmd(date);
-  const thu = addDays(d, 3 - ((d.getDay() + 6) % 7)); // the week's Thursday decides the year
-  const jan4 = new Date(thu.getFullYear(), 0, 4);
-  const week = 1 + Math.round((thu.getTime() - addDays(jan4, -((jan4.getDay() + 6) % 7)).getTime()) / (7 * 864e5));
-  return `${thu.getFullYear()}-W${pad(week)}`;
+  const sunday = addDays(d, (7 - d.getDay()) % 7);
+  return `${sunday.getFullYear()}-${pad(sunday.getMonth() + 1)}-W${Math.ceil(sunday.getDate() / 7)}`;
 }
 
-/** The dates of an ISO week, Monday first. */
+/** The period of a kind that a date belongs to. */
+export function periodOf(kind: PeriodKind, date: string): string {
+  const y = Number(date.slice(0, 4)), month = Number(date.slice(5, 7));
+  switch (kind) {
+    case 'week': return weekOf(date);
+    case 'month': return date.slice(0, 7);
+    case 'season': return `${month === 12 ? y + 1 : y}-${SEASONS[Math.floor((month % 12) / 3)]}`;
+    case 'year': return date.slice(0, 4);
+    case 'life': return 'life';
+  }
+}
+
+/** The period n steps later (or earlier) of the same kind. Life has no other. */
+export function shiftPeriod(id: string, n: number): string {
+  const kind = periodKind(id);
+  if (!kind || kind === 'life') return id;
+  for (; n; n -= Math.sign(n)) {
+    const r = periodRange(id)!;
+    id = periodOf(kind, ymd(n > 0 ? addDays(fromYmd(r.to), 1) : addDays(fromYmd(r.from), -1)));
+  }
+  return id;
+}
+
+/** What people read: "W1 Jan", "January", "Winter", "2027", "Life"; with the year ("W1 Feb 2028") when
+ * it is not this year's and `today` is not in it. */
+export function periodLabel(id: string, today: string): string {
+  const kind = periodKind(id), r = periodRange(id);
+  if (!kind || !r) return id;
+  if (kind === 'life') return 'Life';
+  const year = id.slice(0, 4);
+  if (kind === 'year') return year;
+  const tail = year === today.slice(0, 4) || (r.from <= today && today <= r.to) ? '' : ` ${year}`;
+  if (kind === 'season') return id[5]!.toUpperCase() + id.slice(6) + tail;
+  const month = MONTHS[Number(id.slice(5, 7)) - 1]!;
+  return (kind === 'month' ? month : `${id.slice(8)} ${month.slice(0, 3)}`) + tail;
+}
+
+/** The dates of a week, Monday first. */
 export function weekDates(week: string): string[] {
-  const m = /^(\d{4})-W(\d{2})$/.exec(week);
-  if (!m) return [];
-  const jan4 = new Date(+m[1]!, 0, 4);
-  const mon = addDays(jan4, -((jan4.getDay() + 6) % 7) + 7 * (+m[2]! - 1));
-  return WEEKDAYS.map((_, i) => ymd(addDays(mon, i)));
+  const r = periodKind(week) === 'week' ? periodRange(week) : null;
+  return r ? WEEKDAYS.map((_, i) => ymd(addDays(fromYmd(r.from), i))) : [];
 }
 
-/** The week, month and year a date belongs to. */
-export const periodsOf = (date: string): { week: string; month: string; year: string } => ({ week: weekOf(date), month: date.slice(0, 7), year: date.slice(0, 4) });
+/** A running count of weeks, for taking turns (`rotate: weekly`): week numbers restart every month, turns
+ * must not. 53 is the week of Monday 28 December 2026, as turns were counted before. */
+export function weekCount(date: string): number {
+  const d = fromYmd(date);
+  const monday = addDays(d, -((d.getDay() + 6) % 7));
+  return 53 + Math.round((monday.getTime() - new Date(2026, 11, 28).getTime()) / (7 * 864e5));
+}
 
 // ---------- a task's rhythm and pressure ----------
 /** The rhythm fields as a task holds them: text as written. */
