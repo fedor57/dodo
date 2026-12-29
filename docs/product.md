@@ -133,6 +133,10 @@ today"): it is their last chance. The parts come from the person's primary Space
 The **wall board** is a guide to action for now and the near future, not a record: no past days,
 no history, no editing. It is calm by default and loud only when asked (§8).
 
+**Show completed** at the end of a project lists what was done there: the last 12 months, earlier years
+on request, from the archive too. It is a look back, asked for each time: completed tasks are not
+searched, counted or put on boards.
+
 ## 8. Messages and alerts
 
 Some things are not tasks: "Cutlets in the fridge", "Ella, your pass". A **message** is a short

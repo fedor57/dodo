@@ -49,12 +49,36 @@ export function taskTools({ api, taskUrl, issueUrl, withRequest, spaces, spaceFo
       },
     },
     {
+      name: 'dodo_list_completed',
+      description: 'Completed tasks, newest first, from the archive too: what was done in a range of dates (at most 366 days; default the last year). Ids of archived tasks start with "archive/": dodo_get_task reads them, dodo_reopen_task brings them back. Completions of repeating tasks are not listed. years: the years with something completed in the project.',
+      inputSchema: {
+        type: 'object', properties: {
+          space: S('string', 'Space id.'),
+          project: S('string', 'Only this project (id or name), including its sub-projects.'),
+          from: S('string', 'YYYY-MM-DD, inclusive.'), to: S('string', 'YYYY-MM-DD, inclusive; default today.'),
+          limit: S('number', 'Default 100.'),
+        }, required: ['space'],
+      },
+      async run(a: { space: string; project?: string; from?: string; to?: string; limit?: number }) {
+        const space = (await spaceFor(a.space)).id;
+        // A deleted project is not in the list any more, but its path still finds what was done in it.
+        const project = a.project && (/^(archive|projects)\//.test(a.project) ? a.project : (await resolveProject(space, a.project)).id);
+        const query = Object.entries({ project, sub: project && '1', from: a.from && dateIn(a.from, 'from').slice(0, 10), to: a.to && dateIn(a.to, 'to').slice(0, 10) }).flatMap(([k, v]) => (v ? [`${k}=${q(v)}`] : []));
+        const r = await api('GET /api/completed/:space', `/api/completed/${q(space)}?${query.join('&')}`);
+        const n = a.limit || 100;
+        return prune({
+          from: r.from, to: r.to, count: r.tasks.length, tasks: r.tasks.slice(0, n).map(t => ({ ...taskOut(t), done: t.day })),
+          more: r.tasks.length > n ? r.tasks.length - n : undefined, years: r.years,
+        });
+      },
+    },
+    {
       name: 'dodo_get_task',
-      description: 'One task with its full notes, comments and dates, plus its open sub-tasks. With history: its past changes (who, when, what lines) and the conversations of the requests they were made for, in the same call.',
+      description: 'One task with its full notes, comments and dates, plus its open sub-tasks. Also a task in the archive (id from dodo_list_completed), with all its sub-tasks. With history: its past changes (who, when, what lines) and the conversations of the requests they were made for, in the same call.',
       inputSchema: { type: 'object', properties: { ...REF, history: S('boolean', 'Add the past changes and the requests behind them.') }, required: ['space', 'id'] },
       async run(a: RefArgs & { history?: boolean }) {
         const t = await api('GET /api/tasks/:space/:id', taskUrl(a.space, a.id));
-        const subs = (await api('GET /api/tasks', `/api/tasks?space=${q(a.space)}`)).filter(x => x.parentId === t.id);
+        const subs = t.subtasks ?? (await api('GET /api/tasks', `/api/tasks?space=${q(a.space)}`)).filter(x => x.parentId === t.id);
         const task = { ...taskOut(t, { full: true }), subtasks: subs.length ? subs.map(x => taskOut(x)) : undefined };
         if (!a.history) return task;
         const changes = await api('GET /api/tasks/:space/:id/history', `${taskUrl(a.space, a.id)}/history`);
@@ -101,7 +125,7 @@ export function taskTools({ api, taskUrl, issueUrl, withRequest, spaces, spaceFo
     },
     {
       name: 'dodo_reopen_task',
-      description: 'Mark a completed task as not done.',
+      description: 'Mark a completed task as not done. A task in the archive (id "archive/...") returns to its project, or to the Inbox when the project is gone: use the new id in the result.',
       inputSchema: { type: 'object', properties: { ...REF, ...REQUEST }, required: ['space', 'id'] },
       async run(a: RefArgs) { return taskOut(await api('POST /api/tasks/:space/:id/reopen', `${taskUrl(a.space, a.id)}/reopen`, withRequest(a, {}))); },
     },

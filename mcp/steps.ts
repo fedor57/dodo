@@ -11,6 +11,7 @@ const STEPS: Record<string, (a: Record<string, unknown>) => string> = {
   dodo_get_request: () => 'Reading the request',
   dodo_request_state: () => 'Reading the request',
   dodo_list_tasks: a => (a.search ? `Looking for${quoted(a.search)}` : 'Looking through tasks'),
+  dodo_list_completed: () => 'Looking at what was done',
   dodo_get_task: () => 'Checking a task',
   dodo_list_events: () => 'Looking at the calendar',
   dodo_plan_get: () => 'Looking at the plan',

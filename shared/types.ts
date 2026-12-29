@@ -80,6 +80,8 @@ export interface Task extends TaskRhythm {
   source: Source | null;
   comments: Comment[];
   done: IsoTime | null;
+  /** in the archive (its id is its path there): read-only until reopened */
+  archived?: true;
   created: IsoTime | null;
   updated: IsoTime | null;
 }
@@ -506,6 +508,16 @@ export interface IssueDetail {
   conventions: string | null;
 }
 
+/** GET /api/completed/:space */
+export interface CompletedTasks {
+  from: Ymd;
+  to: Ymd;
+  /** day: when it was done, local to the Space */
+  tasks: (Task & { day: Ymd })[];
+  /** the years with something completed in this project, newest first (without a project: empty) */
+  years: number[];
+}
+
 // ---------- the endpoints ----------
 /** The issue number a change is made for (its commit gets "Refs #N"): 12 or "#12". */
 export interface RequestRef {
@@ -537,17 +549,22 @@ export interface Endpoints {
   'GET /api/tasks': { response: Task[] };
   /** space: default the user's first writable Space */
   'POST /api/tasks': { body: TaskFields & RequestRef & { space?: string }; response: TaskResult };
-  'GET /api/tasks/:space/:id': { response: Task };
+  /** also a task in the archive (id: "archive/2026/projects/..."), with its sub-tasks */
+  'GET /api/tasks/:space/:id': { response: Task & { subtasks?: Task[] } };
   /** the last changes, the newest first */
   'GET /api/tasks/:space/:id/history': { response: TaskChange[] };
   'PATCH /api/tasks/:space/:id': { body: TaskFields & RequestRef; response: TaskResult };
   'DELETE /api/tasks/:space/:id': { body: RequestRef; response: { deleted: string[] } };
   /** due: the date of the instance being completed; a repeating task already past it is left as it is */
   'POST /api/tasks/:space/:id/complete': { body: RequestRef & { due?: DueDate }; response: TaskResult };
+  /** a task in the archive returns to its project (or the Inbox): the result says where (renamed) */
   'POST /api/tasks/:space/:id/reopen': { body: RequestRef & { previousDate?: DueDate }; response: TaskResult };
   'POST /api/tasks/:space/:id/comments': { body: RequestRef & { text: string }; response: TaskResult };
   /** to another Space (space), into projectId (default its Inbox) */
   'POST /api/tasks/:space/:id/move': { body: RequestRef & { space: string; projectId?: string }; response: Task & { renamed: Renamed } };
+  /** done tasks, newest first; ?from, ?to (YYYY-MM-DD, at most 366 days; default: the last year), ?project
+   * (without its sub-projects; ?sub=1: with them). Sub-tasks closed with their parent are left out. */
+  'GET /api/completed/:space': { response: CompletedTasks };
   // across Spaces
   /** ?from, ?to (YYYY-MM-DD), ?who (an email: tasks that concern them) */
   'GET /api/due': { response: Task[] };

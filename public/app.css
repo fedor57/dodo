@@ -624,3 +624,13 @@ mark { background: var(--accent-soft); color: inherit; border-radius: 2px; }
 .plan-line { display: flex; gap: 10px; align-items: baseline; padding: 6px 0; border-bottom: 1px solid var(--divider); font-size: 13.5px; }
 .plan-line .pl-day { width: 52px; flex: none; color: var(--text2); font-weight: 600; }
 .plan-line.skipped .pl-what { text-decoration: line-through; color: var(--text2); }
+
+/* ---------- completed tasks of a project (ui/completed.ts) ---------- */
+.completed { margin: 28px 0 40px; }
+.quiet-link { color: var(--text3); font-size: 13px; padding: 4px 0; }
+.quiet-link:hover { color: var(--text2); text-decoration: underline; }
+.completed h3 { margin: 18px 0 4px; font-size: 13px; font-weight: 600; color: var(--text2); }
+.completed .t-day { margin-left: auto; padding: 0 4px 0 12px; align-self: center; color: var(--text3); font-size: 12px; white-space: nowrap; }
+.completed .years { display: flex; gap: 16px; margin-top: 16px; }
+.archived-task .tasks { margin: 12px 0; }
+.archived-task .md { margin: 12px 0; }

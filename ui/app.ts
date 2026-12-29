@@ -4,6 +4,7 @@ import { loadState } from './api.ts';
 import { esc } from './markup.ts';
 import { icon } from './icons.ts';
 import { viewUpcoming, viewProject, viewSearch, viewProblems, rescheduleOverdue, toggleCollapsed } from './views.ts';
+import { showCompleted, openCompleted, reopenCompleted } from './completed.ts';
 import { viewPlan } from './plan.ts';
 import { viewBoard, boardOf, viewWeek, viewReview, reviewItems, viewMessages, openEntry, openMessage, dismissMessage, messageDialog, canChangeMessage, fitDashboard, showAll } from './dashboard.ts';
 import { renderSidebar } from './sidebar.ts';
@@ -134,6 +135,9 @@ document.addEventListener('click', e => {
   switch (act) {
     case 'complete': e.stopPropagation(); if (t) (t.done ? reopenTask(t) : completeTask(t, row)); break;
     case 'open': if (!target.closest('a') && t) openDetail(t); break;
+    case 'show-completed': showCompleted(a.dataset.space!, a.dataset.id!, a.dataset.year ? Number(a.dataset.year) : null); break;
+    case 'open-completed': if (!target.closest('a')) openCompleted(a.dataset.space!, a.dataset.id!); break;
+    case 'reopen-completed': reopenCompleted(a.dataset.space!, a.dataset.id!); break;
     case 'edit': if (t) openDetail(t); break;
     case 'schedule': if (t) scheduleTask(a, t); break;
     case 'task-menu': if (t) taskMenu(a, t, { openDetail }); break;

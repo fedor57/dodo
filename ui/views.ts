@@ -7,6 +7,7 @@ import { api, mutate } from './api.ts';
 import { esc, hash, mdInline, firstLine, sizeBadge } from './markup.ts';
 import { icon } from './icons.ts';
 import { projectItem } from './sidebar.ts';
+import { completedBlock } from './completed.ts';
 import { byOrder, byUrgency } from '../shared/model.ts';
 import { ymd, fromYmd, addDays, WD_LONG, MON_SHORT } from '../shared/dates.ts';
 import { datePicker, toast } from './pickers.ts';
@@ -147,7 +148,7 @@ export function viewProject(space: string, id: string | undefined): string {
   }
   if (!ro) html += `<button class="add-section" data-action="add-section" data-space="${space}" data-project="${id}">Add section</button>`;
   if (!open.length && !secs.length) html += `<div class="empty"><div class="big">Nothing here yet</div>Press <b>Q</b> to add a task.</div>`;
-  return html;
+  return html + completedBlock(space, p.id);
 }
 
 const fold = (s: string) => s.toLowerCase().replace(/ё/g, 'е');

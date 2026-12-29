@@ -47,7 +47,7 @@ export function batchRoutes({ route }: Router): void {
             } else if (op.op === 'complete') {
               r = { op: 'complete', id: (await engine.completeTask(tx, data, findTask(data, id).path)).path };
             } else if (op.op === 'reopen') {
-              r = { op: 'reopen', id: await engine.reopenTask(tx, data, findTask(data, id).path) };
+              r = { op: 'reopen', id: await engine.reopenTask(tx, data, id) };
             } else if (op.op === 'delete') {
               r = { op: 'delete', id, deleted: await engine.deleteTask(tx, data, findTask(data, id).path) };
             } else {

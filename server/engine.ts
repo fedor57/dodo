@@ -4,7 +4,8 @@
 // numbers, no bookkeeping dates (git has those).
 import { fail } from './errors.ts';
 import { serializeProject, serializeSpace, projectReadme, slugify, localStamp } from './format.ts';
-import { serializeTask } from './kinds/task.ts';
+import { parseTask, serializeTask } from './kinds/task.ts';
+import { archivedPath, mergeFolder, mergeTask, moveArchived, projectOfHome } from './archive.ts';
 import { nextDueDate, fromYmd, ymd, addDays } from '../shared/dates.ts';
 import type { Priority } from '../shared/types.ts';
 import type { Tx } from './store.ts';
@@ -16,7 +17,7 @@ const under = (p: string, root: string): boolean => p === root || p.startsWith(r
 
 export const taskAt = (data: SpaceData, p: string): Task | undefined => data.tasks.find(t => t.path === p);
 export const projectAt = (data: SpaceData, p: string): Project | undefined => data.projects.find(x => x.path === p);
-export const findTask = (data: SpaceData, p: string): Task => taskAt(data, p) || fail(404, 'No such task');
+export const findTask = (data: SpaceData, p: string): Task => taskAt(data, p) || fail(404, archivedPath(p) ? 'This task is in the archive: reopen it first' : 'No such task');
 export const findProject = (data: SpaceData, p: string): Project => projectAt(data, p) || fail(404, 'No such project');
 export const subtasksOf = (data: SpaceData, p: string): Task[] => data.tasks.filter(t => t.path.startsWith(p + '/'));
 const copy = <T>(x: T): T => structuredClone(x);
@@ -93,6 +94,7 @@ export async function updateTask(tx: Tx, data: SpaceData, path: string, patch: T
   }
   await writeTask(tx, t);
   await tx.move(path, next);
+  await moveArchived(tx, path, next); // sub-tasks archived before it
   return next;
 }
 
@@ -127,7 +129,32 @@ export async function completeTask(tx: Tx, data: SpaceData, path: string, instan
   return { path };
 }
 
+/** An archived task goes back to its place in the project: under its parent if that is live, else into
+ * its project, else (the project is gone) into the Inbox; under a free name if its own is taken. */
+async function reopenArchived(tx: Tx, data: SpaceData, path: string, home: string): Promise<string> {
+  const text = await tx.read(path + '.yaml');
+  if (text === null) return fail(404, 'No such task');
+  const t = parseTask(text, path, data.space.timezone);
+  const parent = taskAt(data, dirOf(home));
+  const project = parent?.project ?? projectAt(data, await projectOfHome(tx.s, home))?.path ?? 'inbox';
+  if (parent || (t.section && !findProject(data, project).sections.includes(t.section))) t.section = null;
+  t.done = null;
+  if (!t.createdFile) { // git's history of inbox/ and projects/ starts anew here: keep an older date in the file
+    const first = (await tx.s.git(['log', '--follow', '--format=%aI', '--', path + '.yaml']).catch(() => '')).split('\n').at(-1);
+    const day = first && localStamp(data.space.timezone, new Date(first)).slice(0, 10);
+    if (day && day < stamp(data).slice(0, 10)) t.createdFile = day;
+  }
+  const folder = parent?.path ?? project;
+  const next = `${folder}/${await tx.freeSlug(folder, baseOf(home))}`;
+  await writeTask(tx, t);
+  await tx.move(path, next);
+  return next;
+}
+
+/** Mark a task as not done, also an archived one. Returns its path (another one from the archive). */
 export async function reopenTask(tx: Tx, data: SpaceData, path: string, previousDate?: string | null): Promise<string> {
+  const archived = archivedPath(path);
+  if (archived) return reopenArchived(tx, data, path, archived.home);
   const t = copy(findTask(data, path));
   if (previousDate && t.due) { // undo a recurring completion: the start and the deadline go back
     if (t.deadline) t.deadline = plusDays(previousDate, dayGap(t.due, t.deadline));
@@ -222,10 +249,12 @@ export async function updateProject(tx: Tx, data: SpaceData, path: string, patch
   }
   await writeProject(tx, p);
   await tx.move(path, next, { project: true });
+  await moveArchived(tx, path, next, { project: true });
   return next;
 }
 
-// Deleting a project moves it to archive/<year>/ with `deleted` set.
+// Deleting a project moves it to archive/<year>/ with `deleted` set. Its done tasks go to the years they
+// were done in, like any others; the rest joins what was archived of the project this year.
 export async function deleteProject(tx: Tx, data: SpaceData, path: string): Promise<string> {
   const p = copy(findProject(data, path));
   if (p.inbox) fail(400, 'The Inbox cannot be deleted');
@@ -233,9 +262,9 @@ export async function deleteProject(tx: Tx, data: SpaceData, path: string): Prom
   p.deleted = deleted;
   await writeProject(tx, p);
   await editOrder(tx, data, parentOf(path), o => o.filter(x => x !== baseOf(path)));
-  const folder = `archive/${deleted.slice(0, 4)}/${dirOf(path)}`;
-  const dest = `${folder}/${await tx.freeSlug(folder, baseOf(path))}`;
-  await tx.move(path, dest, { project: true });
+  await archiveTasks(tx, data, data.tasks.filter(t => t.done && under(t.path, path)));
+  const dest = `archive/${deleted.slice(0, 4)}/${path}`;
+  await mergeFolder(tx, path, dest);
   return dest;
 }
 
@@ -294,11 +323,13 @@ export const doneStamp = (data: SpaceData, t: Task): string | null => (t.done ==
 // Tasks done more than `days` ago (with all their sub-tasks done) move to archive/<year>/<path>.
 export async function archiveDone(tx: Tx, data: SpaceData, days = 14): Promise<number> {
   const cutoff = localStamp(data.space.timezone, new Date(Date.now() - days * 864e5));
-  const due = data.tasks.filter(t => t.done && doneStamp(data, t)! < cutoff && subtasksOf(data, t.path).every(s => s.done));
+  return archiveTasks(tx, data, data.tasks.filter(t => t.done && doneStamp(data, t)! < cutoff));
+}
+
+/** Move done tasks to archive/<year done>/<path>, those whose sub-tasks are all done; how many. */
+async function archiveTasks(tx: Tx, data: SpaceData, tasks: Task[]): Promise<number> {
+  const due = tasks.filter(t => subtasksOf(data, t.path).every(s => s.done));
   const roots = due.filter(t => !due.some(o => o !== t && t.path.startsWith(o.path + '/')));
-  for (const t of roots) {
-    const folder = `archive/${doneStamp(data, t)!.slice(0, 4)}/${dirOf(t.path)}`;
-    await tx.move(t.path, `${folder}/${await tx.freeSlug(folder, baseOf(t.path))}`);
-  }
+  for (const t of roots) await mergeTask(tx, t.path, `archive/${doneStamp(data, t)!.slice(0, 4)}/${t.path}`);
   return roots.length;
 }

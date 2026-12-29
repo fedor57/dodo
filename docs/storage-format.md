@@ -382,8 +382,11 @@ From the title when created, rebuilt when the title changes. Cyrillic transliter
 
 - Complete: set `done` (also on open sub-tasks).
 - Recurring: move `due` to the next occurrence, don't set `done`, append `- 2026-11-27 17:00 [[projects/money/pay-rent]] Pay rent` to `log/2026-11.md`.
-- Archive: tasks done more than 14 days ago move to `archive/<year>/<same path>` (daily, one commit), with their sub-task folder.
-- Delete a project: move it to `archive/<year>/…` with `deleted` set. A permanent delete (`git rm`) only when asked.
+- Archive: tasks done more than 14 days ago move to `archive/<year>/<same path>` (daily, one commit), with their sub-task folder. **Nothing is ever removed from the archive**: it is the history a project's completed list and the marks of goals are read from.
+- The archive is read only when asked (`server/archive.ts`), by a range of completion dates: only the years and the project path needed.
+- Renaming or moving a project moves `archive/*/<its old path>` too, in the same commit. Where the new path is taken in the archive, the folders are merged; a file with a taken name gets the next free one.
+- Reopen an archived task: it returns to its project (to the Inbox when the project is gone), under a free name, and links to it are rewritten.
+- Delete a project: its done tasks go to the years they were done in, the rest to `archive/<year>/<same path>` with `deleted` set, merged with what is archived there already. A permanent delete (`git rm`) only when asked.
 
 ## space.yaml
 

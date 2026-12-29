@@ -2,6 +2,7 @@
 import * as engine from '../../engine.ts';
 import { fail } from '../../errors.ts';
 import { findTask, projectAt, taskAt } from '../../engine.ts';
+import { archivedPath, archivedTask } from '../../archive.ts';
 import { issueUrl } from '../../requests.ts';
 import { access, inScope } from '../../identity.ts';
 import { actor, commentText, DUE_RE, requestNo, short, taskFields } from '../input.ts';
@@ -36,13 +37,18 @@ export function taskRoutes({ route }: Router): void {
     return createTask(user, s, rest);
   });
 
-  route('GET', '/api/tasks/:space/:id', ({ user, params }) => {
+  route('GET', '/api/tasks/:space/:id', async ({ user, params }) => {
     const s = access(user, params.space);
+    if (archivedPath(params.id)) {
+      const a = await archivedTask(s, params.id) ?? fail(404, 'No such task');
+      return { ...apiTask(s, a.task), archived: true as const, subtasks: a.subtasks.map(t => ({ ...apiTask(s, t), archived: true as const })) };
+    }
     return apiTask(s, findTask(s.data, params.id));
   });
 
-  route('GET', '/api/tasks/:space/:id/history', ({ user, params }) => {
+  route('GET', '/api/tasks/:space/:id/history', async ({ user, params }) => {
     const s = access(user, params.space);
+    if (archivedPath(params.id) && await archivedTask(s, params.id)) return s.historyOf(params.id);
     return s.historyOf(findTask(s.data, params.id).path);
   });
 
@@ -68,8 +74,9 @@ export function taskRoutes({ route }: Router): void {
 
   route('POST', '/api/tasks/:space/:id/reopen', async ({ user, params, body }) => {
     const s = access(user, params.space, true);
-    const path = await s.change(`Reopen task: ${short(findTask(s.data, params.id).title)}`, actor(user, body), (tx, data) => engine.reopenTask(tx, data, params.id!, typeof body.previousDate === 'string' && DUE_RE.test(body.previousDate) ? body.previousDate : null));
-    return taskOut(s, path);
+    const title = ((await archivedTask(s, params.id))?.task ?? findTask(s.data, params.id)).title;
+    const path = await s.change(`Reopen task: ${short(title)}`, actor(user, body), (tx, data) => engine.reopenTask(tx, data, params.id!, typeof body.previousDate === 'string' && DUE_RE.test(body.previousDate) ? body.previousDate : null));
+    return taskOut(s, path, params.id);
   });
 
   route('POST', '/api/tasks/:space/:id/comments', async ({ user, params, body }) => {

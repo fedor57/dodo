@@ -209,7 +209,8 @@ export function findDue(text: string, today: Date = new Date()): DueMatch | null
 const MON_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const WD_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const WD_LONG = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-export { MON_SHORT, WD_SHORT, WD_LONG };
+const MON_LONG = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+export { MON_SHORT, MON_LONG, WD_SHORT, WD_LONG };
 
 // "Today", "Tomorrow", "Yesterday", "Wednesday" (within a week), "27 Nov", "5 May 2027"; time appended as " 10:00".
 export function fmtDate(s: string | null | undefined, today: Date = new Date()): string {

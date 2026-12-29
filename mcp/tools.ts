@@ -31,6 +31,7 @@ export const ANNOTATE: Record<string, ToolAnnotations> = {
   dodo_overview: { title: 'Spaces and projects', ...READ },
   dodo_guide: { title: 'Guide for agents', ...READ },
   dodo_list_tasks: { title: 'List tasks', ...READ },
+  dodo_list_completed: { title: 'List completed tasks', ...READ },
   dodo_get_task: { title: 'Get a task', ...READ },
   dodo_create_task: { title: 'Create a task', ...WRITE },
   dodo_quick_add: { title: 'Quick-add a task', ...WRITE },
