@@ -76,8 +76,8 @@ export function openDetail(t: Task): void {
         <button class="icon-btn" data-k="close" title="Close">${icon.close()}</button></div>
       <div class="detail-body">
         <div class="detail-main">
-          <div class="detail-title"><button class="check pr${t.priority}" data-k="complete" style="margin-top:2px" ${ro ? 'disabled' : ''}>
-            <span class="ring" ${t.done || instanceDone ? 'style="background:var(--pc);color:var(--on-accent)"' : ''}>${icon.check(10)}</span></button>
+          <div class="detail-title"><button class="check pr${t.priority}" data-k="complete" style="margin-top:2px" aria-label="${t.done || instanceDone ? 'Done (reopen)' : 'Complete'}" ${ro ? 'disabled' : ''}>
+            <span class="ring${t.done || instanceDone ? ' done' : ''}">${icon.check(10)}</span></button>
             <textarea rows="1" data-save="title" ${ro ? 'readonly' : ''}>${esc(t.title)}</textarea></div>
           ${ro && !t.name ? '' : `<input class="detail-name" data-save="name" maxlength="30" value="${esc(t.name || '')}" placeholder="Name: what you call it, for the dashboard" title="Shown on the dashboard in place of the title" ${ro ? 'readonly' : ''}>`}
           <div class="detail-desc">${ro ? `<div class="md">${md(t.description) || '<span class="faint">No description</span>'}</div>` : `<div class="md" data-k="edit-desc">${t.description ? md(t.description) : `<span class="faint">${icon.desc(14)} Description</span>`}</div>`}</div>

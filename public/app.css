@@ -17,6 +17,8 @@
   --accent: #1f7a6c; --accent-hover: #196659; --accent-active: #135047; --accent-soft: #dcefeb; --accent-text: #1a6e61;
   --btn: var(--accent); --btn-hover: var(--accent-hover); --btn-active: var(--accent-active); --btn-disabled: #a9cfc8;
   --danger: #c0392f; --danger-hover: #a52f26;
+  /* done: one mark everywhere; a token of its own, so that it and the brand can part later */
+  --done: #1f7a6c;
 
   /* priorities: urgent red, high orange, medium blue, none grey */
   --p1: #c8382f; --p2: #d97a0b; --p3: #2f6fd6; --p4: #9aa1a8;
@@ -46,6 +48,7 @@
   --accent: #2f9e8b; --accent-hover: #38b09b; --accent-active: #268574; --accent-soft: #1d3531; --accent-text: #6fcbbb;
   --btn: #23806f; --btn-hover: #2a917f; --btn-active: #1d6e60; --btn-disabled: #24413c;
   --danger: #d6524a; --danger-hover: #e0645c;
+  --done: #2f9e8b;
 
   --p1: #f0645a; --p2: #f2a23e; --p3: #6ea2f4; --p4: #8f969d;
   --p1-soft: #4a2522; --p2-soft: #4a3820; --p3-soft: #22354f; --p4-soft: #2a2e33;
@@ -155,9 +158,11 @@ ul.tasks.drop-target { outline: 2px dashed var(--accent); outline-offset: 2px; b
 .pr3 { --pc: var(--p3); --psoft: var(--p3-soft); }
 .pr4 { --pc: var(--p4); --psoft: var(--p4-soft); }
 .pr1 .ring, .pr2 .ring, .pr3 .ring { --pfill: var(--psoft); }
-.task.done .ring { background: var(--pc); color: var(--on-accent); }
-.task.done .ring svg { opacity: 1; }
-.task.done .t-title { text-decoration: line-through; color: var(--text3); }
+.task.done .ring, .check .ring.done { background: var(--done); border-color: var(--done); color: var(--on-accent); }
+.task.done .ring svg, .check .ring.done svg { opacity: 1; }
+.task.done .t-title { color: var(--text3); }
+/* The same mark where it only shows a state (boards, goals): a closed circle with a check. */
+.done-mark { display: inline-grid; place-items: center; flex: none; width: var(--size, 16px); height: var(--size, 16px); border-radius: 50%; background: var(--done); color: var(--on-accent); }
 .task.leaving { transition: opacity .3s, transform .3s; opacity: 0; transform: translateX(8px); }
 .t-body { flex: 1; min-width: 0; }
 .t-title { font-size: 14px; line-height: 21px; overflow-wrap: anywhere; }
@@ -513,8 +518,9 @@ mark { background: var(--accent-soft); color: inherit; border-radius: 2px; }
 .box.carried { background: repeating-linear-gradient(135deg, var(--raised) 0 6px, var(--bg3) 6px 12px); }
 .box.carried .b-title, .box.carried .b-detail { background: var(--raised); width: fit-content; max-width: 100%; padding-right: 4px; }
 .box.stale .b-detail { color: var(--d-tomorrow); }
-.box.done { border-style: dashed; background: transparent; }
-.box.done .b-title { text-decoration: line-through; color: var(--text3); }
+.box.done { background: transparent; }
+.box.done .b-title { color: var(--text3); }
+.box.done .done-mark { margin-right: 6px; vertical-align: -1px; }
 .box.done .b-time { color: var(--text3); }
 .box.message { background: var(--p3-soft); border-color: transparent; border-left-color: var(--p3); border-radius: 10px 10px 10px 2px; }
 .box.overdue-box { border-left-color: var(--d-overdue); }
@@ -531,7 +537,8 @@ mark { background: var(--accent-soft); color: inherit; border-radius: 2px; }
 .dl .dl-time { flex: none; font-variant-numeric: tabular-nums; }
 .dl .dl-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
 .dl .dl-who { flex: none; color: var(--text3); font-size: 12px; }
-.dl.done .dl-title { text-decoration: line-through; color: var(--text3); }
+.dl.done .dl-title { color: var(--text3); }
+.dl .done-mark { align-self: center; }
 .dash-list { margin: 4px 0 10px; }
 .dash-empty { padding: 4px 0 8px; }
 
@@ -572,7 +579,6 @@ mark { background: var(--accent-soft); color: inherit; border-radius: 2px; }
 .wk-day.week-end { box-shadow: 8px 0 0 -5px var(--text3); }
 
 .plan-lines { font-size: 12px; color: var(--text2); padding: 4px 0 2px 32px; display: flex; flex-wrap: wrap; gap: 2px; align-items: center; }
-.plan-lines .pl-done { text-decoration: line-through; color: var(--text3); }
 
 #view.wide { max-width: 1600px; padding-left: 32px; padding-right: 32px; }
 #view.mid { max-width: 1200px; }

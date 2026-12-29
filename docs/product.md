@@ -114,7 +114,8 @@ a record without `who` concerns everyone.
 | Person week | one person, or anyone tapping a name on the board | the next days, one column each |
 
 The same function assembles "the day of P on D" for all of them; only the layout differs. Done
-items stay where they were, crossed out, until the day ends: a day board shows what got done.
+items stay where they were until the day ends, muted and with a check (crossed out on the wall board):
+a day board shows what got done.
 
 The **personal dashboard** is three lanes, left to right by how much they matter now, so the top
 left is always the most urgent thing: **Now** (messages, a card for each thing on now or still to
@@ -122,7 +123,7 @@ come in this part of the day with "in 40 min", else the next one; nothing that s
 4 hours from now;
 must-dos: a deadline today, a `!` line, p1; the efforts planned for this part of the day; and what
 is left from a part that is over), **Today** (the parts of the day with a "now" line, past items
-as crossed-out lines, then anytime to-dos and the overdue count) and **Coming**. Daily planning is
+as muted lines, then anytime to-dos and the overdue count) and **Coming**. Daily planning is
 soft: an effort is planned for a part of the day, not a time (`slot: evening`, `@evening`). It waits
 in Today, is in Now while it is that part of the day, and stays there as left over when the part
 has passed undone. In the last part of the day, the to-dos nobody planned join Now too ("still

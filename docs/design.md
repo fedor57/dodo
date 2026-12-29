@@ -35,7 +35,9 @@ dodo's own visual language: calm cool neutrals, one teal brand accent, clear pri
 | `--toast-*` | bg `#1f2428`, action `#7fd3c4`, error `#8e2a22` | bg `#34383d`, action `#84d3c5`, error `#7a2620` | toasts |
 
 ### Priorities
-Semantics: **p1** urgent (red), **p2** high (orange), **p3** medium (blue), **p4** none (grey). The checkbox ring takes the priority color; p1–p3 rings also get the soft fill.
+Semantics: **p1** urgent (red), **p2** high (orange), **p3** medium (blue), **p4** none (grey). The checkbox ring of an **open** task takes the priority color; p1–p3 rings also get the soft fill.
+
+**Done is one mark everywhere: a closed circle in `--done` (dodo teal: `#1f7a6c` / `#2f9e8b`) with a white check.** Priority says how urgent it is to act; once a task is done there is nothing to act on, and a red "done" still reads as urgent. The priority stays in the file and comes back when the task is reopened. A done title is muted (`--text3`), never struck through: struck out reads as cancelled.
 
 | | Light | Dark | Soft light / dark |
 |---|---|---|---|
@@ -92,7 +94,8 @@ Projects store a color **name** (`teal`, `salmon`, …); `shared/model.ts` maps 
 ## 5. Components
 
 - **Sidebar:** avatar + name + theme toggle; "Add" (accent); nav items 34px (Search, Inbox, Today with a day-number calendar icon and red count when overdue, Upcoming, Secretary); Favorites; one group per Space (header links to the Space overview, hover `+` and collapse); project tree with colored `#`, 25px indent per level, hover chevron, counts.
-- **Task row:** 10px vertical padding, divider below. Checkbox: 24px hit area, **20px circle, 1.5px ring** in the priority color; hover shows soft fill + check. Title (inline markdown links), one-line description, meta line (size badge, in project and section lists only; date chip with repeat icon, deadline chip with target icon, sub-task count, comment count, assignee; project on the right in cross-project views). Hover actions: edit, date, more. Drag handle on the left in project views. Complete: check fills, row fades, toast with Undo.
+- **Task row:** 10px vertical padding, divider below. Checkbox: 24px hit area, **20px circle, 1.5px ring** in the priority color; hover shows soft fill + check. Title (inline markdown links), one-line description, meta line (size badge, in project and section lists only; date chip with repeat icon, deadline chip with target icon, sub-task count, comment count, assignee; project on the right in cross-project views). Hover actions: edit, date, more. Drag handle on the left in project views. Complete: the circle closes in `--done`, the row fades, toast with Undo.
+- **Boards:** a done box or line has the done mark before its title (16px in a box, 14px in a line). It shows a state and is not a button: done / undo is behind the tap. A past entry that was not done is muted too, but has no mark. The wall board strikes done lines through instead (`server/board.md`): teal is grey on E Ink.
 - **Group header:** 14px bold, collapse chevron in the left gutter, optional count and an accent text action ("Reschedule").
 - **Requests are private:** each person sees only the requests they wrote, also in a shared Space, and their assistant gets only those. The Space selector says where the tasks go, with "shared" or "only you" next to each name.
 - **Settings:** the gear in the sidebar header; tabs Calendars, Task reminders, Secretary AI. Each tab: one sentence on what it gives, a status line with a dot, one main action; server details folded away. Setup lives here, never on the pages that use it (they link here while something is not connected).

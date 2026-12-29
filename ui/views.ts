@@ -47,7 +47,7 @@ export function taskRow(t: Task, { showProject = false, depth = 0, drag = false,
   if (showProject && p) meta.push(`<span class="proj">${esc(p.name)}${sec ? ' / ' + esc(sec.name) : ''}${multiSpace() ? ` <span class="faint">· ${esc(spaceOf(t.space)?.name)}</span>` : ''} ${p.inbox ? icon.inbox(12) : hash(p.color, 12)}</span>`);
   const ro = !writable(t.space);
   return `<li class="task${t.done ? ' done' : ''}" data-key="${esc(tkey(t))}" style="--depth:${depth}" ${drag && !ro ? 'draggable="true"' : ''}>
-    <button class="check pr${t.priority || 4}" data-action="complete" aria-label="Complete" ${ro ? 'disabled' : ''}><span class="ring">${icon.check(10)}</span></button>
+    <button class="check pr${t.priority || 4}" data-action="complete" aria-label="${t.done ? 'Done (reopen)' : 'Complete'}" ${ro ? 'disabled' : ''}><span class="ring">${icon.check(10)}</span></button>
     <div class="t-body" data-action="open">
       <div class="t-title">${mdInline(t.title)}</div>
       ${t.description ? `<div class="t-desc">${esc(firstLine(t.description))}</div>` : ''}

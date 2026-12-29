@@ -1,5 +1,6 @@
 // HTML helpers: escaping, inline and block markdown, colors and priority marks.
 import { COLORS } from '../shared/model.ts';
+import { icon } from './icons.ts';
 import type { Priority, Size } from '../shared/types.ts';
 
 export const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' } as Record<string, string>)[c]);
@@ -31,6 +32,9 @@ export function md(text: string | null | undefined): string {
 
 // Plain first line of a description (for the task row).
 export const firstLine = (text: string | null | undefined) => String(text || '').split('\n').find(l => l.trim())?.replace(/\[([^\]]+)\]\([^)]+\)/g, '$1') || '';
+
+/** The mark of something done, where it only shows a state (not a button): a closed circle with a check. */
+export const doneMark = (size = 16) => `<span class="done-mark" style="--size:${size}px" role="img" aria-label="Done">${icon.check(Math.round(size * .7))}</span>`;
 
 // Only known color names or hex values ever reach a style attribute (colors come from repo files).
 export const colorOf = (name: string | undefined): string => (name && Object.hasOwn(COLORS, name) ? COLORS[name] : undefined) || (/^#[0-9a-f]{3,8}$/i.test(name || '') ? name ?? '' : COLORS.charcoal);

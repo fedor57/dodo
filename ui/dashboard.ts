@@ -3,7 +3,7 @@
 // this file lays them out with the building blocks: box, list line, message box.
 import { S, tkey, taskByKey, spaceOf, projectOf, writable, todayStr, memberName, openTasks, concerns, enc } from './core.ts';
 import { api, mutate } from './api.ts';
-import { esc, mdInline, colorOf } from './markup.ts';
+import { esc, mdInline, colorOf, doneMark } from './markup.ts';
 import { icon } from './icons.ts';
 import { el, menu, openLayer, toast } from './pickers.ts';
 import { completeTask, reopenTask } from './actions.ts';
@@ -54,7 +54,7 @@ const langOf = (s: string) => (/[\u0400-\u04FF]/.test(s) ? 'ru' : 'en');
 
 /** A box: [time] title (the name on one line, or the title on up to two lines, the second smaller),
  * a small detail line only when there is something to say. No check circle: done / undo is behind a
- * tap (the task's panel, or the entry's menu), as on the wall board. The box grows with its
+ * tap (the task's panel, or the entry's menu), as on the wall board; a done one has a check mark, which only shows it. The box grows with its
  * content; long effort gives it some extra height. `who`: show who it is for (several people;
  * 'always': also one person). */
 function box(e: DayEntry, { who = false as boolean | 'always', extra = '', cls: more = '' } = {}): string {
@@ -63,14 +63,14 @@ function box(e: DayEntry, { who = false as boolean | 'always', extra = '', cls: 
   const t = boxTitle(e);
   const cls = ['box', 'fit-item', more, sizeOf(e) === 'big' && 's-big', e.done && 'done', e.important && 'important', dueNow(e) && 'due-now', e.from && 'carried', e.stale && 'stale'].filter(Boolean).join(' ');
   return `<div class="${cls}" style="--band:${bandColor(e)}" data-entry="${esc(entryKey(e))}" title="${esc(e.title)}">
-    <div class="b-main" data-action="entry-open"><div class="b-title${t.named ? ' named' : ''}" lang="${langOf(t.text)}">${e.time ? `<span class="b-time">${esc(e.time)}</span>` : ''}${lockMark(e)}${mdInline(t.text, { links: false })}</div>${detail ? `<div class="b-detail">${esc(detail)}</div>` : ''}</div></div>`;
+    <div class="b-main" data-action="entry-open"><div class="b-title${t.named ? ' named' : ''}" lang="${langOf(t.text)}">${e.done ? doneMark(16) : ''}${e.time ? `<span class="b-time">${esc(e.time)}</span>` : ''}${lockMark(e)}${mdInline(t.text, { links: false })}</div>${detail ? `<div class="b-detail">${esc(detail)}</div>` : ''}</div></div>`;
 }
 
 /** A list line: day, time, short title, who. */
 function listLine(e: DayEntry, { day = true, time = true, who = false as boolean | 'always', cls = '' } = {}): string {
   shown.set(entryKey(e), e);
   return `<div class="dl${e.done ? ' done' : ''}${cls ? ' ' + cls : ''}" data-entry="${esc(entryKey(e))}" data-action="entry-open">
-    ${day ? `<span class="dl-day">${esc(wd(e.date))}</span>` : ''}${time && e.time ? `<span class="dl-time">${esc(e.time)}</span>` : ''}
+    ${day ? `<span class="dl-day">${esc(wd(e.date))}</span>` : ''}${e.done ? doneMark(14) : ''}${time && e.time ? `<span class="dl-time">${esc(e.time)}</span>` : ''}
     <span class="dl-title" title="${esc(e.title)}">${lockMark(e)}${esc(e.name || e.title)}</span>${who && whoLabel(e, who === 'always') ? `<span class="dl-who">${esc(whoLabel(e, who === 'always'))}</span>` : ''}</div>`;
 }
 
@@ -371,7 +371,7 @@ function eventDialog(e: DayEntry, elt: HTMLElement): void {
     freq ? `repeats ${({ DAILY: 'daily', WEEKLY: 'weekly', MONTHLY: 'monthly', YEARLY: 'yearly' } as Record<string, string>)[freq] ?? freq.toLowerCase()}` : ''].filter(Boolean).join(' · ');
   const on = (email: string) => Array.isArray(ev.who) && ev.who.includes(email);
   const box = el(`<div class="modal dialog event-dialog">
-    <div class="ev-head"><button class="check pr4" data-r="done" ${ro ? 'disabled' : ''} aria-label="${e.done ? 'Undo' : 'Done'}"><span class="ring" ${e.done ? 'style="background:var(--pc);color:var(--on-accent)"' : ''}>${icon.check(10)}</span></button>
+    <div class="ev-head"><button class="check pr4" data-r="done" ${ro ? 'disabled' : ''} aria-label="${e.done ? 'Done (undo)' : 'Mark done'}"><span class="ring${e.done ? ' done' : ''}">${icon.check(10)}</span></button>
       <h2>${esc(ev.title)}</h2></div>
     <div class="faint ev-facts">${esc(when)}${ev.location ? `<br>${esc(ev.location)}` : ''}<br>Calendar: ${esc(ev.calendar)}</div>
     <div class="field"><span>Who</span><div class="people">
