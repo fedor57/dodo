@@ -580,7 +580,7 @@ mark { background: var(--accent-soft); color: inherit; border-radius: 2px; }
   #view.wide { padding: 0 16px calc(96px + env(safe-area-inset-bottom)); }
   .lanes { display: grid; grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 86%; gap: 0 14px; overflow-x: auto; scroll-snap-type: x mandatory; overscroll-behavior-x: contain; }
   .lane { scroll-snap-align: start; }
-  .lane.empty { display: none; }
+  .lane.lane-empty { display: none; }
   .lanes.single { grid-auto-columns: 100%; }
   .fam-grid { grid-template-columns: repeat(var(--cols), minmax(160px, 1fr)); }
 }

@@ -182,7 +182,7 @@ export function viewDashboard(b: BoardDef): string {
   const allEmpty = !lanes.now.length && !lanes.today.length && !lanes.coming.length;
   const shownLanes = allEmpty ? 1 : Object.values(lanes).filter(l => l.length).length;
   const lane = (name: keyof typeof lanes, label: string, items: string[], empty: string) =>
-    `<section class="lane lane-${name}${!items.length && !(allEmpty && name === 'today') ? ' empty' : ''}"><div class="lane-head">${label}</div><div class="lane-flow" data-fit="${name}">${items.filter(Boolean).join('') || `<div class="faint dash-empty">${empty}</div>`}</div></section>`;
+    `<section class="lane lane-${name}${!items.length && !(allEmpty && name === 'today') ? ' lane-empty' : ''}"><div class="lane-head">${label}</div><div class="lane-flow" data-fit="${name}">${items.filter(Boolean).join('') || `<div class="faint dash-empty">${empty}</div>`}</div></section>`;
   const date = `${WD_LONG[d.getDay()]}, ${d.getDate()} ${MON_SHORT[d.getMonth()]}`;
   return `<div class="view-head"><div style="flex:1"><h1>${title ? esc(title) : date}</h1>${title ? `<div class="view-sub">${date}</div>` : ''}</div>
       <a class="btn small outline" href="#/week?person=${enc(me)}${ids ? `&board=${enc(boardKey(b))}` : ''}">My week</a></div>
