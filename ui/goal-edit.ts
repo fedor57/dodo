@@ -136,7 +136,7 @@ export function setGoalLink(space: string, goal: string, path: string, on: boole
 export function goalMenu(anchor: Element, space: string, chosen: string[], onToggle: (goal: string, on: boolean) => void, onNew?: () => void): void {
   const all = goalsOf(space).toSorted((a, b) => Number(!a.label) - Number(!b.label)); // those in some period first
   menu(anchor, [
-    { header: all.length ? 'Completing it is progress for' : 'No goals yet' },
+    ...(all.length ? [] : [{ header: 'No goals yet' }]),
     ...all.map(g => { const on = chosen.includes(g.id); return { label: g.title, right: on ? icon.check(14) : esc(g.label ?? ''), onClick: () => onToggle(g.id, !on) }; }),
     ...(onNew ? ['-' as const, { label: 'New goal…', icon: icon.plus(16), onClick: onNew }] : []),
   ]);

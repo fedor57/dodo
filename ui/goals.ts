@@ -5,7 +5,7 @@ import { S, enc, rerender, spaceOf, todayStr, writable } from './core.ts';
 import { api, mutate } from './api.ts';
 import { esc, mdInline } from './markup.ts';
 import { icon } from './icons.ts';
-import { menu, toast, type MenuItem } from './pickers.ts';
+import { menu, toast } from './pickers.ts';
 import { beforeStack, dayLabel, layoutLines, markIcon, markLine, markWords, rangeLabel } from './goal-marks.ts';
 import { goalDialog, notesDialog } from './goal-edit.ts';
 import { periodLabel, periodOf, shiftPeriod, type PeriodKind } from '../shared/rhythm.ts';
@@ -58,8 +58,8 @@ export function viewGoals(params: { space?: string | undefined; period?: string 
   const carried = p.goals.some(g => g.carried);
   return `<div class="goals">
     <nav class="goal-top"><div class="tabs">${d.tabs.map(t => `<a href="${esc(periodHref(sp.id, t.period))}"${t.period === p.period ? ' aria-current="page"' : ''}>${esc(t.label)}&nbsp;<span class="n">(${t.count})</span></a>`).join('')}</div>
-      <button class="quiet-link" data-action="goal-periods" ${at}>${d.tabs.length ? 'Other periods…' : 'Choose a period…'}</button></nav>
-    <div class="gp-head"><h1>${esc(p.label)}</h1>${p.dates ? `<span class="faint">${esc(rangeLabel(p.dates))}</span>` : ''}<span class="gp-steps">${step(d.previous, 'Previous', icon.left(16))}${step(d.next, 'Next', icon.right(16))}</span><span class="grow"></span>
+      <button class="quiet-link" data-action="goal-periods" ${at}>Periods…</button></nav>
+    <div class="gp-head"><h1>${esc(p.label)}</h1>${p.dates && (p.kind === 'week' || p.period.endsWith('-winter')) ? `<span class="faint">${esc(rangeLabel(p.dates))}</span>` : ''}<span class="gp-steps">${step(d.previous, 'Previous', icon.left(16))}${step(d.next, 'Next', icon.right(16))}</span><span class="grow"></span>
       ${ro ? '' : `${over ? '' : `<button class="quiet-link" data-action="goal-new" ${at}>Add a goal…</button>`}${life ? '' : `<button class="quiet-link" data-action="goal-notes" ${at}>${p.review ? 'Edit notes…' : 'Add notes…'}</button>`}`}</div>
     ${d.start && !ro ? `<p class="gp-line">It has ended. When you are ready: <a href="${esc(periodHref(sp.id, d.start.period))}">choose the goals for ${esc(d.start.label)}</a></p>` : ''}
     ${carried && !ro && !over ? `<p class="gp-line">Goals from the last time are pale until you keep them. <button class="text-link" data-action="goal-keep-all" ${at}>Keep all</button> <button class="text-link" data-action="goal-done" ${at} title="The goals not kept leave this page; their history stays">Finish choosing</button></p>` : ''}
@@ -110,15 +110,10 @@ export function openPeriods(space: string): { kind: PeriodKind; period: string; 
 }
 
 function periodsMenu(anchor: Element, space: string): void {
-  const items: MenuItem[] = [];
-  let last: PeriodKind | null = null;
-  for (const { kind, period, label } of openPeriods(space)) {
-    if (kind !== last) items.push(kind === 'life' ? '-' : { header: SCALE_NAME[kind] });
-    last = kind;
+  menu(anchor, openPeriods(space).map(({ kind, period, label }) => {
     const n = page.data?.tabs.find(t => t.period === period)?.count;
-    items.push({ label, right: n ? `(${n})` : period === 'life' ? '' : periodOf(kind, todayStr()) === period ? 'now' : 'next', onClick: () => { location.hash = periodHref(space, period); } });
-  }
-  menu(anchor, items);
+    return { label, right: n ? `(${n})` : period === 'life' ? '' : periodOf(kind, todayStr()) === period ? 'now' : 'next', onClick: () => { location.hash = periodHref(space, period); } };
+  }));
 }
 
 /** A click on something of the page (data-action="goal-…"). */
