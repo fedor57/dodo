@@ -670,6 +670,7 @@ mark { background: var(--accent-soft); color: inherit; border-radius: 2px; }
 .gp-notes { margin-top: 36px; font-size: 14px; line-height: 20px; white-space: pre-wrap; color: var(--text2); }
 .gp-notes h2 { font-size: 13px; font-weight: 600; margin: 0 0 4px; }
 .goals-prop a { text-decoration: none; }
+.goals-prop .lock, .chip-btn .lock { color: var(--text3); margin-right: 4px; vertical-align: -1px; }
 .goals-prop a:hover { text-decoration: underline; }
 .goals-prop > div + div { overflow-wrap: anywhere; line-height: 22px; }
 .link-picker .more { padding: 2px 12px 6px; }

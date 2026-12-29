@@ -6,6 +6,7 @@ import { api, mutate } from './api.ts';
 import { esc } from './markup.ts';
 import { datePicker, toast } from './pickers.ts';
 import { dayLabel, markIcon, yesterday } from './goal-marks.ts';
+import { refTo } from '../shared/ids.ts';
 import type { GoalDetail, GoalRecord, MarkFields, MarkKind } from '../shared/types.ts';
 
 export type FormPlace = 'open' | 'edit';
@@ -78,7 +79,7 @@ async function remove(place: FormPlace, f: Form): Promise<void> {
     rerender();
     toast('Record deleted', { action: 'Undo', onAction: () => {
       const at = r.date + (r.time ? ` ${r.time}` : '');
-      mark(f.space, f.goal, 'POST', { kind: r.kind, text: r.text, ...(r.task ? { raise: `${at.replace(' ', 'T')}~${r.task.id}` } : { at }) }).catch(() => {});
+      mark(f.space, f.goal, 'POST', { kind: r.kind, text: r.text, ...(r.task ? { raise: `${at.replace(' ', 'T')}~${refTo(f.space, r.task.space ?? f.space, r.task.id)}` } : { at }) }).catch(() => {});
     } });
   } catch { /* mutate has shown it */ }
 }

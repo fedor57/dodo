@@ -6,7 +6,7 @@
   "properties": {
     "title": { "type": "string", "minLength": 1, "description": "The goal, in the person's words" },
     "for": { "type": ["array", "string"], "items": { "type": "string", "minLength": 1 }, "description": "The goals this one serves, by file name; no loops" },
-    "links": { "type": ["array", "string"], "items": { "type": "string", "pattern": "^\\[\\[.+\\]\\]$" }, "description": "[[tasks]] and [[projects]] of this Space whose completions are its progress" },
+    "links": { "type": ["array", "string"], "items": { "type": "string", "pattern": "^\\[\\[.+\\]\\]$" }, "description": "[[tasks]] and [[projects]] whose completions are its progress; in a Space of one person also of their other Spaces: [[space:path|Title]]" },
     "notes": { "type": "string" },
     "comments": { "type": "array", "description": "Its history: \"Author, YYYY-MM-DD HH:MM: + text\" is progress, \"★ text\" a result, anything else a note" }
   }

@@ -92,7 +92,7 @@ export function taskTools({ api, taskUrl, issueUrl, withRequest, spaces, spaceFo
     {
       name: 'dodo_create_task',
       description: 'Create a task. Only title is required; it goes to the Inbox of your first writable Space unless space/project say otherwise.',
-      inputSchema: { type: 'object', properties: { space: S('string', 'Space id; default: your first writable Space.'), ...TASK_FIELDS, goal: S('string', 'A goal of the same Space ("goals/<name>") to link the task to, in the same commit: its completion will count as the goal\'s progress.'), ...REQUEST }, required: ['title'] },
+      inputSchema: { type: 'object', properties: { space: S('string', 'Space id; default: your first writable Space.'), ...TASK_FIELDS, goal: S('string', 'A goal of the same Space ("goals/<name>") to link the task to, in the same commit, or of the person\'s own Space ("<space>:goals/<name>", which people in the task\'s Space do not see): its completion will count as the goal\'s progress.'), ...REQUEST }, required: ['title'] },
       async run(a: { space?: string; goal?: string } & TaskFieldArgs & RequestArg) {
         const space = (await spaceFor(a.space)).id;
         const { space: _, goal, ...rest } = a;

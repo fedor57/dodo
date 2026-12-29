@@ -14,6 +14,7 @@ import { parseRecurrence } from '../shared/dates.ts';
 import { parseAt, parseCadence, parseAim, parseEffort, parseDays, periodKind, slotNames } from '../shared/rhythm.ts';
 import { SAFE_NAME } from '../server/store.ts';
 import type { Dirent } from 'node:fs';
+import { splitRef } from '../shared/ids.ts';
 import { goalName, goalPath, parseGoal, serializeGoal } from '../server/kinds/goal.ts';
 import { parsePlan } from '../server/kinds/plan.ts';
 import type { GoalFile, ProjectFile, SpaceFile, TaskFile, Yaml } from '../server/types.ts';
@@ -222,6 +223,10 @@ export function validateSpace(dir: string, { fix = false }: { fix?: boolean } = 
   };
   for (const dir of ['messages', 'sources', 'archive']) addTargets(dir);
 
+  // A goal's links to other Spaces: those are not here to check.
+  const toOtherSpace = (file: string, target: string) => file.startsWith('goals/') && !!splitRef(target).space;
+  if ((space?.members.length ?? 0) > 1) for (const g of goals.values()) for (const l of g.links) if (splitRef(l).space) warn(`${g.path}.yaml: links: ${l} is ignored: only a Space of one person can link to another`);
+
   // [[links]] in every Markdown and YAML file.
   const walkMd = (rel: string) => {
     for (const e of ls(rel || '.')) {
@@ -232,7 +237,7 @@ export function validateSpace(dir: string, { fix = false }: { fix?: boolean } = 
         const text = read(sub).replace(/^(```|~~~)[\s\S]*?^\1/gm, '').replace(/`[^`\n]*`/g, ''); // examples in code are not links
         for (const m of text.matchAll(LINK_RE)) {
           const target = m[1].trim().replace(/\.(yaml|md)$/, '');
-          if (!targets.has(target)) warn(`${sub}: broken link [[${m[1]}]]`);
+          if (!targets.has(target) && !toOtherSpace(sub, target)) warn(`${sub}: broken link [[${m[1]}]]`);
         }
       }
     }

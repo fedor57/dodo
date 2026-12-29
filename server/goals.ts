@@ -6,6 +6,7 @@
 //  - changes, inside one change (tx) like engine.ts.
 import fs from 'node:fs/promises';
 import { archivedPath, cached, completed, projectOfHome, ticked, type DoneTask } from './archive.ts';
+import { doneBy, follow, reach, readVersion } from './cross.ts';
 import { projectAt, taskAt, todayIn } from './engine.ts';
 import { fail } from './errors.ts';
 import { localStamp, normStamp, rewriteLinks, slugify } from './format.ts';
@@ -13,10 +14,11 @@ import { GOALS, goalName, goalPath, parseGoal, readRecord, serializeGoal, writeR
 import { emptyPlan, lineContext, parsePlan, planPath, serializePlan } from './kinds/plan.ts';
 import { parseTask } from './kinds/task.ts';
 import { addDays, fromYmd, ymd } from '../shared/dates.ts';
+import { refTo, splitRef } from '../shared/ids.ts';
 import { isBad, linkTarget } from '../shared/lines.ts';
 import { isRoutine, PERIOD_KINDS, periodKind, periodLabel, periodOf, periodRange, rhythmOf, shiftPeriod, weekDates, WEEKDAYS, type PeriodKind } from '../shared/rhythm.ts';
 import type { GoalCard, GoalDetail, GoalLinks, GoalPeriod, GoalRecord, GoalRef, GoalsPage, GoalTab, MarkCount, MarkKind, PlanOp } from '../shared/types.ts';
-import type { Space, Tx } from './store.ts';
+import type { Move, Space, Tx } from './store.ts';
 import type { GoalFile, PlanFile, SpaceData, Task, TaskComment, TaskFile } from './types.ts';
 
 const dirOf = (p: string): string => p.slice(0, p.lastIndexOf('/'));
@@ -113,15 +115,23 @@ async function startOf(s: Space, g: GoalFile, seen: string[] = []): Promise<stri
   return [made, ...below].sort()[0]!;
 }
 
-/** A task's file, live or archived (also an open one of a deleted project); null when it is gone. */
-const taskFile = (s: Space, path: string): Promise<TaskFile | null> => cached(s, `file:${path}`, async () => {
-  const live = taskAt(s.data, path);
-  if (live || !archivedPath(path)) return live ?? null;
-  try { return parseTask(await fs.readFile(s.abs(`${path}.yaml`), 'utf8'), path, s.data.space.timezone); } catch { return null; }
-});
-async function taskSource(s: Space, path: string): Promise<{ id: string; projectId: string; project: string }> {
+/** A task's file, live or archived (also an open one of a deleted project); null when it is gone, or in a
+ * Space that cannot be read. ref: a link. */
+async function taskFile(from: Space, ref: string): Promise<TaskFile | null> {
+  const at = follow(from, ref);
+  if (!at) return null;
+  const { s, path } = at;
+  return cached(s, `file:${path}`, async () => {
+    const live = taskAt(s.data, path);
+    if (live || !archivedPath(path)) return live ?? null;
+    try { return parseTask(await fs.readFile(s.abs(`${path}.yaml`), 'utf8'), path, s.data.space.timezone); } catch { return null; }
+  });
+}
+/** Where a task is; the link leads to a Space that can be read. */
+async function taskSource(from: Space, ref: string): Promise<NonNullable<GoalRecord['task']>> {
+  const { s, path } = follow(from, ref)!;
   const projectId = taskAt(s.data, path)?.project ?? await projectOfHome(s, archivedPath(path)?.home ?? path);
-  return { id: path, projectId, project: projectAt(s.data, projectId)?.title ?? baseOf(projectId) };
+  return { id: path, projectId, project: projectAt(s.data, projectId)?.title ?? baseOf(projectId), ...(s === from ? {} : { space: s.id }) };
 }
 
 /** A linked path as a test for tasks: a project has every task it had, now or in the archive; a task only
@@ -145,8 +155,19 @@ export function commentIds(comments: TaskComment[]): string[] {
 
 const inTime = (a: GoalRecord, b: GoalRecord): number => a.date.localeCompare(b.date) || (a.time ?? '').localeCompare(b.time ?? '');
 
-/** Everything that happened for a goal, oldest first. */
-const recordsOf = (s: Space, g: GoalFile): Promise<GoalRecord[]> => cached(s, `goal:${g.path}:${todayOf(s.data)}`, async () => {
+const histories = new WeakMap<Space, Map<string, { version: string; records: Promise<GoalRecord[]> }>>();
+/** Everything that happened for a goal, oldest first. Kept until something it is read from changes. */
+function recordsOf(s: Space, g: GoalFile): Promise<GoalRecord[]> {
+  const version = `${readVersion(s)} ${todayOf(s.data)}`;
+  let kept = histories.get(s);
+  if (!kept) histories.set(s, kept = new Map());
+  const known = kept.get(g.path);
+  if (known?.version === version) return known.records;
+  const records = readRecords(s, g);
+  kept.set(g.path, { version, records });
+  return records;
+}
+async function readRecords(s: Space, g: GoalFile): Promise<GoalRecord[]> {
   const { data } = s;
   const today = todayOf(data), start = await startOf(s, g);
   const out: GoalRecord[] = [];
@@ -169,49 +190,51 @@ const recordsOf = (s: Space, g: GoalFile): Promise<GoalRecord[]> => cached(s, `g
     seen.add(id);
     out.push({ id, ...r });
   };
-  type Mark = { path: string; date: string; time: string | null; title: string; occurrence?: string };
+  type Mark = { path: string; date: string; time: string | null; title: string; occurrence?: string; by?: string | null }; // path: as a link
+  const linked = g.links.flatMap(l => follow(s, l) ?? []);
+  const by = (o: Space, what: string, at: string) => (o === s ? null : doneBy(s, o, start, what, at));
   const done: Mark[] = [];
   const inRange = (date: string) => date >= start && date <= today;
   // Repeating tasks: a mark per completed occurrence, on the day it was done.
-  const repeating = new Map<string, Task>();
-  for (const l of g.links) for (const t of await ticked(s, start, l)) repeating.set(t.path, t);
-  for (const t of repeating.values()) {
+  const repeating = new Map<string, { t: Task; o: Space }>();
+  for (const l of linked) for (const t of await ticked(l.s, start, l.path)) repeating.set(l.pre + t.path, { t, o: l.s });
+  for (const [path, { t, o }] of repeating) {
     for (const x of t.ticks) {
       const date = x.at.slice(0, 10);
-      if (inRange(date)) done.push({ path: t.path, date, time: x.at.slice(11) || null, title: t.title, ...(x.due.slice(0, 10) === date ? {} : { occurrence: x.due }) });
+      if (inRange(date)) done.push({ path, date, time: x.at.slice(11) || null, title: t.title, by: await by(o, t.path, x.at), ...(x.due.slice(0, 10) === date ? {} : { occurrence: x.due }) });
     }
   }
   // Routines: every `done` line of the week plans.
   const lines = new Set<string>(); // "<task> <date>"
-  if (g.links.length) {
-    const tests = await Promise.all(g.links.map(l => matcher(s, l)));
-    for (const p of data.plans.values()) {
+  for (const [o, links] of Map.groupBy(linked, l => l.s)) {
+    const tests = await Promise.all(links.map(l => matcher(o, l.path))), { pre } = links[0]!;
+    for (const p of o.data.plans.values()) {
       if (periodKind(p.period) !== 'week' || rangeOf(p.period).to < start) continue;
       const dates = weekDates(p.period);
       for (const [i, day] of WEEKDAYS.entries()) for (const l of p.days[day] ?? []) {
         if (isBad(l) || !l.done || !l.link || !inRange(dates[i]!)) continue;
         const path = linkTarget(l.what);
-        const file = tests.some(t => t(path)) ? await taskFile(s, path) : null;
+        const file = tests.some(t => t(path)) ? await taskFile(o, path) : null;
         if (!file || !isRoutine(rhythmOf(file))) continue; // a one-off is done in its own file
-        lines.add(`${path} ${dates[i]}`);
-        done.push({ path, date: dates[i]!, time: /^\d{2}:\d{2}$/.test(l.done) ? l.done : null, title: file.title });
+        lines.add(`${pre}${path} ${dates[i]}`);
+        done.push({ path: pre + path, by: await by(o, `plan/${p.period} ${l.what}`, l.done), date: dates[i]!, time: /^\d{2}:\d{2}$/.test(l.done) ? l.done : null, title: file.title });
       }
     }
   }
   // Done tasks, live and archived, each once; a sub-task closed with its parent is not counted beside it.
-  const closed = new Map<string, DoneTask>();
-  for (const l of g.links) for (const d of await completed(s, start, today, l)) closed.set(d.task.path, d);
-  for (const { task: t, stamp } of closed.values()) {
+  const closed = new Map<string, DoneTask & { o: Space }>();
+  for (const l of linked) for (const d of await completed(l.s, start, today, l.path)) closed.set(l.pre + d.task.path, { ...d, o: l.s });
+  for (const [path, { task: t, stamp, o }] of closed) {
     const date = stamp.slice(0, 10);
     // The end of a repeating task is its last occurrence, which has a tick.
-    if (closed.get(dirOf(t.path))?.stamp === stamp || lines.has(`${t.path} ${date}`) || t.ticks.some(x => x.due === t.due)) continue;
-    done.push({ path: t.path, date, time: stamp.slice(11, 16) || null, title: t.title });
+    if (closed.get(dirOf(path))?.stamp === stamp || lines.has(`${path} ${date}`) || t.ticks.some(x => x.due === t.due)) continue;
+    done.push({ path, date, time: stamp.slice(11, 16) || null, title: t.title, by: await by(o, t.path, stamp) });
   }
   for (const r of raised) { // each comment stands for one mark of that day: the one of its time, if there are more
     const same = done.filter(d => `${d.path} ${d.date}` === r.key), hit = same.find(d => d.time === r.time) ?? same[0];
     if (hit) done.splice(done.indexOf(hit), 1);
   }
-  for (const d of done) add({ kind: 'progress', date: d.date, time: d.time, text: d.title, from: 'task', task: await taskSource(s, d.path), ...(d.occurrence ? { occurrence: d.occurrence } : {}) }, d.path);
+  for (const d of done) add({ kind: 'progress', date: d.date, time: d.time, text: d.title, from: 'task', task: await taskSource(s, d.path), ...(d.occurrence ? { occurrence: d.occurrence } : {}), ...(d.by ? { by: d.by } : {}) }, d.path);
   // A result of a goal for this one is progress here: one step, it goes no further up.
   for (const x of goalsFor(data, g.path)) {
     const xids = commentIds(x.comments);
@@ -225,7 +248,7 @@ const recordsOf = (s: Space, g: GoalFile): Promise<GoalRecord[]> => cached(s, `g
     }
   }
   return out.sort(inTime); // stable: comments of the same time keep the file's order
-});
+}
 
 const isMark = (r: GoalRecord): boolean => r.kind !== 'note';
 const count = (list: GoalRecord[]): MarkCount => ({ progress: list.filter(r => r.kind === 'progress').length, result: list.filter(r => r.kind === 'result').length });
@@ -351,12 +374,14 @@ export async function goalOut(s: Space, ref: string, me: string, asked?: string)
     if (history.at(-1)?.period !== p) history.push({ period: p, label: periodLabel(p, today), records: [] });
     history.at(-1)!.records.push(r.from === 'comment' && isOwn(data, r.author, me) ? { ...r, own: true } : r);
   }
-  const links = await Promise.all(g.links.map(async path => {
-    const project = projectAt(data, path), t = project ? null : await taskFile(s, path), home = archivedPath(path)?.home;
-    if (project) return { path, kind: 'project' as const, title: project.title, done: false };
-    if (t) return { path, kind: 'task' as const, title: t.title, done: !!t.done };
-    if (home && await projectOfHome(s, `${home}/x`) === home) return { path, kind: 'project' as const, title: baseOf(path), done: true };
-    return { path, kind: 'missing' as const, title: baseOf(path), done: false };
+  const links = await Promise.all(g.links.map(async (ref): Promise<GoalDetail['links'][number]> => {
+    const at = follow(s, ref), { space, path } = splitRef(ref), l = { path: ref, ...(space ? { space } : {}) }, title = g.titles[ref] ?? baseOf(path);
+    if (!at) return { ...l, kind: 'missing', title, done: false };
+    const project = projectAt(at.s.data, path), t = project ? null : await taskFile(s, ref), home = archivedPath(path)?.home;
+    if (project) return { ...l, kind: 'project', title: project.title, done: false };
+    if (t) return { ...l, kind: 'task', title: t.title, done: !!t.done };
+    if (home && await projectOfHome(at.s, `${home}/x`) === home) return { ...l, kind: 'project', title, done: true };
+    return { ...l, kind: 'missing', title, done: false };
   }));
   const now = scale && periodOf(scale, today);
   return {
@@ -370,7 +395,29 @@ export async function goalOut(s: Space, ref: string, me: string, asked?: string)
 /** A goal's fields as the API gives them (text limits checked there). */
 export interface GoalPatch { title?: string; for?: string[]; links?: string[]; notes?: string | null }
 
-const write = (tx: Tx, g: GoalFile): Promise<void> => tx.write(`${g.path}.yaml`, serializeGoal(g));
+/** Links to other Spaces are written with the title they lead to now, or else the last one known. */
+async function write(tx: Tx, g: GoalFile): Promise<void> {
+  const titles: Record<string, string> = {};
+  for (const l of g.links) {
+    if (!splitRef(l).space) continue;
+    const at = follow(tx.s, l), title = (at && projectAt(at.s.data, at.path)?.title) ?? (await taskFile(tx.s, l))?.title ?? g.titles[l];
+    if (title) titles[l] = title;
+  }
+  await tx.write(`${g.path}.yaml`, serializeGoal({ ...g, titles }));
+}
+
+const onDisk = (s: Space, file: string): Promise<boolean> => fs.access(s.abs(file)).then(() => true, () => false);
+/** A link as the file has it; refused when it leads nowhere, unless the goal has it already. */
+async function checkedLink(tx: Tx, data: SpaceData, g: GoalFile, x: string): Promise<string> {
+  const asked = x.trim().replace(/^\[\[(.*?)(\|.*)?\]\]$/, '$1').trim(), ref = splitRef(asked);
+  const l = ref.space === tx.s.id ? ref.path : asked;
+  if (g.links.includes(l)) return l;
+  const at = follow(tx.s, l);
+  if (!at) fail(400, data.space.members.length === 1 ? `No such Space, or you are not in it: ${ref.space}` : `Only a goal in a Space of one person can link to another Space (${x}): the others here may not see it`);
+  const { s, path } = at!, d = s === tx.s ? data : s.data;
+  const known = !!taskAt(d, path) || !!projectAt(d, path) || (!!archivedPath(path) && (await onDisk(s, `${path}.yaml`) || await onDisk(s, `${path}/project.yaml`)));
+  return known ? l : fail(400, `No such task or project in ${s === tx.s ? 'this Space' : s.id}: ${x} (a link is its path, like projects/home/fix-the-sink; in another Space <space>:<path>)`);
+}
 
 /** `for` and `links` as a file holds them: they exist, and no goal serves itself through others. */
 async function checked(tx: Tx, data: SpaceData, g: GoalFile, patch: GoalPatch): Promise<void> {
@@ -387,12 +434,7 @@ async function checked(tx: Tx, data: SpaceData, g: GoalFile, patch: GoalPatch): 
   }
   if (patch.links) {
     const out: string[] = [];
-    for (const x of patch.links) {
-      const l = x.trim().replace(/^\[\[(.*?)(\|.*)?\]\]$/, '$1').trim();
-      const known = !!taskAt(data, l) || !!projectAt(data, l) || g.links.includes(l)
-        || (!!archivedPath(l) && (await tx.exists(`${l}.yaml`) || await tx.exists(`${l}/project.yaml`)));
-      out.push(known ? l : fail(400, `No such task or project in this Space: ${x} (a link is its path, like projects/home/fix-the-sink)`));
-    }
+    for (const x of patch.links) out.push(await checkedLink(tx, data, g, x));
     g.links = [...new Set(out)];
   }
 }
@@ -415,7 +457,7 @@ function openPeriod(data: SpaceData, period: string): PeriodKind {
 /** A new goal, in focus in `period`. */
 export async function createGoal(tx: Tx, data: SpaceData, f: GoalPatch & { title: string }, period: string, now: string): Promise<string> {
   openPeriod(data, period);
-  const g: GoalFile = { path: '', title: f.title, for: [], links: [], notes: f.notes || null, comments: [], extra: {} };
+  const g: GoalFile = { path: '', title: f.title, for: [], links: [], titles: {}, notes: f.notes || null, comments: [], extra: {} };
   await checked(tx, data, g, f);
   g.path = `${GOALS}/${await tx.freeSlug(GOALS, slugify(f.title, 'goal'))}`;
   await write(tx, g);
@@ -461,6 +503,39 @@ export async function linkTask(tx: Tx, data: SpaceData, ref: string, task: strin
   await write(tx, { ...g, links: [...g.links, task] });
 }
 
+// ---------- links from other Spaces ----------
+/** Point the links and raised marks of a Space's goals at new paths, as a commit of its own. */
+async function repoint(s: Space, moves: Move[], message: string): Promise<void> {
+  const next = (text: string) => moves.reduce((t, m) => rewriteLinks(t, m.from, m.to), text);
+  const hit = (g: GoalFile) => [...g.links.map(l => `[[${l}]]`), ...g.comments.map(c => c.text)].some(t => next(t) !== t);
+  if (![...s.data.goals.values()].some(hit)) return;
+  await s.change(message, null, async (tx, data) => {
+    for (const { path } of [...data.goals.values()].filter(hit)) {
+      const text = await tx.read(`${path}.yaml`);
+      if (text !== null) await write(tx, parseGoal(next(text), path));
+    }
+  });
+}
+
+/** Let the server's Spaces know each other: goals of a Space of one person may link to the others
+ * (cross.ts), and their links follow what moves there. */
+export function connectSpaces(spaces: Space[]): void {
+  for (const o of spaces) {
+    o.others = spaces;
+    o.onMoved = async moves => {
+      for (const s of spaces) if (reach(s, o.id)) await repoint(s, moves.map(m => ({ from: `${o.id}:${m.from}`, to: `${o.id}:${m.to}` })), `Goals: links follow a move in ${o.id}`);
+    };
+  }
+}
+
+/** After a task moved to another Space: the goals that may link to its new place follow it. The others keep
+ * their link, which leads nowhere: a shared Space never learns a private place. */
+export async function followToSpace(from: Space, old: string, to: Space, path: string): Promise<void> {
+  for (const s of from.others) {
+    if ((s === from || reach(s, from.id)) && (s === to || reach(s, to.id))) await repoint(s, [{ from: refTo(s.id, from.id, old), to: refTo(s.id, to.id, path) }], `Goals: links follow a task to ${to.id}`);
+  }
+}
+
 /** focus, unfocus, keep_all (shared/types.ts, PlanOp) on the plan file `p` that applyPlanOps is changing. */
 export async function applyGoalOp(tx: Tx, data: SpaceData, p: PlanFile, op: PlanOp, now: string): Promise<void> {
   const kind = openPeriod(data, p.period);
@@ -504,7 +579,7 @@ export async function addMark(tx: Tx, data: SpaceData, ref: string, m: { author:
   if (m.raise) {
     const r = (await recordsOf(tx.s, g)).find(x => x.id === m.raise && x.from === 'task') ?? fail(404, 'No such record of a task in this goal');
     if (m.kind === 'note') fail(400, 'a task\'s mark can be raised to a result, not made a note');
-    ({ task, at, text } = { task: r.task!.id, at: r.date + (r.time ? ` ${r.time}` : ''), text: text || r.text });
+    ({ task, at, text } = { task: refTo(tx.s.id, r.task!.space ?? tx.s.id, r.task!.id), at: r.date + (r.time ? ` ${r.time}` : ''), text: text || r.text });
   }
   if (!text) return fail(400, 'text is required: what happened');
   await write(tx, { ...g, comments: sorted([...g.comments, { author: m.author, at, text: writeRecord({ kind: m.kind, task, text }) }]) });
@@ -513,7 +588,7 @@ export async function addMark(tx: Tx, data: SpaceData, ref: string, m: { author:
 
 function ownComment(data: SpaceData, g: GoalFile, record: string, me: string): number {
   const i = commentIds(g.comments).indexOf(record);
-  if (i < 0) fail(record.includes('~') ? 400 : 404, record.includes('~projects/') || record.includes('~inbox/') || record.includes('~archive/') ? 'This record comes from a task: change the task, or raise it to a result' : record.includes(`~${GOALS}/`) ? 'This record comes from another goal: change it there' : `No such record: ${record}`);
+  if (i < 0) fail(record.includes('~') ? 400 : 404, /~([^\s:/]+:)?(projects|inbox|archive)\//.test(record) ? 'This record comes from a task: change the task, or raise it to a result' : record.includes(`~${GOALS}/`) ? 'This record comes from another goal: change it there' : `No such record: ${record}`);
   if (!isOwn(data, g.comments[i]!.author, me)) fail(403, `Only ${g.comments[i]!.author} can change this record`);
   return i;
 }

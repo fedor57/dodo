@@ -101,6 +101,9 @@ a plan, a percentage or anything late.
   review can wait a few days. Weeks wait four at most.
 - **Looked at often, changed rarely.** The page only shows; changes are behind links. A result is always
   said in words, how the goal was met: a star alone tells nothing a year later.
+- **A goal lives where its audience is, a task where its doers are.** A private goal may link to shared
+  tasks; the others see the tasks and never the goal. Links go only from a person's own Space: a shared goal with a
+  private task would name what the others cannot see. The work counts whoever did it, and the mark says who.
 - **Life has no period.** A life goal is never chosen anew or finished, so it has no line: it shows
   this season's marks by the goal they came from, and the goals in focus for it that gave none.
 - **Not a heat map.** Counts are of one goal, never added up or ranked. Zero is shown plainly, in words:

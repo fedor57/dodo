@@ -267,6 +267,11 @@ comments:
   are in a linked project (also archived, repeating ones from their `ticks`, routines from day lines); and
   results of goals that are `for` this one, one step up and no further. One item is one mark, however
   many links lead to it. They count from the goal's first day: the start of its first period.
+- **Links to other Spaces**: a goal in a Space of one person may link to tasks and projects of the other
+  Spaces that person is in: `"[[family:projects/trips|Trips]]"`, the Space's id and the path, then the title
+  as last seen (shown only when the task cannot be read). What anybody does there is progress. In a Space of
+  several people such a link is ignored. Nothing is written to the other Space; a rename, a move or archiving there
+  rewrites the link in a commit of its own, unless it was made outside dodo.
 - A goal has no scale, status or done date: its scale is that of the latest period that names it.
 - Renaming a goal rewrites `for` and the `goals:` lists; renaming, moving or archiving a task or
   project rewrites `links`. Deleting a goal takes it out of both.

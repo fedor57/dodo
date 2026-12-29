@@ -11,6 +11,7 @@ import { focusOps, goalHref, goalRefs as refs, goalsUrl, goalUrl, SCALE_NAME } f
 import { goalDialog, linkPicker } from './goal-edit.ts';
 import { openCompleted } from './completed.ts';
 import { openQuickAdd } from './quickadd-ui.ts';
+import { refTo, splitRef } from '../shared/ids.ts';
 import { periodLabel, periodOf } from '../shared/rhythm.ts';
 import type { GoalDetail, GoalFields, GoalRecord, GoalsPage, Renamed } from '../shared/types.ts';
 
@@ -72,7 +73,7 @@ async function load(): Promise<void> {
 afterRender.add(() => { layoutLines(); if (open && open.tag !== tagNow()) void load(); });
 
 const sourceOf = (g: GoalDetail, r: GoalRecord): string => (r.from === 'goal' ? `<span class="src">${star(13)} ${esc(r.goal?.label ?? '')}</span>`
-  : r.task ? `<span class="src">${g.links.some(l => l.path === r.task!.id) ? 'task' : esc(r.task.project)}</span>` : '');
+  : r.task ? `<span class="src">${g.links.some(l => l.path === refTo(g.space, r.task!.space ?? g.space, r.task!.id)) ? 'task' : esc(r.task.project)}${r.task.space ? ` in ${esc(spaceOf(r.task.space)?.name ?? r.task.space)}` : ''}${r.by ? `, ${esc(r.by)}` : ''}</span>` : '');
 
 function recordRow(g: GoalDetail, r: GoalRecord, ro: boolean, hl: Set<string>): string {
   const editing = !!open && formGoal('edit') === `${open.space}/${g.id} ${r.id}`;
@@ -102,9 +103,11 @@ function draw(): void {
   const href = (query: string) => esc(goalHref(space, g.id, query + (x.show.in ? `&in=${enc(x.show.in)}` : '')));
   const since = g.total.since && periodLabel(periodOf('month', g.total.since), todayStr());
   const link = (l: GoalDetail['links'][number]) => {
-    const p = l.kind === 'project' ? projectOf(space, l.path) : undefined;
-    return p ? `<a href="#/project/${esc(space)}/${esc(p.id)}">${p.inbox ? icon.inbox(13) : hash(p.color, 14)} ${esc(l.title)}</a>`
-      : l.kind === 'task' ? `<button class="as-link${l.done ? ' done' : ''}" data-g="task" data-id="${esc(l.path)}">${esc(l.title)}</button>` : `<span class="faint" title="${l.kind === 'missing' ? 'It is not there any more' : 'Deleted project'}">${esc(l.title)}</span>`;
+    const at = l.space ?? space, { path } = splitRef(l.path), p = l.kind === 'project' ? projectOf(at, path) : undefined;
+    const where = l.space ? ` <span class="faint">in ${esc(spaceOf(l.space)?.name ?? l.space)}</span>` : '';
+    return (p ? `<a href="#/project/${esc(at)}/${esc(p.id)}">${p.inbox ? icon.inbox(13) : hash(p.color, 14)} ${esc(l.title)}</a>`
+      : l.kind === 'task' ? `<button class="as-link${l.done ? ' done' : ''}" data-g="task" data-space="${esc(at)}" data-id="${esc(path)}">${esc(l.title)}</button>`
+      : `<span class="faint" title="${l.kind === 'project' ? 'Deleted project' : l.space ? 'Deleted, or you cannot open it any more' : 'It is not there any more'}">${esc(l.title)}${l.kind === 'missing' && l.space ? ' (not available)' : ''}</span>`) + where;
   };
   box.innerHTML = `
     <div class="gd-head"><span class="faint">${esc(g.label ?? 'Not in focus')}${g.carried ? ` · from ${esc(g.carried.label)}` : g.label && !g.focus && !x.show.in ? ' · not in focus now' : ''}</span><span class="grow"></span>
@@ -151,11 +154,11 @@ function onClick(e: Event): void {
   switch (b.dataset.g) {
     case 'close': x.layer.close(); break;
     case 'new': newForm(x.space, g.id); break;
-    case 'task': void openCompleted(x.space, b.dataset.id!); break;
+    case 'task': void openCompleted(b.dataset.space!, b.dataset.id!); break;
     case 'record': {
       const r = record();
       if (r.from === 'goal') location.hash = goalHref(x.space, r.goal!.id, `at=${enc(r.id.slice(r.id.lastIndexOf('@') + 1))}`);
-      else if (r.from === 'task') void openCompleted(x.space, r.task!.id);
+      else if (r.from === 'task') void openCompleted(r.task!.space ?? x.space, r.task!.id);
       else { startForm('edit', { key: `${x.space}/${g.id} ${r.id}`, space: x.space, goal: g.id, record: r, onDone: n => { if (n) set(n); else draw(); } }); draw(); document.getElementById('mark-edit')?.focus(); }
       break;
     }

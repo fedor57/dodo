@@ -71,6 +71,9 @@ export function logSyncOk(id: string, now = Date.now()): void {
   }
 }
 
+/** A task or project that changed its path. */
+export interface Move { from: string; to: string }
+
 interface GitDates { created: string; updated: string }
 
 export class Space {
@@ -92,6 +95,10 @@ export class Space {
   refreshing: Promise<void> | null = null;
   /** called after each commit (server/reminders.ts runs a pass soon after) */
   onCommit: (() => void) | null = null;
+  /** every Space of the server (connectSpaces in goals.ts); only server/cross.ts decides which of them this one may read */
+  others: Space[] = [];
+  /** called after a commit that moved tasks or projects: links to them from other Spaces follow */
+  onMoved: ((moves: Move[]) => Promise<void>) | null = null;
 
   constructor(cfg: SpaceConfig, { gitAuthor, tokenFor }: SpaceOptions = {}) {
     this.id = cfg.id;
@@ -279,7 +286,15 @@ export class Space {
   // Run a change: fn(tx, data) writes / moves / removes files through tx. Everything it touched
   // is committed as one commit, then the model is reloaded. Returns fn's result. `message` may be a
   // function, called after fn (a message that counts what fn did).
-  change<T>(message: string | (() => string), actor: Actor | null, fn: (tx: Tx, data: SpaceData) => T | Promise<T>): Promise<T> {
+  async change<T>(message: string | (() => string), actor: Actor | null, fn: (tx: Tx, data: SpaceData) => T | Promise<T>): Promise<T> {
+    const moves: Move[] = [];
+    const result = await this.commit(message, actor, fn, moves);
+    // Outside this Space's queue: a change of another Space may be waiting for it. The change stands whatever happens here.
+    if (moves.length) await this.onMoved?.(moves).catch(e => console.error(`[${this.id}] links from other Spaces: ${(e as Error).message}`));
+    return result;
+  }
+
+  private commit<T>(message: string | (() => string), actor: Actor | null, fn: (tx: Tx, data: SpaceData) => T | Promise<T>, moves: Move[]): Promise<T> {
     return this.exclusive(async () => {
       const tx = new Tx(this);
       let result: T;
@@ -313,7 +328,7 @@ export class Space {
         throw e;
       }
       if (tx.touched.size) await this.load();
-      if (committed) this.onCommit?.();
+      if (committed) { this.onCommit?.(); moves.push(...tx.moves); }
       return result;
     });
   }
@@ -435,6 +450,7 @@ export class Space {
 export class Tx {
   s: Space;
   touched = new Set<string>();
+  moves: Move[] = [];
   constructor(space: Space) { this.s = space; }
 
   exists(rel: string): Promise<boolean> { return fs.access(this.s.abs(rel)).then(() => true, () => false); }
@@ -484,6 +500,7 @@ export class Tx {
   }
 
   async rewriteLinks(from: string, to: string): Promise<void> {
+    if (/^(inbox|projects|archive)\//.test(from)) this.moves.push({ from, to });
     const files = await this.s.git(['grep', '-l', '--untracked', '-F', '-e', `[[${from}`]).catch(() => '');
     for (const f of files.split('\n').filter(Boolean)) {
       const text = await this.read(f);

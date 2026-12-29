@@ -6,6 +6,7 @@
 import http from 'node:http';
 import path from 'node:path';
 import { loadConfig, authMode } from './config.ts';
+import { connectSpaces } from './goals.ts';
 import { openSpaces } from './store.ts';
 import { tokenFor, githubConfigured } from './github.ts';
 import { OAuth } from './oauth.ts';
@@ -55,6 +56,7 @@ const reminders = Reminders.forGoogle(google, {
 });
 const app: App = { config, configPath, spaces, weather: new Weather(), events: new Events(), oauth: new OAuth(path.join(path.dirname(configPath), 'oauth.json')), apiTokens: tokenTable(config),
   google, reminders, assistants: new Assistants(path.join(path.dirname(configPath), 'assistants.json')) };
+connectSpaces(spaces);
 for (const s of spaces) s.onCommit = () => reminders.soon();
 // The boards' frontlights: only a listener; without config.lights it never acts.
 new Lights(config.lights ?? []).listen(app.events);

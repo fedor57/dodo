@@ -10,6 +10,8 @@ import { addTask } from './actions.ts';
 import { loadAssistant } from './settings.ts';
 import { requestSpaces, sendRequest, issueKey, shortStatus } from './secretary.ts';
 import type { Layer, Loc } from './pickers.ts';
+import { goalSpacesOf } from './goal-edit.ts';
+import { refTo } from '../shared/ids.ts';
 import type { NewTask } from './actions.ts';
 import type { Due, Ymd } from '../shared/types.ts';
 import type { QuickAdd, TokenType } from '../shared/quickadd.ts';
@@ -267,7 +269,7 @@ export function openQuickAdd(defaults: QuickAddDefaults = {}): Layer | void {
     const body: NewTask = {
       space: v.loc.space, title: v.title, description: desc.value.trim(), projectId: v.loc.projectId, sectionId: v.loc.sectionId || null,
       priority: v.priority, due: v.due, deadline: v.deadline, ...(st.who && !whoPick.hidden ? { who: st.who } : {}), ...(st.bell && myBell(v.loc.space) ? { remind: [myBell(v.loc.space)!.email] } : {}), ...(def.parentId && v.loc.space === def.space ? { parentId: def.parentId } : {}),
-      ...(defaults.goal && v.loc.space === def.space ? { goal: defaults.goal.id } : {}), // a goal's links stay in its own Space
+      ...(defaults.goal && goalSpacesOf(v.loc.space).some(s => s.id === def.space) ? { goal: refTo(v.loc.space, def.space, defaults.goal.id) } : {}), // a goal of a shared Space links only to its own tasks
     };
     const text = input.value, notes = desc.value;
     const kept = { skip: st.skip, manual: st.manual, who: st.who, bell: st.bell };

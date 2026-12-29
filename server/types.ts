@@ -114,8 +114,10 @@ export interface GoalFile {
   title: string;
   /** the goals this one serves, by file name */
   for: string[];
-  /** paths of the tasks and projects whose completions are its progress */
+  /** paths of the tasks and projects whose completions are its progress; "<space>:<path>" in another Space */
   links: string[];
+  /** link to another Space -> the title it had when last seen */
+  titles: Record<string, string>;
   notes: string | null;
   /** its history: "+ ..." is progress, "★ ..." a result, anything else a note */
   comments: TaskComment[];

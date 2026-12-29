@@ -3,7 +3,9 @@ import * as engine from '../../engine.ts';
 import { fail } from '../../errors.ts';
 import { findTask, projectAt, taskAt } from '../../engine.ts';
 import { archivedPath, archivedTask } from '../../archive.ts';
-import { linkTask } from '../../goals.ts';
+import { findGoal, followToSpace, linkTask } from '../../goals.ts';
+import { reach } from '../../cross.ts';
+import { splitRef } from '../../../shared/ids.ts';
 import { issueUrl } from '../../requests.ts';
 import { access, inScope } from '../../identity.ts';
 import { actor, commentText, dueOf, pastOf, requestNo, short, taskFields } from '../input.ts';
@@ -21,12 +23,22 @@ export async function addTask(tx: Tx, data: Space['data'], s: Space, fields: Bod
   return engine.createTask(tx, data, { ...f, title: f.title });
 }
 
-/** Create a task as its own commit ("Add task: ..."). */
+/** Create a task as its own commit ("Add task: ..."). goal: linked in the same commit; one of the person's own
+ * Space ("<space>:goals/<name>") in a commit there, and this Space does not hear of it. */
 export async function createTask(user: User, s: Space, body: Body): Promise<ApiT.TaskResult> {
   const n = requestNo(body);
+  const ref = splitRef(String(body.goal ?? ''));
+  if (ref.space && ref.space !== s.id) {
+    const own = access(user, ref.space, true), g = findGoal(own.data, ref.path);
+    if (!reach(own, s.id)) fail(400, `A goal of ${own.id} cannot link to a task in ${s.id}`);
+    const { goal: _, ...rest } = body;
+    const task = await createTask(user, s, rest);
+    await own.change(`Link a task to goal: ${short(g.title)}`, actor(user, {}), (tx, data) => linkTask(tx, data, g.path, `${s.id}:${task.id}`));
+    return task;
+  }
   const path = await s.change(`Add task: ${short(body.title)}`, actor(user, body), async (tx, data) => {
     const task = await addTask(tx, data, s, body, n);
-    if (body.goal) await linkTask(tx, data, String(body.goal), task);
+    if (body.goal) await linkTask(tx, data, ref.path, task);
     return task;
   });
   return taskOut(s, path);
@@ -105,6 +117,7 @@ export function taskRoutes({ route }: Router): void {
       return dest;
     });
     await from.change(`Move task to ${to.id}: ${short(root.title)}`, actor(user, body), (tx, data) => engine.deleteTask(tx, data, root.path));
+    await followToSpace(from, root.path, to, path).catch(e => console.error(`[${from.id}] links of goals: ${(e as Error).message}`));
     return { ...apiTask(to, taskAt(to.data, path)!), renamed: { from: `${from.id}/${root.path}`, to: `${to.id}/${path}` } };
   });
 }

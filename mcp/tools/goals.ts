@@ -2,6 +2,7 @@
 import { enc, q } from '../context.ts';
 import { REQUEST, S, STR_OR_NULL } from '../schema.ts';
 import { dateIn, dateOut, fail, prune } from '../shapes.ts';
+import { refTo } from '../../shared/ids.ts';
 import { GOAL_OPS, MARK_KINDS } from '../../shared/types.ts';
 import type { GoalCard, GoalDetail, GoalPeriod, GoalRecord, GoalRef, MarkKind, PlanOp } from '../../shared/types.ts';
 import type { McpContext } from '../context.ts';
@@ -16,7 +17,7 @@ const refOut = (r: GoalRef) => prune({ id: r.id, title: r.title, period: r.perio
 const recordOut = (r: GoalRecord) => prune({
   record: r.id, date: r.time ? `${r.date} ${r.time}` : r.date, kind: r.kind, text: r.text, occurrence: dateOut(r.occurrence),
   from: r.from === 'comment' ? undefined : r.from === 'goal' ? `a result of ${r.goal?.id}${r.goal?.label ? ` (${r.goal.label})` : ''}` : undefined,
-  task: r.task?.id, project: r.task?.project, by: r.author,
+  task: r.task && refTo('', r.task.space ?? '', r.task.id), project: r.task?.project, by: r.author ?? r.by,
 });
 const datesOut = (d: { from: string; to: string } | null) => (d ? `${d.from} to ${d.to}` : undefined);
 const cardOut = (g: GoalCard) => prune({
@@ -79,7 +80,7 @@ export function goalTools({ api, spaceFor, withRequest }: McpContext): Tool[] {
         type: 'object', properties: {
           space: SPACE, goal: S('string', 'The id of the goal to change; none: a new one.'), title: S('string', 'The goal, in the person\'s words.'),
           for: { type: ['array', 'null'], items: { type: 'string' }, description: 'The goals this one serves, by id: any larger ones, several if so. The whole list; null or [] clears.' },
-          links: { type: ['array', 'null'], items: { type: 'string' }, description: 'Ids of tasks and projects of this Space whose completions count as its progress ("projects/music"). The whole list; null or [] clears.' },
+          links: { type: ['array', 'null'], items: { type: 'string' }, description: 'Ids of tasks and projects whose completions count as its progress ("projects/music"). A goal in a Space of one person may link to the person\'s other Spaces: "<space>:projects/trips"; nobody there sees it. The whole list; null or [] clears.' },
           notes: STR_OR_NULL('Markdown.'),
           scale: S('string', 'New goal: week, month, season, year or life: put in its current period.'), period: S('string', 'New goal: instead of scale, a period that has not ended, by its id.'), ...REQUEST,
         }, required: ['space'],

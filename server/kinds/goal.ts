@@ -2,6 +2,7 @@
 // file says in which periods it is in focus. Its comments are its history, in the format tasks use.
 import { parseYaml, dumpYaml } from '../yaml.ts';
 import { commentsOut, multiline, names, parseComments, str, trimEnd, LINK_RE } from '../format.ts';
+import { splitRef } from '../../shared/ids.ts';
 import type { MarkKind } from '../../shared/types.ts';
 import type { GoalFile, Yaml, YamlMap } from '../types.ts';
 
@@ -20,10 +21,12 @@ export function parseGoal(text: string, path: string): GoalFile {
   const y = parseYaml(text);
   const extra: YamlMap = {};
   for (const [k, v] of Object.entries(y)) if (!GOAL_KEYS.includes(k)) extra[k] = v;
+  const titles: Record<string, string> = {};
+  for (const x of names(y.links)) for (const [, target = '', label] of x.matchAll(LINK_RE)) if (label && splitRef(target.trim()).space) titles[target.trim()] = label.slice(1).trim();
   return {
     path, title: str(y.title)?.trim() || goalName(path),
     for: names(y.for).map(x => goalName(goalPath(x))),
-    links: [...new Set(names(y.links).map(x => x.replace(LINK_RE, '$1').trim()))],
+    links: [...new Set(names(y.links).map(x => x.replace(LINK_RE, '$1').trim()))], titles,
     notes: trimEnd(str(y.notes)) || null, comments: parseComments(y.comments), extra,
   };
 }
@@ -31,7 +34,7 @@ export function parseGoal(text: string, path: string): GoalFile {
 export function serializeGoal(g: GoalFile): string {
   const out: Record<string, Yaml> = { title: g.title };
   if (g.for.length) out.for = g.for;
-  if (g.links.length) out.links = g.links.map(l => `[[${l}]]`);
+  if (g.links.length) out.links = g.links.map(l => `[[${l}${g.titles[l] ? `|${g.titles[l].replace(/[\]|\n]/g, ' ')}` : ''}]]`);
   for (const k of Object.keys(g.extra)) if (!(k in out)) out[k] = g.extra[k]!;
   if (g.notes) out.notes = multiline(g.notes);
   if (g.comments.length) out.comments = commentsOut(g.comments);
@@ -40,7 +43,7 @@ export function serializeGoal(g: GoalFile): string {
 
 // ---------- a comment as a record ----------
 const SIGN: Record<MarkKind, string> = { progress: '+ ', result: '★ ', note: '' };
-const TASK_LINK = /^\[\[((?:inbox|projects|archive)\/[^\]|\n]+?)(?:\|[^\]\n]*)?\]\]\s*/;
+const TASK_LINK = /^\[\[((?:[^\s:/[\]|]+:)?(?:inbox|projects|archive)\/[^\]|\n]+?)(?:\|[^\]\n]*)?\]\]\s*/;
 
 /** task: the comment stands for this task's own mark of the same day (a raised one). */
 export function readRecord(text: string): { kind: MarkKind; task: string | null; text: string } {
