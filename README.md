@@ -1,8 +1,29 @@
 # dodo
 
-A small self-hosted **personal (and family) secretary**: private git repos are the truth, GitHub issues are the inbox, and a clean, mobile-first web app is the view (inspired by classic task managers), with goals to look back on, family dashboards and an E Ink wall board. Why it is shaped this way: [docs/product.md](docs/product.md); the files: [docs/storage-format.md](docs/storage-format.md); all docs: [docs/](docs/README.md).
+A self-hosted **personal and family secretary**. You say what is on your mind, your own AI assistant sorts it, and everyone sees their day on a phone, a laptop or an E Ink board on the wall.
 
-TypeScript, run directly by Node (≥ 23.6, type stripping) with git. Two packages: `esbuild` bundles the web UI into `public/dist/` (the server does it on start) and `typescript` checks types (`npm test`).
+## Principles
+
+1. **You own your data.** It is plain files in git repos that belong to you, with their whole history. dodo is one way to see and change them. Without it, everything is still there and readable.
+2. **An agent-native text format.** One small text file per thing, named after it, that a person and an AI agent read equally well. dodo runs no AI model: your own assistant works through dodo's tools, with your rights, or on the files directly.
+3. **Don't duplicate.** Each fact is written once, and everything else links to it or is computed from it. A calendar event is not copied into a task, and a goal's progress comes from what you complete; you only write down what happened outside dodo.
+
+## A place for each kind of thing
+
+A classic todo app has one kind of record, and everything has to fit into it: the insurance, the piano practice, the dentist, the summer you hope for. The list grows, turns red and stops being read. dodo gives each kind of thing its own place and its own meaning of "done".
+
+- **Projects hold.** A project is a lasting place, like Home or Money. It says where a task belongs and has no end. What waits there is something to pick from, not a debt.
+- **Goals aim.** A goal says why things matter: this week, this month, this year, or in life. It contains nothing. It links to tasks, projects and calendar events wherever they are, and one task may count for several goals. When you move on, the goal ends and nothing is left hanging.
+- **Goals look back.** The page shows what happened for each goal, never a percentage or anything late. A check is progress and comes by itself from what you complete. A star is a milestone, and only you can say, in your own words, that you reached one.
+- **Efforts are encouraged, never punished.** Practice, sport and calling grandma are not tasks to finish. Skipping a day breaks nothing and leaves no red item.
+- **Pressure, not plans.** An item says what happens if it waits: a fixed time, a hard deadline, "about weekly", or nothing at all. When you mean to do it is a short plan for the week that is easy to change.
+- **Shared by choice.** A family shares a Space, and each person has their own. A private goal may count shared work, and the others never see the goal.
+
+The reasons in full: [docs/product.md](docs/product.md). The files: [docs/storage-format.md](docs/storage-format.md). All docs: [docs/](docs/README.md).
+
+## How it is built
+
+Private git repos are the truth, GitHub issues are the inbox, and a mobile-first web app is the view. It is TypeScript, run directly by Node (≥ 23.6, type stripping) with git. Two packages: `esbuild` bundles the web UI into `public/dist/` (the server does it on start) and `typescript` checks types (`npm test`).
 
 ## Quick start (local)
 

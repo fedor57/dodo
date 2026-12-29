@@ -8,7 +8,7 @@ export function projectTools({ api, withRequest, spaceFor, resolveProject }: Mcp
   return [
     {
       name: 'dodo_create_project',
-      description: 'Create a project (optionally inside another project) or add sections to an existing one.',
+      description: 'Create a project (optionally inside another project) or add sections to an existing one. A project is a lasting place for tasks, with no end: not for an outcome (a goal) or for work with several steps (a task with sub-tasks).',
       inputSchema: {
         type: 'object', properties: {
           space: S('string', 'Space id.'), name: S('string', 'Project name; if it exists, only the sections are added.'),

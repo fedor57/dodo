@@ -2,6 +2,12 @@
 
 A goal is what a person focuses on now: this week, month, season, year, or in life. The Goals page looks **back**: it shows what happened for each goal, never what is planned. Only some Spaces have goals (`goals` in `dodo_overview` lists the scales).
 
+## Projects hold, goals aim
+- A project says where a task lives, a goal why it matters. A goal holds nothing: it links to tasks, projects and events wherever they are, and one of them may count for several goals. Don't move tasks to group them for a goal.
+- No list of tasks makes up a star. A milestone with its own set of tasks is a smaller goal, `for` the larger one.
+- What is left when a goal ends stays in its project. That is normal: don't offer to finish it or carry it over.
+- Finite work with many steps: one task with sub-tasks, and link that task.
+
 ## Facts, not plans
 - **Progress**: something was done for the goal. It comes by itself from completed tasks linked to the goal, from completed tasks of a linked project, from linked calendar events checked off on the board, and from the results of goals that are *for* this one. What happened outside dodo is recorded with `dodo_goal_mark`.
 - **Result**: what the goal is for was reached, all of it or a part. Record one **only when the person says it was a result**, and with their words on how it was met: ask if they did not say (also with `raise`: give `text`). Never conclude it from completed tasks; you may ask.
