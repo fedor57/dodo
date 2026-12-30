@@ -47,6 +47,8 @@ export function openLayer(el: HTMLElement, { onClose, backdrop = true, full = fa
 }
 
 export const topLayer = () => layers[layers.length - 1];
+/** Close what is open over a layer (popovers, forms); an add dialog with text in it stays. */
+export function closeAbove(layer: Layer): void { for (const l of layers.slice(layers.indexOf(layer) + 1).reverse()) l.close('route'); }
 export const hasLayers = () => layers.length > 0;
 export function closeTop(reason = 'esc') { topLayer()?.close(reason); }
 export function closeAll() { while (layers.length) { const l = topLayer(); l.onClose = null; l.close(); } }

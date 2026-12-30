@@ -4,6 +4,7 @@ import { api, mutate } from './api.ts';
 import { esc } from './markup.ts';
 import { icon } from './icons.ts';
 import { toast, confirmDialog, datePicker, projectPicker, menu } from './pickers.ts';
+import { itemHref } from './address.ts';
 import { nextDueDate, ymd } from '../shared/dates.ts';
 import type { Task, TaskFields, TaskResult, Due, DueDate } from '../shared/types.ts';
 
@@ -115,7 +116,12 @@ export function taskMenu(anchor: Element, t: Task, { openDetail }: { openDetail?
 }
 
 export function copyLink(t: Task): void {
-  const link = `${location.origin}/#/task/${t.space}/${t.id}`;
+  copyAddress(itemHref('task', t.space, t.id));
+}
+
+/** Copy the link to a page or an open item. */
+export function copyAddress(hash = location.hash): void {
+  const link = `${location.origin}/${hash}`;
   navigator.clipboard?.writeText(link).then(() => toast('Link copied'), () => toast(link));
 }
 

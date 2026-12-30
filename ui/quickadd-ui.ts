@@ -218,8 +218,9 @@ export function openQuickAdd(defaults: QuickAddDefaults = {}): Layer | void {
   let force = false;
   let leaveTo: string | null = null; // a link in the list: go there once closed
   const layer = openLayer(box, {
-    onClose: () => {
+    onClose: reason => {
       if (!force && (input.value.trim() || tell.value.trim())) {
+        if (reason === 'route') return false; // Back closed what was under it: the text stays
         confirmDialog('Discard unsaved changes?', 'What you were writing will be lost.', { ok: 'Discard' }).then(ok => { if (ok) { force = true; layer.close(); } else { leaveTo = null; focusField(); } });
         return false;
       }

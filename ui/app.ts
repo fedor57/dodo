@@ -1,5 +1,5 @@
 // dodo web app: bootstrap, routing, event delegation, keyboard shortcuts, refresh.
-import { S, hooks, taskByKey, splitKey, currentKey, homeSpace, inboxOf, projectOf, spaceOf, writable, problemCount, afterRender } from './core.ts';
+import { S, hooks, tkey, taskByKey, splitKey, currentKey, homeSpace, inboxOf, projectOf, spaceOf, writable, problemCount, afterRender } from './core.ts';
 import { loadState } from './api.ts';
 import { esc } from './markup.ts';
 import { icon } from './icons.ts';
@@ -7,15 +7,16 @@ import { viewUpcoming, viewProject, viewSearch, viewProblems, rescheduleOverdue,
 import { showCompleted, openCompleted, reopenCompleted } from './completed.ts';
 import { viewPlan } from './plan.ts';
 import { viewGoals, goalAction } from './goals.ts';
-import { openGoal, closeGoal } from './goal-detail.ts';
-import { viewBoard, boardOf, viewWeek, viewReview, reviewItems, viewMessages, openEntry, openMessage, dismissMessage, messageDialog, canChangeMessage, fitDashboard, showAll } from './dashboard.ts';
+import { arriveAt, closeItems, dropAddress, itemHref, pageUnder } from './address.ts';
+import { openGoal } from './goal-detail.ts';
+import { viewBoard, boardOf, viewWeek, viewReview, reviewItems, viewMessages, openEntry, openEvent, openMessage, dismissMessage, messageDialog, canChangeMessage, fitDashboard, showAll } from './dashboard.ts';
 import { renderSidebar } from './sidebar.ts';
 import { viewSecretary, loadIssues, showIssue, openIssue, replyIssue, wakeAssistant, tickElapsed } from './secretary.ts';
 import { viewSettings, loadSettings, loadAssistant, connectAssistant, disconnectAssistant, copyPrompt, copyText } from './settings.ts';
 import { enableDrag } from './drag.ts';
 import { openQuickAdd } from './quickadd-ui.ts';
 import { openDetail, refreshDetail, projectDialog, projectMenu, sectionDialog, sectionMenu } from './detail.ts';
-import { completeTask, reopenTask, scheduleTask, taskMenu, moveTask } from './actions.ts';
+import { completeTask, reopenTask, scheduleTask, taskMenu, moveTask, copyAddress } from './actions.ts';
 import { closeTop, hasLayers, toast } from './pickers.ts';
 import { ymd } from '../shared/dates.ts';
 import type { View, Filter } from './core.ts';
@@ -25,8 +26,8 @@ import type { ApiError } from './api.ts';
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T | null;
 
 // ---------- routing ----------
-function parseHash(): View {
-  const [path, qs] = location.hash.replace(/^#\/?/, '').split('?');
+function parseHash(hash = location.hash): View {
+  const [path, qs] = hash.replace(/^#\/?/, '').split('?');
   const parts = path.split('/').map(decodeURIComponent);
   const params = Object.fromEntries(new URLSearchParams(qs || ''));
   switch (parts[0]) {
@@ -45,6 +46,7 @@ function parseHash(): View {
     case 'goals': return { name: 'goals', params: { ...params, ...(parts[1] ? { space: parts[1] } : {}) } };
     case 'goal': return { name: 'goal', params: { ...params, space: parts[1], id: `goals/${parts[2] ?? ''}` } };
     case 'plan': return { name: 'plan', params: { space: parts[1] } };
+    case 'event': case 'message': return { name: parts[0], params: { ...params, space: parts[1], id: parts.slice(2).join('/') } };
     case 'task': return { name: 'task', params: { space: parts[1], id: parts.slice(2).join('/') } };
     default: return { name: 'today', params };
   }
@@ -52,20 +54,15 @@ function parseHash(): View {
 
 function route() {
   const v = parseHash();
-  if (v.name === 'task') {
-    const t = taskByKey(currentKey(`${v.params.space}/${v.params.id}`));
-    if (!S.view.name || S.view.name === 'task') S.view = { name: 'today', params: {} };
-    render();
-    if (t) openDetail(t); else toast('Task not found', { error: true });
-    return;
-  }
-  if (v.name === 'goal') { // over the page; opened by its address: over the Goals page
-    if (!S.returnHash) { S.view = { name: 'goals', params: { space: v.params.space } }; S.returnHash = `#/goals/${encodeURIComponent(v.params.space)}`; render(); }
-    openGoal(v.params.space, v.params.id, { at: v.params.at, from: v.params.from, to: v.params.to, before: v.params.before, in: v.params.in });
-    return;
-  }
-  closeGoal();
-  S.returnHash = location.hash;
+  if (v.name === 'task' || v.name === 'goal' || v.name === 'event' || v.name === 'message') { openItem(v); return; }
+  closeItems();
+  const hash = location.hash || '#/today';
+  if (hash !== S.returnHash) showPage(hash, v);
+  else if (v.name === 'secretary' && v.params.open) showIssue(v.params.open);
+}
+
+function showPage(hash: string, v: View) {
+  S.returnHash = hash;
   S.view = v;
   document.body.classList.remove('drawer');
   if (v.name === 'secretary') { loadIssues(); loadAssistant(); }
@@ -73,6 +70,28 @@ function route() {
   render();
   $('main')!.scrollTop = 0;
   if (v.name === 'secretary' && v.params.open) showIssue(v.params.open);
+}
+
+/** An address of one item: its dialog, over the page it was opened from (ui/address.ts). */
+function openItem(v: Extract<View, { name: 'task' | 'goal' | 'event' | 'message' }>) {
+  const { space, id } = v.params;
+  const under = pageUnder({ goal: `#/goals/${encodeURIComponent(space)}`, message: '#/messages', task: '#/today', event: '#/today' }[v.name]);
+  const t = v.name === 'task' ? taskByKey(currentKey(`${space}/${id}`)) : undefined;
+  if (t && tkey(t) !== `${space}/${id}`) history.replaceState(history.state, '', itemHref('task', t.space, t.id)); // renamed since
+  const opened = arriveAt(!!t || v.name === 'goal');
+  if (under !== S.returnHash) showPage(under, parseHash(under));
+  if (opened) return;
+  switch (v.name) {
+    case 'task': if (t) openDetail(t); else void openCompleted(space, id); break;
+    case 'goal': openGoal(space, id, { at: v.params.at, from: v.params.from, to: v.params.to, before: v.params.before, in: v.params.in }); break;
+    case 'event': openEvent(space, id, v.params.day); break;
+    case 'message': {
+      const m = spaceOf(space)?.messages.find(x => x.id === id);
+      if (m && canChangeMessage(m)) { messageDialog(space, id); break; }
+      toast(m ? 'Only its author can change this message' : 'This message is not there any more');
+      dropAddress(location.hash);
+    }
+  }
 }
 
 function viewTitle() {
@@ -185,6 +204,9 @@ document.addEventListener('click', e => {
     case 'goal-periods': case 'goal-new': case 'goal-notes': case 'goal-keep': case 'goal-keep-all': case 'goal-done': goalAction(act, a); break;
     case 'fit-more': showAll(a); break;
     case 'theme': cycleTheme(); break;
+    case 'nav-back': history.back(); break;
+    case 'nav-forward': history.forward(); break;
+    case 'copy-address': copyAddress(); break;
     case 'open-drawer': document.body.classList.add('drawer'); break;
     case 'close-drawer': document.body.classList.remove('drawer'); break;
   }
@@ -194,6 +216,7 @@ document.addEventListener('input', e => {
   if ((e.target as HTMLElement).id === 'search-input') {
     const q = (e.target as HTMLInputElement).value;
     history.replaceState(null, '', '#/search' + (q ? '?q=' + encodeURIComponent(q) : ''));
+    S.returnHash = location.hash;
     S.view.params.q = q;
     render();
   }
@@ -291,6 +314,11 @@ setInterval(refresh, 15000);
 setInterval(() => { refreshIssues(); tickElapsed(); }, 1000);
 setInterval(() => { if (busy()) refresh(); }, 3000);
 addEventListener('hashchange', route);
+// The app window's Back and Forward are dim when there is nowhere to go, where the browser tells.
+const nav = (window as { navigation?: EventTarget & { canGoBack: boolean; canGoForward: boolean } }).navigation;
+const drawNav = () => { if (nav) { $<HTMLButtonElement>('nav-back')!.disabled = !nav.canGoBack; $<HTMLButtonElement>('nav-forward')!.disabled = !nav.canGoForward; } };
+nav?.addEventListener('currententrychange', drawNav);
+drawNav();
 let fitTimer = 0;
 addEventListener('resize', () => { window.clearTimeout(fitTimer); fitTimer = window.setTimeout(fitDashboard, 100); });
 // Re-render at midnight so "Today" moves on.
@@ -303,6 +331,9 @@ setInterval(() => {
 
 // ---------- boot ----------
 $('menu-btn')!.innerHTML = icon.menu();
+$('nav-back')!.innerHTML = icon.left(18);
+$('nav-forward')!.innerHTML = icon.right(18);
+$('nav-link')!.innerHTML = icon.link(16);
 $('fab')!.innerHTML = icon.plus(28);
 $('main')!.addEventListener('scroll', () => $('topbar')!.classList.toggle('scrolled', $('main')!.scrollTop > 40));
 enableDrag($('view')!);

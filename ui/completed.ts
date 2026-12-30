@@ -5,6 +5,7 @@ import { api, mutate } from './api.ts';
 import { esc, md, mdInline, hash } from './markup.ts';
 import { icon } from './icons.ts';
 import { el, openLayer, toast } from './pickers.ts';
+import { setAddress, dropAddress, itemHref } from './address.ts';
 import { openDetail } from './detail.ts';
 import { MON_LONG, MON_SHORT, addDays, fromYmd, ymd } from '../shared/dates.ts';
 import type { CompletedTasks, Task, TaskResult } from '../shared/types.ts';
@@ -80,8 +81,10 @@ export async function reopenCompleted(space: string, id: string): Promise<void> 
 export async function openCompleted(space: string, id: string): Promise<void> {
   const live = taskByKey(`${space}/${id}`);
   if (live) { openDetail(live); return; }
+  const href = itemHref('task', space, id), from = location.hash;
   let t: Task & { subtasks?: Task[] };
-  try { t = await api('GET', `/api/tasks/${enc(space)}/${enc(id)}`); } catch (e) { toast((e as Error).message, { error: true }); return; }
+  try { t = await api('GET', `/api/tasks/${enc(space)}/${enc(id)}`); } catch (e) { toast((e as Error).message, { error: true }); dropAddress(href); return; }
+  if (location.hash !== from) return; // gone elsewhere meanwhile
   const p = projectOf(space, t.projectId);
   const stamp = (s: string | null) => (s ? new Date(s).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '');
   const box = el(`<div class="modal dialog event-dialog archived-task">
@@ -92,6 +95,7 @@ export async function openCompleted(space: string, id: string): Promise<void> {
     ${t.comments.map(c => `<div class="comment"><span class="avatar">${esc((c.author || '?')[0])}</span><div><div class="c-head"><b>${esc(c.author || 'Unknown')}</b>${esc(c.postedAt)}</div><div class="c-text">${mdInline(c.text)}</div></div></div>`).join('')}
     <div class="dialog-foot">${writable(space) ? '<button class="btn secondary" data-r="reopen">Reopen</button>' : ''}<button class="btn primary" data-r="close">Close</button></div></div>`);
   const layer = openLayer(box);
+  setAddress(layer, href);
   box.querySelectorAll<HTMLElement>('[data-r=reopen]').forEach(b => { b.onclick = () => { layer.close(); void reopenCompleted(space, id); }; });
   box.querySelector<HTMLElement>('[data-r=close]')!.onclick = () => layer.close();
 }

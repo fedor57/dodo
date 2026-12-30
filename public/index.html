@@ -26,6 +26,11 @@
   <main id="main">
     <header id="topbar">
       <button class="icon-btn" id="menu-btn" data-action="open-drawer" aria-label="Menu"></button>
+      <span id="app-nav"><!-- in the installed app's window, which has no browser toolbar -->
+        <button class="icon-btn" id="nav-back" data-action="nav-back" title="Back" aria-label="Back"></button>
+        <button class="icon-btn" id="nav-forward" data-action="nav-forward" title="Forward" aria-label="Forward"></button>
+        <button class="icon-btn" id="nav-link" data-action="copy-address" title="Copy link" aria-label="Copy link"></button>
+      </span>
       <span id="topbar-title"></span>
       <span class="grow"></span>
       <span id="sync-status"></span>

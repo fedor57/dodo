@@ -10,9 +10,9 @@ export type SpaceMeta = Omit<SpaceState, 'projects' | 'sections' | 'tasks'>;
 // Route parameters (from the hash); list views may carry ?from= (Upcoming) or ?q= (Search).
 export interface ViewParams { space?: string; id?: string; from?: string; q?: string; [k: string]: string | undefined }
 export type View =
-  | { name: 'project' | 'task'; params: ViewParams & { space: string; id: string } }
+  | { name: 'project'; params: ViewParams & { space: string; id: string } }
   | { name: 'plan'; params: ViewParams & { space: string } }
-  | { name: 'goal'; params: ViewParams & { space: string; id: string } }
+  | { name: 'task' | 'goal' | 'event' | 'message'; params: ViewParams & { space: string; id: string } }
   | { name: 'today' | 'inbox' | 'upcoming' | 'search' | 'secretary' | 'problems' | 'review' | 'week' | 'messages' | 'settings' | 'goals'; params: ViewParams };
 
 export type Filter = 'all' | 'mine' | `space:${string}` | `person:${string}`;
@@ -26,7 +26,7 @@ export interface State {
   auth?: string;
   stateTag?: string;
   loadedAt?: number; // ms, last /api/state answer
-  returnHash?: string; // where closing a task opened by link goes back to
+  returnHash?: string; // the address of the page in view, also while a dialog over it has its own (ui/address.ts)
   spaces: SpaceMeta[]; projects: Project[]; sections: Section[]; tasks: Task[];
   view: View;
   filter: Filter;

@@ -5,6 +5,7 @@
   "id": "/",
   "start_url": "/#/today",
   "display": "standalone",
+  "display_override": ["window-controls-overlay"],
   "background_color": "#ffffff",
   "theme_color": "#1f7a6c",
   "icons": [

@@ -9,6 +9,7 @@ import { icon } from './icons.ts';
 import { el, menu, openLayer, toast } from './pickers.ts';
 import { completeTask, reopenTask } from './actions.ts';
 import { openDetail } from './detail.ts';
+import { setAddress, dropAddress, itemHref } from './address.ts';
 import { goalsField, goalsFieldOf, goalSpacesOf } from './goal-edit.ts';
 import { taskRow, group } from './views.ts';
 import { assembleDay, boardWho, concernsMember, forAll, detailOf, dueNow, type DaySpace, type DayEntry } from '../shared/day.ts';
@@ -363,20 +364,24 @@ export function openEntry(elt: HTMLElement): void {
   if (e.note) toast(e.note);
 }
 
-/** Open an event by its path, from a goal. */
-export function openEvent(space: string, path: string): void {
+/** Open an event by its path, from a goal or by its address. `day`: that occurrence, with its check
+ * circle when it is on the page. */
+export function openEvent(space: string, path: string, day?: string): void {
   const ev = spaceOf(space)?.events.find(x => x.path === path);
-  if (ev) eventDialog(space, ev); else toast('This event is not in the calendar any more');
+  if (!ev) { toast('This event is not in the calendar any more'); dropAddress(location.hash); return; }
+  const key = day && [...shown].find(([, e]) => e.space === space && e.event?.path === path && e.date === day)?.[0];
+  const elt = key && [...document.querySelectorAll<HTMLElement>('#view [data-entry]')].find(x => x.dataset.entry === key);
+  eventDialog(space, ev, elt ? { e: shown.get(key)!, elt } : undefined, day);
 }
 
 /** A calendar event: done / undo for the occurrence it was opened from (the circle; none when opened from a
  * goal), who it is for and a short name for boards (the whole series; the calendar sync keeps them), and
  * the goals it serves. Title, times and place come from the calendar and are changed there. */
-function eventDialog(space: string, ev: CalEvent, at?: { e: DayEntry; elt: HTMLElement }): void {
+function eventDialog(space: string, ev: CalEvent, at?: { e: DayEntry; elt: HTMLElement }, day?: string): void {
   const sp = spaceOf(space), ro = !writable(space), l = at?.e.line;
   const canSave = !ro || goalSpacesOf(space).some(s => writable(s.id));
   // The occurrence it was opened from, else the event's own first day.
-  const e = at?.e ?? { date: ev.start.slice(0, 10), time: ev.start.slice(11) || null, until: ev.end, done: false };
+  const e = at?.e ?? { date: day ?? ev.start.slice(0, 10), time: ev.start.slice(11) || null, until: ev.end, done: false };
   const freq = /FREQ=(\w+)/.exec(ev.repeat || '')?.[1];
   const when = [`${at ? dayName(e.date) : dayLabel(e.date)}${e.time ? ` ${e.time}` : ''}${e.until && e.until.length > 10 && e.until.slice(0, 10) === e.date ? `–${e.until.slice(11, 16)}` : ''}`,
     freq ? `repeats ${({ DAILY: 'daily', WEEKLY: 'weekly', MONTHLY: 'monthly', YEARLY: 'yearly' } as Record<string, string>)[freq] ?? freq.toLowerCase()}` : ''].filter(Boolean).join(' · ');
@@ -387,14 +392,14 @@ function eventDialog(space: string, ev: CalEvent, at?: { e: DayEntry; elt: HTMLE
     <div class="faint ev-facts">${esc(when)}${ev.location ? `<br>${esc(ev.location)}` : ''}<br>Calendar: ${esc(ev.calendar)}</div>
     <div class="field"><span>Who</span><div class="people">
       <button class="person-toggle${ev.who === 'all' ? ' on' : ''}" data-all ${ro ? 'disabled' : ''}>All</button>
-      ${(sp?.members ?? []).map(m => `<button class="person-toggle${on(m.email) ? ' on' : ''}" data-email="${esc(m.email)}" ${ro ? 'disabled' : ''}>${esc(m.name)}</button>`).join('')}</div>
-      <span class="faint">For the whole series. Nobody selected: not decided.</span></div>
+      ${(sp?.members ?? []).map(m => `<button class="person-toggle${on(m.email) ? ' on' : ''}" data-email="${esc(m.email)}" ${ro ? 'disabled' : ''}>${esc(m.name)}</button>`).join('')}</div></div>
     <label class="field"><span>Short name for boards</span><input type="text" name="name" maxlength="60" value="${esc(ev.name || '')}" placeholder="${esc(ev.title)}" ${ro ? 'disabled' : ''}></label>
     ${goalsField(space, 'Goals: a check on it is progress')}
     <div class="dialog-foot">${ev.url ? `<a class="btn secondary" href="${esc(ev.url)}" target="_blank" rel="noopener">Open in calendar</a>` : ''}
       ${l && writable(l.space) ? `<button class="btn secondary" data-r="unplan">Remove from the plan</button>` : ''}
       <span style="flex:1"></span><button class="btn secondary" data-r="cancel">Cancel</button>${canSave ? '<button class="btn primary" data-r="ok">Save</button>' : ''}</div></div>`);
   const layer = openLayer(box), goals = goalsFieldOf(box, space, ev.path);
+  setAddress(layer, itemHref('event', space, ev.path, at || day ? `day=${e.date}` : ''));
   const all = box.querySelector<HTMLElement>('[data-all]')!;
   const people = [...box.querySelectorAll<HTMLElement>('[data-email]')];
   all.onclick = () => { all.classList.toggle('on'); if (all.classList.contains('on')) people.forEach(b => b.classList.remove('on')); };
@@ -530,6 +535,7 @@ export function messageDialog(first?: string, id?: string): void {
       <span class="faint">A big notice over the whole board and a beep every 2 minutes, until someone taps Done.</span></div>
     <div class="dialog-foot">${old ? '<button class="btn danger" data-r="delete">Delete</button><span style="flex:1"></span>' : ''}<button class="btn secondary" data-r="cancel">Cancel</button><button class="btn primary" data-r="ok">${old ? 'Save' : 'Post'}</button></div></div>`);
   const layer = openLayer(box);
+  if (old) setAddress(layer, itemHref('message', space, old.id));
   const $ = <T extends HTMLElement>(sel: string) => box.querySelector<T>(sel)!;
   const input = $<HTMLInputElement>('input[name=text]');
   input.focus();

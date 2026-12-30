@@ -9,6 +9,7 @@ import { beforeStack, dayLabel, layoutLines, markIcon, markLine, star } from './
 import { formGoal, formHtml, startForm, stopForm } from './goal-form.ts';
 import { focusOps, goalHref, goalRefs as refs, goalsUrl, goalUrl, SCALE_NAME } from './goals.ts';
 import { goalDialog, linkButtons, linkPicker } from './goal-edit.ts';
+import { setAddress, isTopItem, closeQuietly } from './address.ts';
 import { openEvent } from './dashboard.ts';
 import { openCompleted } from './completed.ts';
 import { openQuickAdd } from './quickadd-ui.ts';
@@ -22,15 +23,15 @@ let open: Open | null = null;
 
 const tagNow = () => `${S.stateTag} ${todayStr()}`;
 
-export function closeGoal(): void { open?.layer.close('route'); }
+function closeGoal(): void { open?.layer.close(); }
 
 export function openGoal(space: string, id: string, show: Show): void {
+  if (open && !isTopItem(open.layer)) closeQuietly(open.layer); // under an open task
   if (!open) {
     const box = el('<div class="modal goal-dialog"></div>');
     const layer = openLayer(box, { full: true, onClose: () => {
       open = null;
       stopForm('open'); stopForm('edit');
-      if (location.hash.startsWith('#/goal/')) history.replaceState(null, '', S.returnHash || '#/goals');
     } });
     open = { space, id, show, scroll: true, data: null, tag: '', loading: false, layer, box };
     box.addEventListener('click', onClick);
@@ -38,6 +39,7 @@ export function openGoal(space: string, id: string, show: Show): void {
     if (open.id !== id || open.space !== space) { stopForm('open'); stopForm('edit'); open.data = null; }
     Object.assign(open, { space, id, show, scroll: true });
   }
+  setAddress(open.layer, location.hash); // always opened by its address
   void load();
 }
 
@@ -143,7 +145,7 @@ const patch = async (fields: GoalFields): Promise<void> => {
   if (open !== x) return;
   if (g.id !== x.id) { // renamed: its address too
     x.id = g.id;
-    history.replaceState(null, '', goalHref(x.space, g.id));
+    setAddress(x.layer, goalHref(x.space, g.id), true);
   }
   x.show = {};
   set(g);

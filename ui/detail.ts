@@ -1,6 +1,6 @@
 // Task detail (modal on desktop, full screen on mobile) and project / section dialogs.
 import {
-  S, enc, occurrenceLabel, currentKey, tkey, taskByKey, childrenOf, projectOf, sectionOf, spaceOf, writable, fmtDate, dateTone, named, treeOf, remindable, remindLabel,
+  S, enc, occurrenceLabel, currentKey, splitKey, tkey, taskByKey, childrenOf, projectOf, sectionOf, spaceOf, writable, fmtDate, dateTone, named, treeOf, remindable, remindLabel,
 } from './core.ts';
 import { api, mutate } from './api.ts';
 import { esc, md, mdInline, priorityColor, colorOf, SIZE_NAMES } from './markup.ts';
@@ -12,6 +12,7 @@ import { updateTask, completeTask, reopenTask, tickAgain, deleteTask, moveTask, 
 import { taskRow } from './views.ts';
 import { goalDialog, goalMenu, goalsField, goalsFieldOf, goalSpacesOf, goalsProp, goalsServed, setGoalLink } from './goal-edit.ts';
 import { refTo } from '../shared/ids.ts';
+import { setAddress, isTopItem, closeQuietly, itemHref } from './address.ts';
 import type { Layer } from './pickers.ts';
 import type { Task, Project, Section, Renamed, Size } from '../shared/types.ts';
 
@@ -20,18 +21,21 @@ import type { Task, Project, Section, Renamed, Size } from '../shared/types.ts';
 // undoes it) instead of completing the next one.
 let current: { key: string; layer: Layer; box: HTMLElement; draw: () => void; instance: { key: string; due: string | null } | null; ticksOpen: boolean } | null = null;
 
+const hrefOf = (key: string) => { const [space, id] = splitKey(key); return itemHref('task', space, id); };
+
 export function openDetail(t: Task): void {
-  if (current) { current.key = tkey(t); current.draw(); return; }
+  if (current && !isTopItem(current.layer)) closeQuietly(current.layer); // under an open goal
+  if (current) { current.key = tkey(t); setAddress(current.layer, hrefOf(current.key)); current.draw(); return; }
   const box = el('<div class="modal detail"></div>');
   const layer = openLayer(box, {
     full: true,
     onClose: () => {
       flushEdits();
       current = null;
-      if (location.hash.startsWith('#/task/')) history.replaceState(null, '', S.returnHash || '#/today');
     },
   });
   current = { key: tkey(t), layer, box, draw: () => draw(), instance: null, ticksOpen: false };
+  setAddress(layer, hrefOf(current.key));
   const flushEdits = () => box.querySelectorAll('[data-save]').forEach(x => x.dispatchEvent(new Event('change')));
 
   function draw(): void {
@@ -39,10 +43,10 @@ export function openDetail(t: Task): void {
     const cur = current; // for the handlers below (they only run while this detail is open)
     if (!taskByKey(current.key) && taskByKey(currentKey(current.key))) { // renamed or moved
       current.key = currentKey(current.key);
-      if (location.hash.startsWith('#/task/')) history.replaceState(null, '', `#/task/${current.key}`);
     }
     const t = taskByKey(current.key);
     if (!t) { layer.close(); return; }
+    setAddress(layer, hrefOf(current.key), true); // renamed, or on to another task
     if (current.instance?.key !== current.key) { current.instance = { key: current.key, due: t.due?.date ?? null }; current.ticksOpen = false; }
     const instance = current.instance.due;
     const movedOn = !!(t.due?.recurring && instance && t.due.date > instance);

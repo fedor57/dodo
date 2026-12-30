@@ -116,7 +116,7 @@ svg { flex: none; }
 #topbar { position: sticky; top: 0; z-index: 5; height: var(--topbar-h); display: flex; align-items: center; gap: 8px; padding: 0 16px; background: var(--bg); }
 #topbar-title { font-weight: 600; font-size: 15px; opacity: 0; transition: opacity .15s; }
 #topbar.scrolled #topbar-title { opacity: 1; }
-#menu-btn { display: none; }
+#menu-btn, #app-nav { display: none; }
 #sync-status { font-size: 12px; color: var(--text3); }
 #sync-status.error { color: var(--d-overdue); cursor: help; }
 #sync-status a { color: inherit; text-decoration: none; }
@@ -755,3 +755,29 @@ button.r-text:hover { text-decoration: underline; text-decoration-color: var(--b
   .mf-links { flex-wrap: wrap; }
   .mf-links .quiet-link { min-height: 32px; }
 }
+
+/* ---------- the installed app's window ---------- */
+/* No browser toolbar there: the top strip goes across the window, over the dialogs too, with Back,
+   Forward and Copy link. Phones have gestures for that and keep the page's own strip. */
+@media (display-mode: standalone) and (min-width: 768px), (display-mode: window-controls-overlay) {
+  :root { --bar-h: 36px; }
+  #app { padding-top: var(--bar-h); }
+  #main { --topbar-h: 0px; }
+  #topbar { position: fixed; z-index: 55; top: 0; left: 0; right: 0; height: var(--bar-h); padding: 0 16px 0 10px; background: var(--sidebar); border-bottom: 1px solid var(--divider); }
+  #app-nav { display: flex; gap: 2px; margin-right: 8px; }
+  #app-nav .icon-btn:disabled { opacity: .35; background: none; cursor: default; }
+  #view { padding-top: 12px; }
+  .overlay { top: var(--bar-h); }
+  #sidebar { top: var(--bar-h); }
+}
+/* The strip is the title bar (desktop Chrome and Edge, once turned on in the window): in the theme color,
+   as the browser paints the part with the window buttons. */
+@media (display-mode: window-controls-overlay) {
+  :root { --bar-h: env(titlebar-area-height, 36px); }
+  #topbar { --bar-text: #ffffff; padding-left: calc(env(titlebar-area-x, 0px) + 8px); padding-right: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw) + 12px);
+    background: #1f7a6c; color: var(--bar-text); border-bottom: 0; -webkit-app-region: drag; app-region: drag; }
+  #topbar button, #topbar a { -webkit-app-region: no-drag; app-region: no-drag; }
+  #topbar .icon-btn, #topbar #sync-status { color: var(--bar-text); }
+  #topbar .icon-btn:hover:not(:disabled) { background: rgb(255 255 255 / .18); }
+}
+@media (display-mode: window-controls-overlay) and (prefers-color-scheme: dark) { #topbar { background: #191b1e; } }
