@@ -393,8 +393,8 @@ export interface PlanOp {
 }
 
 // ---------- goals ----------
-/** What a record of a goal says: something was done for it (a check), what it is for was reached, all
- * or a part (a star), or a note without a mark. */
+/** What a record of a goal says: something was done for it (a check), a result was reached (a star), or a
+ * note without a mark. A result can also be named in advance (an empty star): GoalDetail.results. */
 export const MARK_KINDS = ['progress', 'result', 'note'] as const;
 export type MarkKind = typeof MARK_KINDS[number];
 
@@ -421,7 +421,7 @@ export interface GoalTab {
   count: number;
 }
 
-/** One line of a goal's history: a comment, or a fact found elsewhere (a task or a calendar event
+/** One line of a goal's history: written in it, or a fact found elsewhere (a task or a calendar event
  * done, a result of a goal that is for this one). */
 export interface GoalRecord {
   /** its time ("2027-01-10T21:00", or the date alone), with "~<what it came from>" or a number
@@ -432,12 +432,12 @@ export interface GoalRecord {
   /** "HH:MM" */
   time: string | null;
   text: string;
-  from: 'comment' | 'task' | 'event' | 'goal';
-  /** a comment's */
+  from: 'written' | 'task' | 'event' | 'goal';
+  /** a note's */
   author?: string;
-  /** a comment the signed-in person may change */
+  /** a written one that the signed-in person may change */
   own?: true;
-  /** the task it came from, or a raised one: a comment that stands for the task's own mark */
+  /** the task it came from, or a raised one: a written result that stands for the task's own mark */
   task?: { id: string; projectId: string; project: string; /** when it is in another Space */ space?: string };
   /** the calendar event it came from (its path), or a raised one */
   event?: { id: string; /** when it is in another Space */ space?: string };
@@ -512,7 +512,11 @@ export interface GoalsPage {
 
 /** GET /api/goals/:space/:id: an open goal */
 export interface GoalDetail extends GoalCard {
-  notes: string | null;
+  /** what it looks like when it is so */
+  vision: string | null;
+  /** its results: those named in advance and not reached yet (date null) in their order, then the reached ones, the last
+   * first (also in the history). id: a record's */
+  results: { id: string; text: string; date: Ymd | null }[];
   scale: PeriodKind | null;
   /** the period its line shows: the current one, else the last it was in focus in */
   period: string | null;
@@ -537,11 +541,12 @@ export interface GoalFields {
   for?: string[];
   /** paths of tasks, projects and calendar events; "<space>:<path>" for another Space (only from a Space of one person) */
   links?: string[];
-  notes?: string | null;
+  vision?: string | null;
 }
 
-/** A record as a client writes it. at: a past day, or a day with a time ("YYYY-MM-DD HH:MM"). */
-export interface MarkFields { kind?: MarkKind; text?: string; at?: string }
+/** A record as a client writes it. at: a past day, or a day with a time ("YYYY-MM-DD HH:MM"), or "now"; null: a
+ * result not reached yet. */
+export interface MarkFields { kind?: MarkKind; text?: string; at?: string | null }
 
 /** A board (docs/storage-format.md, Boards): a view over Spaces. It names the Spaces it shows
  * (pull); a Space does not know which boards show it. */

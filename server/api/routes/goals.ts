@@ -19,12 +19,12 @@ function goalFields(body: Body): goals.GoalPatch {
   if ('title' in body) f.title = oneLine(body.title ?? '', 'title', 500);
   if ('for' in body) f.for = listOf(body.for, 'for');
   if ('links' in body) f.links = listOf(body.links, 'links');
-  if ('notes' in body) f.notes = limit(String(body.notes ?? ''), 100000, 'notes').trim() || null;
+  if ('vision' in body) f.vision = limit(String(body.vision ?? ''), 100000, 'vision').trim() || null;
   return f;
 }
 const kindOf = (v: unknown): MarkKind | undefined => (v == null ? undefined : MARK_KINDS.find(k => k === v) ?? fail(400, `kind must be one of ${MARK_KINDS.join(', ')}`));
 const markFields = (body: Body) => ({
-  kind: kindOf(body.kind), text: body.text == null ? undefined : requiredText(body.text, 'text', 20000), at: body.at == null ? undefined : String(body.at),
+  kind: kindOf(body.kind), text: body.text == null ? undefined : requiredText(body.text, 'text', 20000), at: body.at == null ? body.at : String(body.at),
 });
 
 export function goalRoutes({ route }: Router): void {
@@ -78,7 +78,7 @@ export function goalRoutes({ route }: Router): void {
   route('POST', '/api/goals/:space/:id/marks', async ({ user, params, body }) => {
     const s = access(user, params.space, true);
     const g = goals.findGoal(s.data, params.id!), f = markFields(body), raise = body.raise == null ? undefined : String(body.raise);
-    const kind = f.kind ?? (raise ? 'result' : 'progress');
+    const kind = f.kind ?? (raise || f.at === null ? 'result' : 'progress');
     const path = await s.change(`Goal ${kind}: ${short(g.title)}`, actor(user, body), (tx, data) => goals.addMark(tx, data, g.path, { ...f, kind, raise, author: user.name }, nowStamp(data)));
     return goals.goalOut(s, path, user.name);
   });

@@ -107,6 +107,17 @@ export interface PlanFile {
   extra: YamlMap;
 }
 
+/** Something done for a goal (✓), or a result: reached (★) or named in advance (☆, open, no date). */
+export interface GoalItem {
+  /** "YYYY-MM-DD" or "YYYY-MM-DD HH:MM"; '' when open, or not known */
+  at: string;
+  kind: 'progress' | 'result';
+  open: boolean;
+  /** stands for the own mark of this task or calendar event of the same day (a raised one) */
+  task: string | null;
+  text: string;
+}
+
 /** goals/<name>.yaml: what a goal is (which period it is in focus in: the plan files) */
 export interface GoalFile {
   /** "goals/<name>" */
@@ -118,8 +129,11 @@ export interface GoalFile {
   links: string[];
   /** link to another Space -> the title it had when last seen */
   titles: Record<string, string>;
-  notes: string | null;
-  /** its history: "+ ..." is progress, "★ ..." a result, anything else a note */
+  /** what it looks like when it is so */
+  vision: string | null;
+  /** `results` and `progress`: what happened, by time, then the results not reached yet */
+  items: GoalItem[];
+  /** thoughts; they never count */
   comments: TaskComment[];
   extra: YamlMap;
 }

@@ -25,7 +25,7 @@ export function follow(s: Space, ref: string): Target | null {
 
 /** The version of everything a goal's history is read from. */
 export function readVersion(s: Space): string {
-  const cross = [...s.data.goals.values()].some(g => g.links.some(l => splitRef(l).space) || g.comments.some(c => /\[\[[^\s:/[\]|]+:/.test(c.text)));
+  const cross = [...s.data.goals.values()].some(g => g.links.some(l => splitRef(l).space) || g.items.some(i => !!i.task && !!splitRef(i.task).space));
   return [s.version, ...(cross ? s.others.filter(o => reach(s, o.id)).map(o => `${o.id}:${o.version}`) : [])].join(' ');
 }
 

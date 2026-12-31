@@ -99,7 +99,7 @@ function season(space: string, g: GoalCard): string {
     return `<div class="g-from">${beforeStack(n, esc(goalHref(space, g.id, `at=${enc(marks.at(-1)!.id)}`)))}${goal ? `<a href="${esc(goalHref(space, goal.id))}">${esc(goal.title)}</a>${goal.label ? `<span class="faint">${esc(goal.label)}</span>` : ''}` : `<span>${mdInline(marks.at(-1)!.text, { links: false })}</span><span class="faint">${esc(dayLabel(marks.at(-1)!.date))}</span>`}</div>`;
   });
   return `<div class="g-season"><div class="faint">${esc(x.label)}${rows.length ? '' : ': nothing yet'}</div>${rows.join('')}
-    ${x.quiet.length ? `<div class="g-last">No results yet: ${x.quiet.map(q => `<a href="${esc(goalHref(space, q.id))}">${esc(q.title)}</a>`).join(', ')}</div>` : ''}</div>`;
+    ${x.quiet.length ? `<div class="g-last">No results yet: ${goalRefs(space, x.quiet)}</div>` : ''}</div>`;
 }
 
 /** The periods a goal can be put in: of each scale in use the current one and the next, then life. */

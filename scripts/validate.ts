@@ -189,6 +189,7 @@ export function validateSpace(dir: string, { fix = false }: { fix?: boolean } = 
       const text = read(file), raw = asMap(parseYaml(text));
       for (const x of check(S.goal, raw)) error(`${file} ${x}`);
       const g = parseGoal(text, rel);
+      if (raw.notes != null) error(`${file}: notes: a goal has a vision, not notes (the app does not show them)`);
       if (!SAFE_NAME.test(name)) error(`${file}: unsupported characters in the file name (use letters, digits and "-"); the app skips it`);
       if (raw.title == null) warn(`${file}: no title (the file name is used)`);
       else if (!new RegExp(`^${slugify(g.title, 'goal')}(-\\d+)?$`).test(name)) warn(`${file}: file name does not match the title (expected ${slugify(g.title, 'goal')}.yaml)`);

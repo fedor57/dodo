@@ -24,8 +24,8 @@ export const chipHtml = (html: string, label: string, i: number, k: string): str
 /** A link's title, with its Space when that is another one. */
 const linkLabel = (l: Linked): string => { const { space } = splitRef(l.path); return space ? `${l.title} · ${spaceOf(space)?.name ?? space}` : l.title; };
 
-/** Title, period (of a new one), what it is for, its links and notes, saved together. */
-export function goalDialog(space: string, g: GoalDetail | null, { period, links = [], onSave }: NewGoal & { onSave?: (f: GoalFields) => Promise<unknown> } = {}): void {
+/** Title, vision, period (of a new one), what it is for and its links, saved together. */
+export function goalDialog(space: string, g: GoalDetail | null, { period, links = [], onSave, focus = 'title' }: NewGoal & { onSave?: (f: GoalFields) => Promise<unknown>; focus?: 'title' | 'vision' } = {}): void {
   const all = goalsOf(space).filter(x => x.id !== g?.id);
   const st = { for: g?.for.map(f => f.id) ?? [], links: g?.links.map(l => ({ path: l.path, title: l.title })) ?? links };
   const periods = openPeriods(space);
@@ -34,10 +34,10 @@ export function goalDialog(space: string, g: GoalDetail | null, { period, links 
   const option = (p: typeof periods[number]) => `<option value="${esc(p.period)}"${p.period === chosen ? ' selected' : ''}>${esc(p.period === 'life' ? 'Life, no end' : p.kind === 'life' ? p.label : `${SCALE_NAME[p.kind]}: ${p.label}`)}</option>`;
   const box = el(`<div class="modal dialog goal-edit"><h2>${g ? 'Edit goal' : 'Add a goal'}</h2>
     <label class="field"><span>Goal</span><input type="text" data-k="title" maxlength="500" autocomplete="off" value="${esc(g?.title ?? '')}"></label>
+    <label class="field"><span>Vision</span><textarea data-k="vision" rows="3" placeholder="What does it look like when it's so?">${esc(g?.vision ?? '')}</textarea></label>
     ${g ? '' : `<div class="g-again" data-k="again"></div><label class="field"><span>Period</span><select data-k="period">${periods.map(option).join('')}</select></label>`}
     <div class="field"><span>For a larger goal</span><div class="chips-row" data-k="for"></div></div>
     <div class="field"><span>Linked projects, tasks and events: completing them is progress</span><div class="chips-row" data-k="links"></div></div>
-    <label class="field"><span>Notes</span><textarea data-k="notes" rows="3" placeholder="How will you know it is met?">${esc(g?.notes ?? '')}</textarea></label>
     <div class="dialog-foot"><button class="btn secondary" data-k="cancel">Cancel</button><button class="btn primary" data-k="save">${g ? 'Save' : 'Add'}</button></div></div>`);
   const layer = openLayer(box);
   const q = <T extends HTMLElement>(k: string) => box.querySelector<T>(`[data-k=${k}]`)!;
@@ -71,7 +71,7 @@ export function goalDialog(space: string, g: GoalDetail | null, { period, links 
     if (busy) return;
     busy = true;
     try {
-      const f = { title: name, for: st.for, links: st.links.map(l => l.path), notes: q<HTMLTextAreaElement>('notes').value.trim() || null };
+      const f = { title: name, for: st.for, links: st.links.map(l => l.path), vision: q<HTMLTextAreaElement>('vision').value.trim() || null };
       if (g) await onSave?.(f);
       else {
         const p = when();
@@ -84,8 +84,9 @@ export function goalDialog(space: string, g: GoalDetail | null, { period, links 
   q('cancel').onclick = () => layer.close();
   q('save').onclick = () => quiet(save());
   title.onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); quiet(save()); } };
-  title.focus();
-  title.setSelectionRange(title.value.length, title.value.length);
+  const first = focus === 'vision' ? q<HTMLTextAreaElement>('vision') : title;
+  first.focus();
+  first.setSelectionRange(first.value.length, first.value.length);
 }
 
 /** The notes on a period. */

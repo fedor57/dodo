@@ -5,8 +5,8 @@ import { api, mutate } from './api.ts';
 import { esc, hash, md, mdInline } from './markup.ts';
 import { icon } from './icons.ts';
 import { confirmDialog, el, menu, openLayer, toast, type Layer, type MenuItem } from './pickers.ts';
-import { beforeStack, dayLabel, layoutLines, markIcon, markLine, star } from './goal-marks.ts';
-import { formGoal, formHtml, startForm, stopForm } from './goal-form.ts';
+import { beforeStack, dayLabel, layoutLines, markIcon, markLine, openStar, star } from './goal-marks.ts';
+import { formGoal, formHtml, startForm, stopForm, type FormRecord } from './goal-form.ts';
 import { focusOps, goalHref, goalRefs as refs, goalsUrl, goalUrl, SCALE_NAME } from './goals.ts';
 import { goalDialog, linkButtons, linkPicker } from './goal-edit.ts';
 import { setAddress, isTopItem, closeQuietly } from './address.ts';
@@ -79,10 +79,20 @@ const sourceOf = (g: GoalDetail, r: GoalRecord): string => (r.from === 'goal' ? 
   : r.event ? `<span class="src">event${r.event.space ? ` in ${esc(spaceOf(r.event.space)?.name ?? r.event.space)}` : ''}${r.by ? `, ${esc(r.by)}` : ''}</span>`
   : r.task ? `<span class="src">${g.links.some(l => l.path === refTo(g.space, r.task!.space ?? g.space, r.task!.id)) ? 'task' : esc(r.task.project)}${r.task.space ? ` in ${esc(spaceOf(r.task.space)?.name ?? r.task.space)}` : ''}${r.by ? `, ${esc(r.by)}` : ''}</span>` : '');
 
+/** What the goal aims for, reached or not: a list of its own, since most of the history is progress. A tap on an
+ * empty star asks how it was met. */
+function resultRow(g: GoalDetail, r: GoalDetail['results'][number], ro: boolean): string {
+  if (open && formGoal('edit') === `${open.space}/${g.id} results ${r.id}`) return `<div class="g-rec editing">${formHtml('edit')}</div>`;
+  const mark = r.date ? star(20) : openStar(20), text = mdInline(r.text, { links: ro });
+  return `<div class="g-rec${r.date ? ' result' : ''}" data-result="${esc(r.id)}">${ro ? `<span class="r-mark">${mark}</span><div class="r-text">${text}</div>`
+    : `<button class="r-mark" data-g="${r.date ? 'result' : 'reach'}" title="${r.date ? 'Reached' : 'Reached?'}">${mark}</button><button class="r-text" data-g="result">${text}</button>`}
+    ${r.date ? `<span class="r-side">${esc(dayLabel(r.date))}</span>` : ''}</div>`;
+}
+
 function recordRow(g: GoalDetail, r: GoalRecord, ro: boolean, hl: Set<string>): string {
   const editing = !!open && formGoal('edit') === `${open.space}/${g.id} ${r.id}`;
-  if (editing && r.from === 'comment') return `<div class="g-rec editing">${formHtml('edit')}</div>`;
-  const tap = r.from === 'comment' ? r.own && !ro : true;
+  if (editing && r.from === 'written') return `<div class="g-rec editing">${formHtml('edit')}</div>`;
+  const tap = r.from === 'written' ? r.own && !ro : true;
   return `<div class="g-rec ${r.kind}${hl.has(r.id) ? ' hl' : ''}" data-record="${esc(r.id)}"><span class="r-mark">${markIcon(r.kind, 20)}</span>
     ${tap ? `<button class="r-text" data-g="record">` : '<div class="r-text">'}${mdInline(r.text, { links: !tap })}${tap ? '</button>' : '</div>'}
     <span class="r-side">${(r.from === 'task' || r.from === 'event') && !ro && !editing ? '<button class="quiet-link r-raise" data-g="raise" title="More than progress: say what was reached">A result…</button>' : ''}${sourceOf(g, r)}${sourceOf(g, r) ? ' · ' : ''}${esc(dayLabel(r.date))}${r.occurrence ? `, for ${esc(occurrenceLabel(r.occurrence))}` : ''}</span></div>${editing ? `<div class="g-rec editing">${formHtml('edit')}</div>` : ''}`;
@@ -119,10 +129,12 @@ function draw(): void {
       ${ro ? '' : `<button class="icon-btn" data-g="more" title="More" aria-label="More">${icon.more()}</button>`}<button class="icon-btn" data-g="close" title="Close" aria-label="Close">${icon.close()}</button></div>
     <h2>${mdInline(g.title)}</h2>
     ${g.for.length ? `<div class="g-for">→ ${refs(space, g.for)}</div>` : ''}
-    ${g.notes ? `<div class="md g-notes">${md(g.notes)}</div>` : ''}
+    ${g.vision ? `<h3>Vision</h3><div class="md g-vision">${md(g.vision)}</div>` : ''}
+    ${g.results.length ? `<h3>Results</h3>${g.results.map(r => resultRow(g, r, ro)).join('')}` : ''}
+    ${ro ? '' : formGoal('open') === `${space}/${g.id} results` ? formHtml('open') : `<div class="g-add">${g.vision ? '' : '<button class="quiet-link" data-g="vision">Add vision…</button>'}<button class="quiet-link" data-g="new-result">Add result…</button></div>`}
     ${g.dates && g.marks.length ? `<div class="g-line">${beforeStack(g.before, href(`before=${g.dates.from}`))}${markLine(`open ${g.id}`, { ...g.dates, marks: g.marks, href })}</div>` : ''}
     <div class="g-total">${g.total.result ? `${star(15)} ${g.total.result} ` : ''}${g.total.progress ? `${markIcon('progress', 15)} ${g.total.progress} ` : ''}${since ? `since ${esc(since)}` : 'Nothing yet'}</div>
-    ${ro ? '' : formGoal('open') ? formHtml('open') : '<button class="text-link" data-g="new">Record progress…</button>'}
+    ${ro ? '' : formGoal('open') === `${space}/${g.id}` ? formHtml('open') : '<button class="text-link" data-g="new">Record progress…</button>'}
     <div class="g-history">${g.history.map(h => `<h3>${esc(h.label)}</h3>${h.records.map(r => recordRow(g, r, ro, hl)).join('')}`).join('')}</div>
     <dl class="g-links">
       ${g.links.length || !ro ? `<dt>Linked</dt><dd>${g.links.map(link).join(' · ')}${ro ? '' : `<span class="add-links">${linkButtons(space, 'quiet-link', 'data-g="link"')}</span>`}</dd>` : ''}
@@ -156,7 +168,22 @@ function onClick(e: Event): void {
   const b = (e.target as Element).closest<HTMLElement>('[data-g]'), x = open, g = x?.data;
   if (!b || !x || !g) return;
   const record = () => g.history.flatMap(h => h.records).find(r => r.id === b.closest<HTMLElement>('[data-record]')!.dataset.record)!;
+  const result = (reached?: boolean) => {
+    const id = b.closest<HTMLElement>('[data-result]')!.dataset.result!, r = g.results.find(x => x.id === id)!;
+    const rec: FormRecord = g.history.flatMap(h => h.records).find(x => x.id === id) ?? { ...r, kind: 'result' };
+    startForm('edit', { key: `${x.space}/${g.id} results ${id}`, space: x.space, goal: g.id, record: rec, reached: reached ?? !!r.date, onDone: n => { if (n) set(n); else draw(); } });
+    draw();
+    document.getElementById('mark-edit')?.focus();
+  };
   switch (b.dataset.g) {
+    case 'result': result(); break;
+    case 'reach': result(true); break;
+    case 'new-result':
+      startForm('open', { key: `${x.space}/${g.id} results`, space: x.space, goal: g.id, reached: false, onDone: n => { if (n) set(n); else draw(); } });
+      draw();
+      document.getElementById('mark-open')?.focus();
+      break;
+    case 'vision': goalDialog(x.space, g, { onSave: patch, focus: 'vision' }); break;
     case 'close': x.layer.close(); break;
     case 'new': newForm(x.space, g.id); break;
     case 'task': void openCompleted(b.dataset.space!, b.dataset.id!); break;

@@ -10,6 +10,8 @@ const SIZE = 24; // a circle and a star, px
 const STEP = 13; // how much of an overlapped circle shows
 
 export const star = (size = SIZE): string => `<span class="star-mark" style="--size:${size}px" role="img" aria-label="Result">${icon.starFull(size)}</span>`;
+/** A result not reached yet. */
+export const openStar = (size = SIZE): string => `<span class="star-mark open" style="--size:${size}px" role="img" aria-label="Not reached yet">${icon.star(size)}</span>`;
 export const markIcon = (kind: MarkKind, size = SIZE): string => (kind === 'progress' ? doneMark(size) : kind === 'result' ? star(size) : '<span class="note-mark" role="img" aria-label="Note"></span>');
 
 export const dayLabel = (date: string): string => {

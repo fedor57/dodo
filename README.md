@@ -14,7 +14,8 @@ A classic todo app has one kind of record, and everything has to fit into it: th
 
 - **Projects hold.** A project is a lasting place, like Home or Money. It says where a task belongs and has no end. What waits there is something to pick from, not a debt.
 - **Goals aim.** A goal says why things matter: this week, this month, this year, or in life. It contains nothing. It links to tasks, projects and calendar events wherever they are, and one task may count for several goals. When you move on, the goal ends and nothing is left hanging.
-- **Goals look back.** The page shows what happened for each goal, never a percentage or anything late. A check is progress and comes by itself from what you complete. A star is a milestone, and only you can say, in your own words, that you reached one.
+- **Goals look back.** The page shows what happened for each goal, never a percentage or anything late. A check is progress and comes by itself from what you complete. A star is a result, and only you can say, in your own words, that you reached one. You can name it in advance as an empty star.
+- **A goal is a direction, not a checklist.** Everything is created twice, first in the mind: the vision says what it looks like when it's so. The steps are yours; the result happens.
 - **Efforts are encouraged, never punished.** Practice, sport and calling grandma are not tasks to finish. Skipping a day breaks nothing and leaves no red item.
 - **Pressure, not plans.** An item says what happens if it waits: a fixed time, a hard deadline, "about weekly", or nothing at all. When you mean to do it is a short plan for the week that is easy to change.
 - **Shared by choice.** A family shares a Space, and each person has their own. A private goal may count shared work, and the others never see the goal.

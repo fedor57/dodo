@@ -116,7 +116,7 @@ test('who may link: only a Space of one person, only to Spaces that person is in
   const members = family.data.space.members;
   family.data.space.members = members.filter(m => m.name !== 'Alex'); family.version++;
   assert.deepEqual([await marks(), (await open()).links.map(l => [l.kind, l.title])], [[], [['missing', 'Trips']]]);
-  await own.change('edit', alex, (tx, d) => goals.updateGoal(tx, d, 'sekret', { notes: 'Still here' }, '2027-02-10 12:00'));
+  await own.change('edit', alex, (tx, d) => goals.updateGoal(tx, d, 'sekret', { vision: 'Still here' }, '2027-02-10 12:00'));
   assert.match(file(), /\[\[family:projects\/trips\|Trips\]\]/);
   family.data.space.members = members; family.version++;
   assert.deepEqual(await marks(), ['✓ Lake by Sam']);

@@ -683,6 +683,7 @@ mark { background: var(--accent-soft); color: inherit; border-radius: 2px; }
 .star-mark { display: inline-grid; place-items: center; flex: none; width: var(--size, 24px); height: var(--size, 24px); color: var(--star); }
 .star-mark svg { width: 100%; height: 100%; overflow: visible; stroke: var(--bg); stroke-width: 3; paint-order: stroke; } /* the outline lies outside: a star is as tall as a circle */
 .goal-dialog .star-mark svg { stroke: var(--raised); }
+.star-mark.open svg, .goal-dialog .star-mark.open svg { stroke: var(--star); stroke-width: 1.8; }
 .note-mark { width: 6px; height: 6px; border-radius: 50%; background: var(--text3); display: inline-block; }
 .done-mark.count { font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .done-mark.count.long { font-size: 10px; }
@@ -720,10 +721,11 @@ mark { background: var(--accent-soft); color: inherit; border-radius: 2px; }
 .goal-dialog { width: min(680px, calc(100vw - 32px)); padding: 10px 24px 24px; overflow-y: auto; }
 .gd-head { display: flex; align-items: center; gap: 4px; margin-right: -12px; min-height: 32px; }
 .goal-dialog h2 { font-size: 22px; line-height: 29px; font-weight: 600; margin: 4px 0 0; overflow-wrap: anywhere; }
-.g-notes { margin-top: 8px; }
-.g-notes p { margin: 0 0 6px; }
+.g-vision { margin-top: 2px; }
+.g-add { display: flex; gap: 16px; margin-top: 6px; }
+.g-vision p { margin: 0 0 6px; }
 .g-total { display: flex; align-items: center; gap: 5px; margin: 6px 0 4px; color: var(--text2); }
-.g-history h3 { font-size: 13px; font-weight: 600; color: var(--text2); margin: 18px 0 4px; }
+.g-history h3, .goal-dialog > h3 { font-size: 13px; font-weight: 600; color: var(--text2); margin: 18px 0 4px; }
 .g-rec { display: flex; align-items: flex-start; gap: 10px; padding: 5px 6px; margin: 0 -6px; border-radius: 8px; }
 .g-rec.hl { background: var(--accent-soft); }
 .r-mark { width: 20px; height: 20px; flex: none; display: grid; place-items: center; }

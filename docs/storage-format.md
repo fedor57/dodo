@@ -251,18 +251,26 @@ in focus. Why goals work this way: [product.md](product.md) §4.
 ```yaml
 # goals/learn-the-songs.yaml
 title: Learn the songs
+vision: We play the whole set without the sheets.   # one text; optional
 for: [play-in-a-band]                   # goals this one serves, by file name; no loops
 links: ["[[projects/music/songs]]", "[[projects/music/buy-strings]]"]
-notes: Optional.
+results:
+  - 2027-01-10 21:00 ★ First five songs ready
+  - 2027-01-12 18:00 ★ [[projects/music/first-gig]] First gig
+  - ☆ A recording we like
+progress:
+  - 2027-01-04 19:30 ✓ Agreed the set list
 comments:
-  - Alex, 2027-01-04 19:30: + Agreed the set list
   - Alex, 2027-01-06 10:10: The third song may be too fast
-  - Alex, 2027-01-10 21:00: ★ First five songs ready
-  - Alex, 2027-01-12 18:00: ★ [[projects/music/first-gig]] First gig
 ```
 
-- A comment that starts with `+ ` is **progress**, with `★ ` a **result**; any other is a note. A mark
-  that begins with the link of a task or an event stands in place of its own mark of the same day.
+- `vision`: what it looks like when it is so.
+- `results`: what the goal aims for. `★` is reached, with the date and maybe the time it happened; `☆` is named in
+  advance, without a date. When it comes true it gets its date and becomes `★`. Texts of open results differ
+  from each other: they are found by them.
+- `progress`: what was done, a `✓` with its date. Only what a person wrote down; the rest is computed.
+- `comments` are thoughts, as in tasks, and never count.
+- A mark that begins with the link of a task or an event stands in place of its own mark of the same day.
 - **Computed marks are never written.** Progress also comes from: completed tasks that are linked or
   are in a linked project (also archived, repeating ones from their `ticks`, routines from day lines); linked calendar events,
   a mark per `done` day line, of a series also those of its moved occurrences; and

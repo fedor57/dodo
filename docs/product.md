@@ -87,8 +87,9 @@ differently, so dodo keeps them apart:
 - **A project is a lasting place**: every task has exactly one, and it has no end.
 - **A goal is an outcome or a direction.** It links to things and holds none of them. Goals serve larger
   goals, so they form a graph without loops, not a tree of folders.
-- **A star follows no model.** Nothing says in advance which tasks make up a milestone. One that needs its own
-  set of tasks is a smaller goal, for the larger one.
+- **A goal is a direction, not a checklist.** The steps are in the person's hands, the result is not. The vision, one
+  text, says what it looks like when it is so. A result may be named in advance, as an empty star that is filled when it
+  comes true. No list of tasks makes up a star; a result that needs its own set of steps is a smaller goal, for the larger one.
 - **So an outcome has no tail.** With a folder of its own it would never be finished: some improvement is always
   left in it. Here the goal ends, and what is left stays in its project.
 - Finite work with many steps is a task with sub-tasks: the task shows what is left, the goal links to it.
@@ -99,7 +100,8 @@ A goal is what a person focuses on now, by week, month, season, year or in life.
 answers one question: **what happened for this?** It is for a review done by hand, so it never shows
 a plan, a percentage or anything late.
 
-- **Facts, not plans.** A mark is something that happened: progress (a check) or a result (a star).
+- **Facts, not plans.** A mark is something that happened: progress (a check) or a result (a star). Results not reached
+  yet show only in the open goal: the page does not remind, and nothing counts "2 of 5" or closes by itself.
   Most checks come by themselves, from completed tasks, projects and calendar events linked to the goal; the rest is one
   phrase. Whether something was a *result* is for the person to say, never computed.
 - **A goal and its period are two things.** The goal keeps its history; a period only lists what is in

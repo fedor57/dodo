@@ -17,7 +17,7 @@ import { projectRoutes } from '../server/api/routes/projects.ts';
 import { sectionRoutes } from '../server/api/routes/sections.ts';
 import { batchRoutes } from '../server/api/routes/batch.ts';
 import { taskRoutes } from '../server/api/routes/tasks.ts';
-import { parseGoal, readRecord, serializeGoal, writeRecord } from '../server/kinds/goal.ts';
+import { parseGoal, readItem, serializeGoal, writeItem } from '../server/kinds/goal.ts';
 import { applyPlanOps, nowStamp } from '../server/plans.ts';
 import { Space } from '../server/store.ts';
 import { createMcp } from '../mcp/tools.ts';
@@ -56,25 +56,28 @@ const short = (r: GoalRecord) => `${r.date.slice(5)} ${r.kind === 'result' ? '�
 const shown = (p: GoalPeriod) => p.goals.map(g => g.title + (g.carried ? ` < ${g.carried.label}` : ''));
 const goal = (title: string, more = '') => `title: ${title}\n${more}`;
 
-test('goal file: round trip, comments as records', () => {
+test('goal file: round trip, results and progress', () => {
   const text = `title: Learn the songs
+vision: We play without the sheets.
 for: [play-in-a-band]
 links: ["[[projects/music/songs]]", "[[projects/music/buy-strings]]"]
 mood: good
-notes: Optional.
+results:
+  - 2027-01-10 ★ [[projects/music/gig]] First gig
+  - "☆ A recording: one we like"
+progress:
+  - 2027-01-04 19:30 ✓ Agreed the set list
 comments:
-  - Alex, 2027-01-04 19:30: + Agreed the set list
   - Alex, 2027-01-06 10:10: The third song may be too fast
-  - Alex, 2027-01-10 21:00: ★ First five songs ready
 `;
   const g = parseGoal(text, 'goals/learn-the-songs');
   assert.deepEqual([g.for, g.links], [['play-in-a-band'], ['projects/music/songs', 'projects/music/buy-strings']]);
-  assert.deepEqual(parseGoal(serializeGoal(g), g.path), g);
-  assert.deepEqual(g.comments.map(c => readRecord(c.text).kind), ['progress', 'note', 'result']);
-  assert.deepEqual(readRecord('★ [[projects/music/gig|Gig]] First gig'), { kind: 'result', task: 'projects/music/gig', text: 'First gig' });
-  assert.equal(writeRecord({ kind: 'result', task: 'projects/music/gig', text: 'First gig' }), '★ [[projects/music/gig]] First gig');
-  assert.equal(writeRecord({ kind: 'note', task: null, text: '+ 5 degrees' }), '5 degrees'); // else it would read as progress
-  assert.equal(readRecord('+5 degrees').kind, 'note');
+  assert.equal(serializeGoal(g), text);
+  assert.deepEqual(readItem('result', '2027-01-10 ★ [[projects/music/gig|Gig]] First gig'), { at: '2027-01-10', kind: 'result', open: false, task: 'projects/music/gig', text: 'First gig' });
+  // written by hand: the list says what it is, a date that it happened
+  assert.deepEqual(['☆ Paid', 'Paid', '2027-01-15 ☆ Paid', '2027-01-15 Paid'].map(x => writeItem(readItem('result', x))), ['☆ Paid', '☆ Paid', '2027-01-15 ★ Paid', '2027-01-15 ★ Paid']);
+  assert.equal(writeItem(readItem('progress', '2027-01-15 Called')), '2027-01-15 ✓ Called');
+  assert.equal(parseGoal('title: Map\nprogress:\n  - 2027-01-04 ✓ Called: the office\n', 'goals/map').items[0]!.text, 'Called: the office');
 });
 
 const MUSIC = {
@@ -91,7 +94,7 @@ const MUSIC = {
   'projects/music/tune.yaml': 'title: Tune the piano\ndue: 2027-03-01\nrepeat: every month\nticks:\n  2026-12-01: 2026-12-01 08:00\n  2027-01-01: 2027-01-07 08:00\n',
   'plan/2027-02-W1.yaml': 'mon:\n  - music/practice done 18:40\n  - music/practice done 20:00\n  - Free text done 10:00\ntue:\n  - music/practice skipped ill\n',
   'plan/2027-01.yaml': 'goals: [songs]\n',
-  'goals/songs.yaml': goal('Songs', 'links: ["[[projects/music]]", "[[projects/music/songs]]", "[[projects/music/songs/chords]]"]\ncomments:\n  - Alex, 2026-12-20: + Before it all\n  - Alex, 2027-02-03 19:30: "A note"\n'),
+  'goals/songs.yaml': goal('Songs', 'links: ["[[projects/music]]", "[[projects/music/songs]]", "[[projects/music/songs/chords]]"]\nprogress:\n  - 2026-12-20 ✓ Before it all\ncomments:\n  - Alex, 2027-02-03 19:30: "A note"\n'),
 };
 const MUSIC_MARKS = ['12-20 ✓ Before it all', '01-05 ✓ Old song', '01-07 ✓ Tune the piano', '02-01 ✓ Practice', '02-01 ✓ Ask the size', '02-01 ✓ Practice', '02-02 ✓ Buy strings', '02-06 ✓ Prepare the chords'];
 
@@ -151,7 +154,7 @@ test('a result goes one step up as progress, not two; raising a task; editing re
   assert.equal(songs.lastMove, null); // the drummer's last move is this goal's own mark
   // raise: replaces the task's ✓; removing it brings the ✓ back
   await mark('songs', { kind: 'result', raise: '2027-02-08T20:00~projects/music/gig' });
-  assert.match(read('goals/songs.yaml'), /Alex, 2027-02-08 20:00: ★ \[\[projects\/music\/gig\]\] First gig/);
+  assert.match(read('goals/songs.yaml'), /  - 2027-02-08 20:00 ★ \[\[projects\/music\/gig\]\] First gig/);
   assert.deepEqual(await marks('songs'), ['02-08 ★ First gig', '02-10 ✓ Drummer: agreed the list']);
   assert.deepEqual(await marks('band'), ['02-08 ✓ Songs: First gig']);
   await s.change('archive', me, (tx, d) => engine.archiveDone(tx, d, 0));
@@ -164,10 +167,45 @@ test('a result goes one step up as progress, not two; raising a task; editing re
   await mark('band', { kind: 'progress', text: 'One', at: '2027-01-30' });
   assert.deepEqual((await open('band')).history.flatMap(h => h.records.map(r => [r.id, r.own])), [['2027-02-01~2', true], ['2027-02-01', true], ['2027-01-30', true]]);
   await s.change('x', me, (tx, d) => goals.editMark(tx, d, 'band', '2027-02-01~2', { kind: 'result', text: 'Three!' }, 'Alex', nowStamp(d)));
-  assert.deepEqual(await marks('band'), ['01-30 ✓ One', '02-01 ✓ Two', '02-01 ★ Three!']);
+  assert.deepEqual(await marks('band'), ['01-30 ✓ One', '02-01 ★ Three!', '02-01 ✓ Two']);
   await assert.rejects(mark('band', { kind: 'progress', text: 'x', at: '2027-02-11' }), /not past yet/);
   await assert.rejects(mark('band', { kind: 'progress', text: 'x', at: '2027-02-30' }), /must be YYYY-MM-DD/);
   await assert.rejects(s.change('x', me, (tx, d) => goals.removeMark(tx, d, 'songs', '2027-02-08T20:00~archive/2027/projects/music/gig', 'Alex')), /comes from a task/);
+});
+
+test('results: named in advance, reached, emptied again; found by their words', async t => {
+  const { s, marks, open, read, valid } = await setup(t, {
+    'projects/music/project.yaml': 'title: Music\n', 'projects/music/gig.yaml': 'title: Gig\ndone: 2027-02-08 20:00\n',
+    'plan/2027-02.yaml': 'goals: [songs]\n', 'plan/2027.yaml': 'goals: [band]\n', 'goals/songs.yaml': goal('Songs', 'for: [band]\nlinks: ["[[projects/music]]"]\n'), 'goals/band.yaml': goal('Band'),
+  });
+  const add = (m: Omit<Parameters<typeof goals.addMark>[3], 'author'>) => s.change('add', me, (tx, d) => goals.addMark(tx, d, 'songs', { author: 'Alex', ...m }, nowStamp(d)));
+  const edit = (record: string, m: Parameters<typeof goals.editMark>[4]) => s.change('edit', me, (tx, d) => goals.editMark(tx, d, 'songs', record, m, 'Alex', nowStamp(d)));
+  const results = async () => (await open('songs')).results.map(r => [r.text, r.date]);
+  await add({ kind: 'result', text: 'First concert', at: null });
+  await add({ kind: 'result', text: 'A recording', at: null });
+  assert.match(read('goals/songs.yaml'), /results:\n  - ☆ First concert\n  - ☆ A recording\n/);
+  // it has not happened: no mark, nothing in the history or in the goal above
+  assert.deepEqual([await marks('songs'), await marks('band')], [['02-08 ✓ Gig'], []]);
+  assert.equal((await open('songs')).total.result, 0);
+  await assert.rejects(add({ kind: 'result', text: 'first  concert', at: null }), /among the results already/);
+  await assert.rejects(add({ kind: 'progress', text: 'x', at: null }), /only a result/);
+  await assert.rejects(edit('☆ A recording', { kind: 'progress' }), /only a result/);
+  // reworded, reached, one step up; emptied again
+  await edit('☆ A recording', { text: 'A recording we like' });
+  await edit('a recording we like', { at: '2027-02-09', text: 'We recorded two songs' });
+  assert.deepEqual(await results(), [['First concert', null], ['We recorded two songs', '2027-02-09']]);
+  assert.deepEqual(await marks('band'), ['02-09 ✓ Songs: We recorded two songs']);
+  await edit('2027-02-09', { at: null });
+  assert.deepEqual([await results(), await marks('band')], [[['We recorded two songs', null], ['First concert', null]], []]);
+  // recorded with the same words, also from a task: the open one is filled, not doubled; emptied, the task has its own mark back
+  await add({ kind: 'result', text: 'First concert', raise: '2027-02-08T20:00~projects/music/gig' });
+  assert.deepEqual(await marks('songs'), ['02-08 ★ First concert']);
+  assert.match(read('goals/songs.yaml'), /- 2027-02-08 20:00 ★ \[\[projects\/music\/gig\]\] First concert\n  - ☆ We recorded/);
+  await edit('2027-02-08T20:00', { at: null });
+  assert.deepEqual(await marks('songs'), ['02-08 ✓ Gig']);
+  await s.change('x', me, (tx, d) => goals.removeMark(tx, d, 'songs', '☆ First concert', 'Alex'));
+  assert.deepEqual(await results(), [['We recorded two songs', null]]);
+  valid();
 });
 
 test('periods: carried goals, a skipped period, keep and planned; weeks look back four', async t => {
@@ -197,7 +235,7 @@ test('periods: carried goals, a skipped period, keep and planned; weeks look bac
 
 test('scales: a goal has one; moving it keeps the past', async t => {
   const { s, plan, open } = await setup(t, {
-    'plan/2027-01.yaml': 'goals: [flat]\n', 'plan/2027-02.yaml': 'goals: [flat, x]\n', 'goals/flat.yaml': goal('Flat', 'comments:\n  - Alex, 2027-01-10: + Shelves\n'), 'goals/x.yaml': goal('X'),
+    'plan/2027-01.yaml': 'goals: [flat]\n', 'plan/2027-02.yaml': 'goals: [flat, x]\n', 'goals/flat.yaml': goal('Flat', 'progress:\n  - 2027-01-10 ✓ Shelves\n'), 'goals/x.yaml': goal('X'),
   });
   await assert.rejects(plan('2027-02-W2', { op: 'focus', goal: 'flat' }), /scale "month".*rescale/);
   await plan('2027-02-W2', { op: 'focus', goal: 'flat', rescale: true }, { op: 'focus', goal: 'x', rescale: true });
@@ -212,11 +250,11 @@ test('scales: a goal has one; moving it keeps the past', async t => {
 test('names: a rename and a delete reach every list; loops and unknown names are refused', async t => {
   const { s, read, valid, dir } = await setup(t, {
     'projects/home/project.yaml': 'title: Home\n',
-    'plan/2027-02.yaml': 'goals: [flat, b]\n', 'plan/2027-01.yaml': 'goals: [flat]\n', 'goals/flat.yaml': goal('Flat'), 'goals/b.yaml': goal('B', 'for: [flat]\nnotes: See [[goals/flat]]\n'),
+    'plan/2027-02.yaml': 'goals: [flat, b]\n', 'plan/2027-01.yaml': 'goals: [flat]\n', 'goals/flat.yaml': goal('Flat'), 'goals/b.yaml': goal('B', 'vision: See [[goals/flat]]\nfor: [flat]\n'),
   });
   const update = (ref: string, p: goals.GoalPatch) => s.change('x', me, (tx, d) => goals.updateGoal(tx, d, ref, p, nowStamp(d)));
   assert.equal(await update('flat', { title: 'A tidy flat', links: ['[[projects/home]]'] }), 'goals/a-tidy-flat');
-  assert.equal(read('goals/b.yaml'), 'title: B\nfor: [a-tidy-flat]\nnotes: See [[goals/a-tidy-flat]]\n');
+  assert.equal(read('goals/b.yaml'), 'title: B\nvision: See [[goals/a-tidy-flat]]\nfor: [a-tidy-flat]\n');
   assert.deepEqual([read('plan/2027-02.yaml'), read('plan/2027-01.yaml')], ['goals: [a-tidy-flat, b]\n', 'goals: [a-tidy-flat]\n']);
   await assert.rejects(update('a-tidy-flat', { for: ['b'] }), /for itself/);
   await assert.rejects(update('b', { for: ['b'] }), /for itself/);
@@ -264,6 +302,13 @@ test('a whole review through the MCP tools alone', async t => {
   await call('dodo_goal_mark', { goal: 'goals/storage', record: id, text: 'Three boxes out' });
   assert.equal((await call('dodo_goal_mark', { goal: 'goals/storage', record: id, remove: true })).history, undefined);
   assert.equal((await call('dodo_goal_get', { goal: 'goals/band' })).history[0].records[0].text, 'Songs: Five songs ready');
+  // a result named in advance, then reached: the same record
+  const named = await call('dodo_goal_mark', { goal: 'goals/storage', reached: false, text: 'The room is empty' });
+  assert.deepEqual([named.results, named.total.results], [[{ record: '☆ The room is empty', text: 'The room is empty', reached: false }], 0]);
+  const met = await call('dodo_goal_mark', { goal: 'goals/storage', record: named.results[0].record, reached: true });
+  assert.deepEqual([met.results.map((r: { reached: boolean; date: string }) => [r.reached, r.date]), met.total.results], [[[true, '2027-02-10']], 1]);
+  await call('dodo_goal_mark', { goal: 'goals/storage', record: met.results[0].record, reached: false });
+  await refused('dodo_goal_mark', { goal: 'goals/storage', reached: false, text: 'x', date: '2027-02-01' }, /has no date/);
   // choose for February: keep one, let one go, add one, write the notes
   const before = commits();
   const ops = [{ op: 'focus', goal: 'goals/songs' }, { op: 'set', planned: true, notes: 'Less at once.' }];
@@ -271,7 +316,7 @@ test('a whole review through the MCP tools alone', async t => {
   assert.deepEqual([dry.dry_run, dry.goals.map((g: { title: string }) => g.title), commits() - before], [true, ['Songs'], 0]);
   await call('dodo_goals_plan', { scale: 'month', ops });
   assert.equal(commits() - before, 1);
-  const added2 = await call('dodo_goal_save', { title: 'Play with the drummer', for: ['goals/songs'], scale: 'week', notes: 'Saturday' });
+  const added2 = await call('dodo_goal_save', { title: 'Play with the drummer', for: ['goals/songs'], scale: 'week', vision: 'Saturday' });
   assert.deepEqual([added2.id, added2.period, added2.for[0].title], ['goals/play-with-the-drummer', '2027-02-W2', 'Songs']);
   const task = await call('dodo_create_task', { title: 'Call the drummer', project: 'projects/music', goal: added2.id });
   assert.deepEqual((await call('dodo_goal_get', { goal: added2.id })).links, [{ id: task.id, kind: 'task', title: 'Call the drummer' }]);
@@ -296,16 +341,17 @@ test('a whole review through the MCP tools alone', async t => {
 
 test('a life goal: marks of the season by the goal they came from, and the goals that gave none', async t => {
   const x = await setup(t, {
-    'goals/healthy.yaml': goal('Healthy', 'comments:\n  - Alex, 2026-11-20 09:00: + Autumn walk\n  - Alex, 2027-02-01 09:00: + Slept well\n'),
-    'goals/move.yaml': goal('Move', 'for: [healthy]\ncomments:\n  - Alex, 2027-01-10 09:00: ★ Ran 5 km\n  - Alex, 2027-01-11 09:00: + Walked\n'),
+    'goals/healthy.yaml': goal('Healthy', 'progress:\n  - 2026-11-20 09:00 ✓ Autumn walk\n  - 2027-02-01 09:00 ✓ Slept well\n'),
+    'goals/move.yaml': goal('Move', 'for: [healthy]\nresults:\n  - 2027-01-10 09:00 ★ Ran 5 km\nprogress:\n  - 2027-01-11 09:00 ✓ Walked\n'),
     'goals/sleep.yaml': goal('Sleep', 'for: [healthy]\n'), 'goals/old.yaml': goal('Old', 'for: [healthy]\n'),
+    'goals/ahead.yaml': goal('Ahead', 'for: [healthy]\n'), 'plan/2027-03.yaml': 'goals: [ahead]\n',
     'plan/life.yaml': 'goals: [healthy]\n', 'plan/2027.yaml': 'goals: [move, sleep]\n', 'plan/2026.yaml': 'planned: 2026-01-01\ngoals: [old]\n', 'plan/2027-02.yaml': 'planned: 2027-02-01\n',
   });
   x.valid();
   const card = (await goals.goalsPage(x.s, '2027-02')).periods.at(-1)!.goals[0]!;
   assert.deepEqual([card.season!.period, card.before.progress], ['2027-winter', 1]);
   assert.deepEqual(card.season!.groups.map(g => [g.goal?.title ?? null, g.marks.map(short)]), [['Move', ['01-10 ✓ Move: Ran 5 km']], [null, ['02-01 ✓ Slept well']]]);
-  assert.deepEqual(card.season!.quiet.map(g => g.title), ['Old', 'Sleep']);
+  assert.deepEqual(card.season!.quiet.map(g => g.title), ['Ahead', 'Old', 'Sleep']); // also one chosen for a period still ahead
   assert.deepEqual((await goals.goalsPage(x.s, '2026-11')).periods.at(-1)!.goals[0]!.season!.groups.map(g => g.marks.map(short)), [['11-20 ✓ Autumn walk']]); // a past page: that season
 });
 
