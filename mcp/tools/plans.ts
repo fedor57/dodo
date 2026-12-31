@@ -1,6 +1,6 @@
 // Plans (a week's day lines) and messages for the board. Goals: goals.ts.
 import { enc, q } from '../context.ts';
-import { REQUEST, S } from '../schema.ts';
+import { REQUEST, S, STR_OR_NULL } from '../schema.ts';
 import { fail, prune } from '../shapes.ts';
 import { formatPlanLine, isBad } from '../../shared/lines.ts';
 import { weekOf, periodKind, periodRange } from '../../shared/rhythm.ts';
@@ -52,7 +52,7 @@ export function planTools({ api, spaceFor, withRequest }: McpContext): Tool[] {
                 index: S('number', 'Position in the list, from 0.'), what: S('string', 'The line\'s item path or text: finds the first such line.'),
                 line: S('string', 'A whole line in the plan line syntax.'), to: S('string', 'Target list for move.', { enum: LISTS }),
                 at: S('string', 'HH:MM, for done (default now).'), reason: S('string', 'For skip.'),
-                status: S('string', 'For set.'), note: S('string', 'For set.'), review: S('string', 'For set.'),
+                status: STR_OR_NULL('For set; null clears.'), note: STR_OR_NULL('For set; null clears.'), review: STR_OR_NULL('For set; null clears.'),
               }, required: ['op'],
             },
           },
@@ -83,10 +83,10 @@ export function planTools({ api, spaceFor, withRequest }: McpContext): Tool[] {
           id: S('string', 'update, remove, dismiss: the message id (messages/<name>).'),
           title: S('string', 'add, update: the text.'),
           who: { type: ['string', 'array', 'null'], items: { type: 'string' }, description: 'add, update: member name(s) or email(s) it is for; none = everyone.' },
-          at: S('string', 'add, update: "YYYY-MM-DD[ HH:MM[-HH:MM]]" or "every sat 07:00-10:00".'),
-          until: S('string', 'add, update: YYYY-MM-DD or YYYY-MM-DD HH:MM.'),
+          at: STR_OR_NULL('add, update: "YYYY-MM-DD[ HH:MM[-HH:MM]]" or "every sat 07:00-10:00".'),
+          until: STR_OR_NULL('add, update: YYYY-MM-DD or YYYY-MM-DD HH:MM.'),
           alert: { type: ['string', 'null'], description: 'add, update: "HH:MM 30m" (or 1h): from then, for that long, on a day it shows and until done, the board covers its page with the message and beeps every 2 minutes. For what must not be missed at a moment ("your pass" before leaving); null clears.' },
-          notes: S('string', 'add, update: context, e.g. which context/ file says on which days it applies.'),
+          notes: STR_OR_NULL('add, update: context, e.g. which context/ file says on which days it applies.'),
           date: S('string', 'dismiss: YYYY-MM-DD, default today.'),
           ...REQUEST,
         }, required: ['space', 'action'],

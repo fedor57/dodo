@@ -48,7 +48,7 @@ export function createContext(api: Api) {
     if (a.deadline !== undefined) f.deadline = a.deadline ? dateIn(a.deadline, 'deadline').slice(0, 10) : null;
     if (a.due !== undefined || a.repeat !== undefined) {
       const due = a.due !== undefined ? a.due : dateOut(current?.due?.date);
-      const repeat = a.repeat !== undefined ? a.repeat : current?.due?.recurring ? current.due.string : null;
+      const repeat = a.repeat !== undefined ? a.repeat : due && current?.due?.recurring ? current.due.string : null; // no due, no repeat
       if (!due && repeat) fail('repeat needs a due date (the current occurrence)');
       f.due = due ? { date: dateIn(due, 'due'), string: repeat || '', recurring: !!repeat } : null;
     }

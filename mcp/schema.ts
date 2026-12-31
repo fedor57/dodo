@@ -2,7 +2,7 @@
 import { BATCH_OPS, ISSUE_LABELS } from '../shared/types.ts';
 import type { BatchOpName } from '../shared/types.ts';
 
-type JsonType = 'string' | 'number' | 'boolean' | 'object' | 'array' | 'null';
+export type JsonType = 'string' | 'number' | 'boolean' | 'object' | 'array' | 'null';
 /** The part of JSON Schema the tool inputs use. */
 export interface JsonSchema {
   type: JsonType | JsonType[];
@@ -16,10 +16,11 @@ export interface ObjectSchema extends JsonSchema {
   type: 'object';
   properties: Record<string, JsonSchema>;
 }
-/** A tool call's arguments as the client sent them. */
+/** A tool call's arguments: as the client sent them, checked against the inputSchema before `run`. */
 export type ToolInput = { [key: string]: unknown };
-/** A tool. `run` takes the arguments its inputSchema describes (A); they are not validated
- * against the schema, so A is a promise of the client, as in the JavaScript version. */
+/** A tool. `run` takes the arguments its inputSchema describes (A). rpc.ts checks every call against
+ * the schema first (check.ts), so A holds as far as the schema says the same: keep the two in step.
+ * Arguments the schema does not name are not checked. */
 export interface Tool<A = ToolInput> {
   name: string;
   description: string;

@@ -34,14 +34,15 @@ export function projectTools({ api, withRequest, spaceFor, resolveProject }: Mcp
         type: 'object', properties: {
           space: S('string', 'Space id.'), project: S('string', 'Project id or name.'),
           name: S('string', 'New name (renames the folder).'), color: S('string', 'Color name.'),
-          description: S('string', 'Markdown, kept in the project\'s README.md.'), parent: STR_OR_NULL('New parent project id or name; null for top level.'), ...REQUEST,
+          description: STR_OR_NULL('Markdown, kept in the project\'s README.md; null clears.'), parent: STR_OR_NULL('New parent project id or name; null for top level.'), ...REQUEST,
         }, required: ['space', 'project'],
       },
-      async run(a: { space: string; project: string; name?: string; color?: string; description?: string; parent?: string | null } & RequestArg) {
+      async run(a: { space: string; project: string; name?: string; color?: string; description?: string | null; parent?: string | null } & RequestArg) {
         const space = (await spaceFor(a.space)).id;
         const p = await resolveProject(space, a.project);
         const body: { name?: string; color?: string; description?: string; parentId?: string | null } = {};
-        for (const k of ['name', 'color', 'description'] as const) if (a[k] !== undefined) body[k] = a[k];
+        for (const k of ['name', 'color'] as const) if (a[k] !== undefined) body[k] = a[k];
+        if (a.description !== undefined) body.description = a.description ?? '';
         if (a.parent !== undefined) body.parentId = a.parent ? (await resolveProject(space, a.parent)).id : null;
         const r = await api('PATCH /api/projects/:space/:id', `/api/projects/${q(space)}/${enc(p.id)}`, withRequest(a, body));
         return { space, id: r.id, name: r.name, parent: r.parentId || undefined, renamed: r.renamed };

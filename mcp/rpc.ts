@@ -1,5 +1,6 @@
 // MCP's JSON-RPC: initialize, ping, tools/list and tools/call, prompts/list and prompts/get.
 // rpcHandler(tools, prompts) -> handle(message) => response | null (null for notifications).
+import { checkInput } from './check.ts';
 import { errorMessage } from './shapes.ts';
 import type { Prompt, Tool, ToolInput } from './schema.ts';
 
@@ -53,7 +54,9 @@ export function rpcHandler(TOOLS: Tool[], PROMPTS: Prompt[]): (msg: unknown) => 
           const tool = TOOLS.find(t => t.name === params?.name);
           if (!tool) return error(-32602, `Unknown tool: ${params?.name}`);
           try {
-            const result = await tool.run(params?.arguments || {});
+            const args = params?.arguments ?? {};
+            checkInput(tool.inputSchema, args);
+            const result = await tool.run(args);
             return reply({ content: [{ type: 'text', text: typeof result === 'string' ? result : JSON.stringify(result) }] });
           } catch (e) {
             return reply({ content: [{ type: 'text', text: `Error: ${errorMessage(e)}` }], isError: true });
